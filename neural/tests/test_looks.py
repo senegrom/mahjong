@@ -493,7 +493,8 @@ class CommandLineTests(unittest.TestCase):
                         self.assertIsNone(found)
                     else:
                         self.assertIn(problem, found)
-        self.assertEqual(set(looks.LATE_FLOOR), set(looks.LATE))
+        # silent-last's floor is `silent_problem`'s, not a late rule series'.
+        self.assertEqual(set(looks.LATE_FLOOR), set(looks.LATE) - set(looks.PREMISE))
         # A late rule's series is no dama series, and the other way round.
         self.assertIsNone(looks.failed_check({seeds[0]: late(seeds[0])}, {"late_rule": "decline-last"}))
         self.assertIsNone(looks.failed_check({seeds[0]: ruled(seeds[0])}, {"all_last_dama": "first"}))

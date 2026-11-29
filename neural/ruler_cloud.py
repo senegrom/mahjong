@@ -198,8 +198,10 @@ RESPAWNS = 2
 #: A call's failure (as `reason` words it) when the app's ruler does not
 #: take an argument the series gives every call: the app was deployed from
 #: a checkout without it, and every call there fails alike, so the seed is
-#: never spawned again.
-UNTAKEN = re.compile(r"TypeError: .*unexpected keyword argument '?(\w+)'?")
+#: never spawned again. So too when it takes the argument but refuses its
+#: value as one it does not know: an app deployed before silent-last refuses
+#: `late_rule` "silent-last" (`modal_app.ruler`'s "late_rule must be one of").
+UNTAKEN = re.compile(r"TypeError: .*unexpected keyword argument '?(\w+)'?|ValueError: (late_rule) must be one of")
 #: What `modal_app.ruler` is told for every seed of a series.
 CALLED = ("challenger", "incumbent", "games", "questions", "rows", "graphs", "skip_forced", "preview_reach", "run")
 #: The players, the asking and the comparison a series keeps from its first
@@ -575,7 +577,8 @@ def settle(modal, series: Series, settings: dict, seeds: list[int], heard: Heard
             untaken = UNTAKEN.search(what)
             if untaken:
                 raise SystemExit(f"{series.tag}: seed {seed}'s call failed on an argument {app_of(settings)}'s code "
-                                 f"does not take, {untaken.group(1)} ({what}): every call there fails alike, so none "
+                                 f"does not take, {next(name for name in untaken.groups() if name)} ({what}): every "
+                                 "call there fails alike, so none "
                                  "is spawned again. Deploy the app from a checkout that takes it and register the "
                                  "series under a new tag: run again, this one stops at the same failed calls, none of "
                                  "which played")

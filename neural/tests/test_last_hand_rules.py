@@ -36,7 +36,7 @@ import numpy as np
 import riichi_py
 import torch
 
-from neural import all_last, duel, late_rules, looks, ruler, zoo
+from neural import all_last, duel, late_rules, looks, ruler, suits, zoo
 from neural.tests.test_all_last import Answers, Coded, Told, reaches, steer_reaches
 from neural.tests.test_bfloat16_players import checkpoints
 from neural.tests.test_late_rules import LateCoded, moves, turn_row
@@ -162,6 +162,19 @@ class SeatingTests(unittest.TestCase):
                     "all_last": all_last.Account().report(),
                     "late_rule": late_rules.Account("decline-last").report(),
                     "silent_last": late_rules.Account("silent-last").report()})
+        # Around an average over the suits: silent-last outermost, then dama,
+        # decline, and the average innermost of the four.
+        averaging = ruler.seat(self.paths["fused"], "cpu", **FIXED, average_suits=True, last_hand_rules=True,
+                               late_rule="silent-last")
+        chain, ask = [], averaging._ask
+        while ask is not None and ask.__name__ != "both":
+            chain.append(ask.__name__)
+            inner = [cell.cell_contents for cell in (ask.__closure__ or ()) if callable(cell.cell_contents)]
+            ask = inner[0] if inner else None
+        self.assertEqual(chain, ["stay_silent_where_riichi_cannot_lift", "dama_where_riichi_buys_nothing",
+                                 "decline_a_win_that_leaves_it_last"])
+        self.assertIsNotNone(ask, "the average over the suits is the question decline wraps")
+        self.assertIsNotNone(suits.averaging(averaging))
         for options, why in (({**FIXED}, "presupposes decline-last"),
                              ({**FIXED, "all_last_dama": True}, "presupposes decline-last"),
                              ({"questions": "fixed", "rows": 4, "last_hand_rules": True}, "previewed")):
@@ -305,10 +318,23 @@ class RulerTests(unittest.TestCase):
         account = got["arms"][0]["silent_last"]
         self.assertGreater(account["fired"], 0)
         check = got["silent_last_check"]
+        self.assertGreater(check["differing"], 0, check)
         self.assertEqual(check["violations"], [])
         self.assertIsNone(looks.silent_problem(got, True))
-        # The first challenger, at tables 0 to 3, never declares.
+        # The first challenger, at tables 0 to 3, never declares; the second,
+        # at tables 4 to 7, declares where the first threw the tile silently.
         self.assertEqual(sum(reaches(events[table], table) for table in range(4)), 0)
+        self.assertTrue(any(reaches(events[table + 4], table) for table in account["tables"]), account)
+
+    def test_silent_last_beside_a_plain_arm_is_not_checked(self):
+        """Only a direct caller can pair it so; the check would put down to
+        silent-last what the kept rules changed, so none is made."""
+        first = late_rules.follow(self.seated("fused"), "silent-last", fixed=True)
+        with both_coded(all_last.SHORT, late_rules.COULD_LIFT):
+            got = ruler.ruler([first, self.seated("fused", rules=False)], self.seated("mortal"), 1, SEED, "cpu",
+                              questions="fixed")
+        self.assertIn("silent_last", got["arms"][0])
+        self.assertNotIn("silent_last_check", got)
 
     def test_silent_last_is_never_asked_where_dama_fired(self):
         got, _events = self.silent(all_last.KEEPS_FIRST, late_rules.STAYS_LAST)
@@ -521,6 +547,10 @@ class LooksTests(unittest.TestCase):
             (self.silent(silent_last_check={"differing": 2, "violations": [violation]}),
              "at 1 of the 2 deals and seats"),
             ({**self.silent(), "arms": self.silent()["arms"][:1]}, "only in a paired call"),
+            (self.silent(first={"rule": "decline-last"}),
+             "the first challenger was to stay silent in last, and its account names decline-last"),
+            (self.silent(incumbent_rules={**account(), "silent_last": {"rule": "silent-last", "judged": 1}}),
+             "the incumbent was to play without silent-last"),
         ):
             with self.subTest(why=why):
                 self.assertIn(why, looks.silent_problem(report, True))

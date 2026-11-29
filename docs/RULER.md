@@ -472,7 +472,19 @@ the wins taken later in a hand the rule declined one in.
 
 ### Riichi that could not lift the player off last: `silent-last`
 
-Not measured yet.
+No series of it has been played yet. A free census says how seldom it can
+fire. On 29 November the engine alone replayed the 6,144 kept games of the
+site's player (3000 averaging over the suits, both kept rules at every seat;
+24,576 seat-games) and asked the lift codes at every kept riichi. Of the 4,842
+riichi a non-dealer declared in South 4, the reach's tile was coded 1 at 40
+(0.83%; 0.163% of seat-games), 2 at 4,802 and 3 at none. All 40 came with the
+player 16,000 or more behind third at the hand's start, and all 40 ended the
+game fourth. In those 40 hands a win was left by decline-last in 16, another
+player won 17 and 7 were drawn; the player won none; the game went on after 21
+of them; a quad was declared in 3 and another player declared riichi in 18. So
+the rule fires only where the gap is past what the most could bridge, about
+130 times in a series of 80,000 seat-games, at positions that end fourth with
+or without it: what it can add is under what a 20-seed series resolves.
 
 The site's player follows decline-last and the all-last dama rule in South 4,
 and the networks declare riichi there whatever the places would be. A
@@ -507,14 +519,20 @@ counters and gives the winner every bet on the table, their own among them.
 Code 1 where every such win leaves the player strictly below every other
 player (a tie shares the uma, and is a place the riichi could buy); 2 where
 some win could lift them; 3 where no wait is live; 4 where the riichi is not
-legal.
+legal. A win the scorer refused, which riichi, being a yaku, should never
+leave, would read as 2, so that the reach stands. A riichi tile with no live
+wait (code 3) is left to the reach on purpose, as the dama rule leaves it:
+such a riichi wins nothing either way, and the census of 18 November met one
+in 62,658.
 
 That is the most: a larger win only lifts the winner and lowers the payers. A
 win by robbing a quad counts one han as the win on the last discard does, and
 the two never come together, so the last-tile reading covers it. The one-shot
-and the last tile together are possible for a self-draw (a riichi with exactly
-four tiles left) and overstate a ron by nothing a robbed quad could not also
-give. A win on a quad's replacement needs a quad of the player's own, which
+and the last tile can come together on either win: riichi is open while a tile
+is left to draw, so a riichi with exactly four tiles left can self-draw the
+last tile within its one-shot, and one with one to three left can ron the last
+discard within it; with more left, counting both overstates the win, which
+only errs towards keeping the riichi. A win on a quad's replacement needs a quad of the player's own, which
 turns a new dora indicator: a change of the table.
 
 Unlike the all-last dama code, which holds for the rest of the hand, this one
@@ -538,8 +556,11 @@ own checkpoint and both arms be asked alike (no `--average-suits`, or `both`),
 as for every rule series. The first arm says what the rule did under
 `silent_last`, beside `all_last` and `late_rule` (decline-last's), with
 `judged`, `fired`, `tables`, `hands`, `kept` (`could_lift`, `dead`) and
-`kept_after_firing`, the reaches let stand later in a hand it had fired in. The
-pair is checked as a rule series is, under `silent_last_check`: every table
+`kept_after_firing`, the reaches let stand later in a hand it had fired in. In
+the first arm the all-last dama rule's own account (`all_last`) counts, under
+`kept` and `riichi_after_firing`, reaches that silent-last then left
+undeclared on the same row, so the two arms' `all_last` accounts are not
+comparable row for row; neither check reads them. The pair is checked as a rule series is, under `silent_last_check`: every table
 whose final scores differ between the two arms must be one `silent-last` fired
 at. The kept rules fire alike in both arms until then, both arms being one
 network that follows them, so nothing else may differ. Every report of the
