@@ -39,7 +39,7 @@ use std::collections::VecDeque;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
-use riichi_core::all_last::{Dama, Decline};
+use riichi_core::all_last::{Dama, Decline, Lift};
 use riichi_core::bot::Bot;
 use riichi_core::encoding::{
     self, ACTIONS, HANDS, OBSERVATION, OPPONENTS, ORACLE, ORACLE_PLANES, PASS, PLANES, POSITIONS,
@@ -349,6 +349,30 @@ fn legal_masks(seats: &[Seat], mask: &mut [bool]) {
 /// does not have is refused before any is answered. The games are spread
 /// across the cores, as the legality masks are.
 fn all_last_codes(seats: &[Seat], games: &[usize]) -> Result<Vec<u8>, String> {
+    turn_codes(seats, games, |hand| {
+        hand.all_last_dama().map(|code: Dama| code as u8)
+    })
+}
+
+/// The last hand's lift codes of each game in `games` (see
+/// `riichi_core::all_last::Lift`), `KINDS` bytes a game, answered and
+/// refused as `all_last_codes` answers and refuses the dama codes.
+fn lift_codes(seats: &[Seat], games: &[usize]) -> Result<Vec<u8>, String> {
+    turn_codes(seats, games, |hand| {
+        hand.all_last_lift().map(|code: Lift| code as u8)
+    })
+}
+
+/// What `ask` answers of the hand of each game in `games`, `KINDS` bytes a
+/// game in the order named, for a game whose decision is owed at a turn;
+/// zeros, which every code of the last hand reads as not asked, for a game
+/// waiting on a claim or finished. A game the arena does not have is refused
+/// before any is answered, and the games are spread across the cores.
+fn turn_codes(
+    seats: &[Seat],
+    games: &[usize],
+    ask: impl Fn(&Hand) -> [u8; KINDS] + Sync,
+) -> Result<Vec<u8>, String> {
     use rayon::prelude::*;
     if let Some(game) = games.iter().find(|game| **game >= seats.len()) {
         return Err(format!(
@@ -356,18 +380,18 @@ fn all_last_codes(seats: &[Seat], games: &[usize]) -> Result<Vec<u8>, String> {
             seats.len()
         ));
     }
-    let codes: Vec<[Dama; KINDS]> = games
+    let codes: Vec<[u8; KINDS]> = games
         .par_iter()
         .map(|&game| {
             let seat = &seats[game];
             if seat.asking.is_empty() && seat.pending().is_some() {
-                seat.hand.all_last_dama()
+                ask(&seat.hand)
             } else {
-                [Dama::Absent; KINDS]
+                [0; KINDS]
             }
         })
         .collect();
-    Ok(codes.iter().flatten().map(|code| *code as u8).collect())
+    Ok(codes.concat())
 }
 
 /// Refuses `rows`, each a game and a player as a ruler names who decides
@@ -665,6 +689,29 @@ impl Arena {
         Ok(PyBytes::new(py, &codes))
     }
 
+    /// The last hand's lift codes of each game in `games`, 34 bytes a game,
+    /// one a tile kind, in the order named (see `riichi_core::all_last`):
+    /// where the dama codes are answered, whether some win a riichi with
+    /// each kind held could make, at the most it could be worth as the table
+    /// stands, would leave that player anywhere but alone in last: 1 where
+    /// none would, 2 where some would, 3 where no wait is live, 4 where the
+    /// riichi is not legal; zeros wherever the dama codes are. A game the
+    /// arena does not have raises `ValueError`. A ruler's player that keeps
+    /// such a riichi silent asks it only of the games whose best move is
+    /// riichi (see `neural.late_rules`).
+    fn all_last_lift<'py>(
+        &self,
+        py: Python<'py>,
+        games: Vec<usize>,
+    ) -> PyResult<Bound<'py, PyBytes>> {
+        // Without the GIL, as in `step`, whose comment says why that is safe.
+        let seats = &self.seats;
+        let codes = py
+            .detach(|| lift_codes(seats, &games))
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        Ok(PyBytes::new(py, &codes))
+    }
+
     /// The last hand's decline codes of each of `rows`, a byte a row, in
     /// the order named, each row a game and a player by place (see
     /// `riichi_core::all_last`): where that player owes a decision, at
@@ -861,8 +908,10 @@ fn riichi_py(module: &Bound<'_, PyModule>) -> PyResult<()> {
     // also answered the codes of two rules measured and dropped, wide dama
     // and dealer noten (docs/RULER.md), whose bindings went after #215. The
     // number stayed 3: the codes still answered are answered as at 3, and a
-    // reader asks only that it be at least the version it needs.
-    module.add("ALL_LAST_API_VERSION", 3u32)?;
+    // reader asks only that it be at least the version it needs. From 4, the
+    // lift codes too (`all_last_lift`): whether a riichi's wins could lift
+    // its player off last, which the silent-last rule reads.
+    module.add("ALL_LAST_API_VERSION", 4u32)?;
     module.add("PLANES", PLANES)?;
     // Which encoding of those planes `observations` writes; a checkpoint of
     // the engine's kind records it and is refused where it differs.

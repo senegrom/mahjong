@@ -5,10 +5,11 @@
 //! row, each a game and a player by place: the engine's own answer for the
 //! seat that player holds where they owe a decision, at their turn or now or
 //! later in a claim window; zeros for any other row; and a game the arena
-//! does not have, or a player not one of the four, refused.
+//! does not have, or a player not one of the four, refused. The lift codes,
+//! game by game, answered and refused as the dama codes are.
 
-use super::{all_last_codes, decline_codes, Seat};
-use riichi_core::all_last::{Dama, Decline};
+use super::{all_last_codes, decline_codes, lift_codes, Seat};
+use riichi_core::all_last::{Dama, Decline, Lift};
 use riichi_core::game::{Discard, Phase};
 use riichi_core::tile::{Tile, KINDS};
 use riichi_core::wall::Wall;
@@ -211,4 +212,81 @@ fn a_row_the_arena_lacks_is_refused() {
         let refused = decline_codes(&seats, &rows).expect_err("the row is not the arena's");
         assert!(refused.contains(why), "{refused}");
     }
+}
+
+/// As `last_hand`, with North far behind: on 10,000, South on 34,100, East
+/// and West on 60,000. A riichi with the 9p can win nothing, even at the
+/// most, that lifts North off last.
+fn far_last(seed: u64) -> Seat {
+    let mut seat = last_hand(seed);
+    for (player, score) in seat
+        .hand
+        .players
+        .iter_mut()
+        .zip([60_000, 34_100, 60_000, 10_000])
+    {
+        player.score = score;
+    }
+    seat
+}
+
+/// The lift codes the engine gives the hand, as the arena hands them over.
+fn engine_lifts(seat: &Seat) -> Vec<u8> {
+    seat.hand
+        .all_last_lift()
+        .iter()
+        .map(|code| *code as u8)
+        .collect()
+}
+
+#[test]
+fn a_fresh_arena_owes_no_lift() {
+    let seats: Vec<Seat> = (0..3)
+        .map(|game| Seat::new(9_100_000 + game, &[]))
+        .collect();
+    let codes = lift_codes(&seats, &[0, 1, 2, 1]).expect("every game is the arena's");
+    assert_eq!(codes, vec![0; 4 * KINDS]);
+    assert_eq!(lift_codes(&seats, &[]), Ok(Vec::new()));
+}
+
+#[test]
+fn the_lift_is_answered_as_the_engine_answers_it() {
+    let seats = vec![
+        Seat::new(9_100_000, &[]),
+        far_last(9_100_001),
+        last_hand(9_100_002),
+    ];
+    let staying = engine_lifts(&seats[1]);
+    assert_eq!(staying[tile("9p").idx()], Lift::StaysLast as u8);
+    assert_eq!(staying[tile("2m").idx()], Lift::NotWaiting as u8);
+    assert_eq!(staying[tile("1m").idx()], Lift::Absent as u8);
+    let lifting = engine_lifts(&seats[2]);
+    assert_eq!(lifting[tile("9p").idx()], Lift::CouldLift as u8);
+    // Named in any order, and more than once.
+    let codes = lift_codes(&seats, &[1, 0, 2, 1]).expect("every game is the arena's");
+    assert_eq!(codes.len(), 4 * KINDS);
+    assert_eq!(codes[..KINDS], staying[..]);
+    assert_eq!(codes[KINDS..2 * KINDS], [0; KINDS]);
+    assert_eq!(codes[2 * KINDS..3 * KINDS], lifting[..]);
+    assert_eq!(codes[3 * KINDS..], staying[..]);
+}
+
+#[test]
+fn a_game_waiting_on_a_claim_or_finished_owes_no_lift() {
+    let mut waiting = far_last(9_100_002);
+    waiting.asking.push_back(Wind::South);
+    let mut finished = far_last(9_100_003);
+    finished.finished = true;
+    let seats = vec![waiting, finished];
+    assert!(seats
+        .iter()
+        .all(|seat| engine_lifts(seat).iter().any(|code| *code != 0)));
+    assert_eq!(lift_codes(&seats, &[0, 1]), Ok(vec![0; 2 * KINDS]));
+}
+
+#[test]
+fn a_game_the_arena_lacks_is_refused_its_lift() {
+    let seats = vec![far_last(9_100_004)];
+    let refused = lift_codes(&seats, &[0, 1]).expect_err("there is no game 1");
+    assert!(refused.contains("no game 1"), "{refused}");
 }
