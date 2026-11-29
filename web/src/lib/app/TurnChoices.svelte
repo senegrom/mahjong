@@ -59,9 +59,10 @@
      the hand takes focus: the keys, and nothing the prompt has just said. It
      is no live region, so a turn is not heard twice. -->
 <p id="hand-help" class="visually-hidden">{keys}</p>
-<!-- Offered by App only while what a Trained opponent waits for is the
-     network's download, never while it thinks. What it does is in its
-     title, to keep the words on the table few. -->
+<!-- Offered by App only once what a Trained opponent waits for has been the
+     network's download for two seconds (MEANWHILE_AFTER_MS), never while it
+     thinks. What it does is in its title, to keep the words on the table
+     few. -->
 {#if onclub}
   <div class="meanwhile">
     <button class="app-control" data-club-meanwhile onclick={onclub}

@@ -267,10 +267,13 @@ not wait for, nor of the save's runtime, held at 99 while the opponents
 already play. Only the words are in the prompt's live region. How far the download has got stands beside them, outside it, so
 a screen reader hears the download once and not at every percent.
 
-While that wait is the download, the page's or the worker's, or a turn
-behind another window's, and never while the network only starts or
-thinks, the turn's controls offer **Play Club meanwhile** under the prompt,
-what it does in its title. Pressed, this match's Trained opponents are Club's
+Once that wait has been the download for two seconds without a break, the
+page's or the worker's, or a turn behind another window's, and never while
+the network only starts or thinks, the turn's controls offer **Play Club
+meanwhile** under the prompt, what it does in its title. On a fast line the
+download is over sooner, and the button never shows rather than flashing by;
+the note is said at once all the same, and each new wait counts its two
+seconds anew (`MEANWHILE_AFTER_MS`, ui.js). Pressed, this match's Trained opponents are Club's
 for the rest of the match, by the command **Continue with Club opponents**
 records after a failure, and the download carries on. The button goes, and
 focus goes on to the hand. The table shows Club in its seats, and the
@@ -1226,7 +1229,8 @@ sheet (in Agent watch at every size), the sheet stepping aside for the
 standings on a phone however the last Next hand was pressed, as a finished
 match is loaded and as Play comes back to one from Agent watch, with the
 places and Play again in view and focus on their heading, a first visit's wait
-for the network's download naming its size and offering Club meanwhile, which
+for the network's download naming its size at once and offering Club meanwhile
+only after two seconds, never where the download is over sooner, which
 keeps Trained as the stored choice, a result or standings left behind by
 another window's move disabled and saying to reload, with focus on that line
 if one of their buttons had it,

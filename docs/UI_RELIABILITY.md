@@ -5,7 +5,8 @@ inference and frees its WASM game. Every asynchronous continuation checks that
 owner before applying an answer, reporting an error or changing the interface.
 A failed neural opponent remains explicitly Trained until the player retries,
 continues the same position with Club opponents, or starts a new match. One
-that still waits for the network's download can be given to Club as well, by
+that has waited two seconds for the network's download, and still waits, can
+be given to Club as well, by
 **Play Club meanwhile**, which drops its question rather than failing it and
 keeps the player's own table as their stored choice
 ([Gameplay interface](UI.md)).

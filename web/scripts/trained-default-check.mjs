@@ -17,6 +17,7 @@ import { MatchSession, SAVE_KEY, SETTINGS_KEY } from '../src/lib/session.js';
 import { GUIDED_KEY } from '../src/lib/guided-game.js';
 import { parseTiles } from '../src/lib/physical-position.js';
 import { MANIFEST } from '../src/lib/model-manifest.js';
+import { MEANWHILE_AFTER_MS } from '../src/lib/ui.js';
 
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
 const web = fileURLToPath(new URL('../', import.meta.url)), dist = resolve(web, 'dist'), output = resolve(web, 'test-results');
@@ -67,16 +68,62 @@ const chosenClub = { ...previousDefaults, version: 6, reviewHideMove: false, rev
 
 const cases = browserChecks();
 let browser;
+// Trained AI's worker, stood in for by one that says it downloads the
+// network and holds every question until the page releases it ({ release }),
+// then answers each, as ever after, with the last legal move.
+const STAND_IN = `let released=false;const held=[];
+const answer=d=>{self.postMessage({id:d.id,progress:'network ready',ready:true});
+let a=-1;for(let i=0;i<d.mask.length;i++)if(d.mask[i])a=i;const w=Array.from(d.mask,(v,i)=>Number(i===a));
+self.postMessage({id:d.id,action:a,analysis:{action:a,weights:w,value:.12,hands:null}});};
+self.onmessage=({data:d})=>{if(d.release){released=true;held.splice(0).forEach(answer);return;}
+if(d.cancel!=null){const i=held.findIndex(q=>q.id===d.cancel);if(i>=0)held.splice(i,1);return;}
+if(released)answer(d);else{held.push(d);self.postMessage({id:d.id,progress:'downloading the network 40%'});}};`;
 /** A fresh browser profile. `reachable` answers the availability probe; a
  * download of the network always fails, as it does offline: at once, or with
  * `hold` when the check says so (failNetwork), having been under way until
- * then. */
-async function open({ mode = 'play', reachable = true, saved = {}, hold = false } = {}) {
+ * then.
+ *
+ * `record` keeps, in `window.offerRecord`, when the turn's prompt began and
+ * stopped naming a download and when Play Club meanwhile came and went, by a
+ * MutationObserver there before the page's first line runs. `standIn` gives
+ * the page no service worker, so that the opponents' worker fetches the
+ * network itself, and puts STAND_IN in that worker's place, released by the
+ * page `standIn` milliseconds after the prompt first names its download. */
+async function open({ mode = 'play', reachable = true, saved = {}, hold = false, record = false, standIn = 0 } = {}) {
   const page = await (await cases.openContext(browser)).newPage();
   page.problems = [];
   page.on('pageerror', error => page.problems.push(error.message));
   await page.setViewport({ width: 1100, height: 900 });
   await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+  if (record || standIn) await page.evaluateOnNewDocument(({ prompt, standIn, code }) => {
+    const events = window.offerRecord = [];
+    const shown = { note: false, button: false };
+    let released = false;
+    const say = (what, on) => {
+      if (shown[what] === on) return;
+      shown[what] = on;
+      events.push({ what, on, at: performance.now() });
+      if (what === 'note' && on && standIn && !released) {
+        released = true;
+        setTimeout(() => { for (const worker of window.standIns) worker.postMessage({ release: true }); }, standIn);
+      }
+    };
+    const look = () => {
+      say('note', /\b(downloading|waiting for another window)\b/.test(document.querySelector(prompt)?.textContent ?? ''));
+      say('button', Boolean(document.querySelector('[data-club-meanwhile]')));
+    };
+    new MutationObserver(look).observe(document, { childList: true, subtree: true, characterData: true });
+    if (!standIn) return;
+    Object.defineProperty(navigator, 'serviceWorker', { value: undefined });
+    window.standIns = [];
+    const RealWorker = window.Worker;
+    window.Worker = function Worker(url, options) {
+      if (!String(url).includes('policy.worker')) return new RealWorker(url, options);
+      const worker = new RealWorker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+      window.standIns.push(worker);
+      return worker;
+    };
+  }, { prompt: PROMPT, standIn, code: STAND_IN });
   await page.evaluateOnNewDocument(({ url, reachable, saved, hold }) => {
     for (const [key, value] of Object.entries(saved)) if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
     const realFetch = window.fetch;
@@ -189,7 +236,8 @@ try {
     const page = await open({ hold: true });
     await page.waitForSelector('.board');
     // East discards first; then, or at once, a Trained opponent waits, and
-    // while what it waits for is the download the table offers Club meanwhile.
+    // once what it waits for has been the download for two seconds the table
+    // offers Club meanwhile: each wait for it below waits for the button.
     const playable = '.hand button[data-hand-index]:not(:disabled), .call-options button:not(:disabled)';
     await page.waitForFunction(() => document.querySelector('[data-club-meanwhile], .hand button[data-hand-index]:not(:disabled)'), { timeout: 60000 });
     if (!await page.$('[data-club-meanwhile]')) await page.click('.hand button[data-hand-index]:not(:disabled)');
@@ -270,6 +318,90 @@ try {
     assert.deepEqual((await settings(page)).opponents, ['club', 'club', 'club']);
     assert.equal(await page.$eval('select[aria-label="opponent strength"]', el => el.value), 'club');
     assert.deepEqual(page.problems, []);
+  });
+
+  // How long after the latest start of a wait for the download each offer of
+  // Play Club meanwhile came, in milliseconds, from open's `record`. Measured
+  // in the page, as the document changed, so a slow machine only lengthens it.
+  const offerRecord = page => page.evaluate(() => window.offerRecord);
+  const offerDelays = events => events.filter(event => event.what === 'button' && event.on).map(offer => {
+    const start = events.filter(event => event.what === 'note' && event.on && event.at <= offer.at).at(-1);
+    assert.ok(start, 'offered with no wait for the download said');
+    return offer.at - start.at;
+  });
+  // Lower bounds only: a timer may fire late, never early, but the prompt's
+  // change is seen a moment after the timer starts, so a little is allowed.
+  const SOONEST_OFFER_MS = MEANWHILE_AFTER_MS - 100;
+
+  await check('Play Club meanwhile is offered once the wait for the download has lasted two seconds, goes with the wait, and a new wait counts them anew', async () => {
+    const page = await open({ hold: true, record: true });
+    await page.waitForSelector('.board');
+    const download = `downloading ${DOWNLOAD}`;
+    await page.waitForFunction((prompt, text) => document.querySelector(prompt)?.textContent.includes(text)
+      || document.querySelector('.hand button[data-hand-index]:not(:disabled)'), { timeout: 60000 }, PROMPT, download);
+    if (!(await prompt(page)).includes(download)) await page.click('.hand button[data-hand-index]:not(:disabled)');
+    await downloading(page, PROMPT);
+    // The note is said at once, the button not yet: absent as the note shows,
+    // unless this machine was slow enough for two seconds to pass since.
+    const early = await page.evaluate(() => {
+      const start = window.offerRecord.find(event => event.what === 'note' && event.on);
+      return { since: performance.now() - start.at, offered: Boolean(document.querySelector('[data-club-meanwhile]')) };
+    });
+    assert.ok(!early.offered || early.since >= SOONEST_OFFER_MS, `offered ${Math.round(early.since)} ms into the wait`);
+    await page.waitForSelector('[data-club-meanwhile]', { timeout: 60000 });
+    let delays = offerDelays(await offerRecord(page));
+    assert.equal(delays.length, 1);
+    assert.ok(delays[0] >= SOONEST_OFFER_MS, `offered ${Math.round(delays[0])} ms into the wait`);
+    assert.ok((await prompt(page)).includes(download), 'the wait is still the download');
+    // The download fails: the wait ends, and the button goes with it.
+    await failNetwork(page);
+    await page.waitForSelector('.failure .recovery-actions', { timeout: 120000 });
+    await page.waitForFunction(() => !document.querySelector('[data-club-meanwhile]'));
+    // Retried, the download is held again: a new wait, whose two seconds
+    // are counted from its own start.
+    await clickButton(page, '.failure .recovery-actions', 'Retry trained opponent');
+    await downloading(page, PROMPT);
+    await page.waitForSelector('[data-club-meanwhile]', { timeout: 60000 });
+    const events = await offerRecord(page);
+    assert.ok(events.filter(event => event.what === 'note' && event.on).length >= 2, 'the retry\'s wait is a wait of its own');
+    delays = offerDelays(events);
+    assert.equal(delays.length, 2);
+    assert.ok(delays[1] >= SOONEST_OFFER_MS, `offered again ${Math.round(delays[1])} ms into the new wait`);
+    assert.deepEqual(page.problems, []);
+  });
+
+  await check('a download over within two seconds never shows Play Club meanwhile, and the Trained opponent plays', async () => {
+    const playable = '.hand button[data-hand-index]:not(:disabled), .call-options button:not(:disabled)';
+    const played = (key, playable) => JSON.parse(localStorage.getItem(key) ?? 'null')?.commands?.some(command => command.type === 'opponent')
+      || Boolean(document.querySelector(playable));
+    // The page releases the download 300 ms into the wait. Whether the wait
+    // then ends inside two seconds is up to the machine: one too slow for it
+    // tries again, and a wait that lasted longer proves nothing either way.
+    for (let attempt = 1; ; attempt++) {
+      const page = await open({ record: true, standIn: 300 });
+      await page.waitForSelector('.board');
+      for (let move = 0; !(await match(page))?.commands?.some(command => command.type === 'opponent'); move++) {
+        assert.ok(move < 30, 'no Trained opponent played');
+        await page.waitForFunction(played, { timeout: 60000 }, SAVE_KEY, playable);
+        if ((await match(page))?.commands?.some(command => command.type === 'opponent')) break;
+        const before = (await match(page)).commands.length;
+        await (await page.$('.call-options [data-choice=pass]') ?? await page.$('.hand button[data-hand-index]:not(:disabled)')).click();
+        await page.waitForFunction((key, count) => JSON.parse(localStorage.getItem(key)).commands.length > count, { timeout: 45000 }, SAVE_KEY, before);
+      }
+      const events = await offerRecord(page);
+      const start = events.find(event => event.what === 'note' && event.on);
+      assert.ok(start, 'the Trained opponent waited for its download');
+      const end = events.find(event => event.what === 'note' && !event.on && event.at > start.at);
+      assert.ok(end, 'and the wait ended');
+      assert.deepEqual(offerDelays(events).filter(delay => delay < SOONEST_OFFER_MS), [], 'never offered early');
+      assert.deepEqual(page.problems, []);
+      if (end.at - start.at < SOONEST_OFFER_MS) {
+        assert.deepEqual(events.filter(event => event.what === 'button'), [], 'a wait under two seconds offers nothing');
+        break;
+      }
+      assert.ok(attempt < 3, `every wait lasted two seconds or more (the last ${Math.round(end.at - start.at)} ms)`);
+      await page.close();
+    }
   });
 
   await check('settings saved before generation 810 meet Trained once and keep everything else', async () => {

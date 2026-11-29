@@ -163,7 +163,8 @@ export interface TurnChoicesProps {
   choose: (choice: LegalChoice) => void | Promise<void>;
   discard: (tile: Tile) => void; oncancel: () => void;
   /** Gives this match's Trained seats to Club, offered as "Play Club
-   * meanwhile": given only while what a Trained opponent waits for is the
-   * network's download, and null otherwise (App). */
+   * meanwhile": given only once what a Trained opponent waits for has been
+   * the network's download for two seconds (MEANWHILE_AFTER_MS) and while
+   * it still is, and null otherwise (App). */
   onclub?: (() => void) | null;
 }
