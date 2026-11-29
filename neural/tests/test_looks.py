@@ -66,6 +66,24 @@ def late(seed: int, rule: str = "decline-last") -> dict:
     return kept
 
 
+def silent(seed: int) -> dict:
+    """A paired call of 1410 with the kept rules at every seat, the first
+    challenger staying silent in last too, as `neural.ruler --last-hand-rules
+    --late-rule silent-last` writes one: the first a little the stronger,
+    every player's account of the kept rules, the first's of silent-last,
+    and the pair's check, passed."""
+    kept = paired(seed, [2.0] * 30, [3.0] * 29 + [2.9])
+    rules = {"all_last": dict(ACCOUNT), "late_rule": dict(LATE)}
+    for arm in kept["arms"]:
+        arm["challenger"] = "history/gen-01410"
+        arm.update(rules)
+    kept["arms"][0]["silent_last"] = {"rule": "silent-last", "judged": 3, "fired": 1, "tables": [4], "hands": 1,
+                                      "kept": {"could_lift": 2, "dead": 0}, "kept_after_firing": 0}
+    kept["incumbent_rules"] = dict(rules)
+    kept["silent_last_check"] = {"differing": 1, "violations": []}
+    return kept
+
+
 class BoundTests(unittest.TestCase):
     def test_the_bounds_are_pococks(self):
         # Pocock (1977), two-sided 5%, equally spaced looks.
@@ -373,7 +391,8 @@ class CommandLineTests(unittest.TestCase):
         """Each ruled arm is named by its rule, the plain arm as the
         checkpoint, and a series of one dama rule still reads as it did."""
         names = {"decline-last": "declining last-place wins"}
-        self.assertEqual(set(looks.LATE), set(names))
+        # silent-last is read only around the kept rules (see the next test).
+        self.assertEqual(set(looks.LATE), {*names, *looks.PREMISE})
         for rule, name in names.items():
             with self.subTest(rule=rule), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
@@ -386,6 +405,30 @@ class CommandLineTests(unittest.TestCase):
                 self.assertEqual(looks.ruled(late(1, rule)["arms"][1]), "")
         self.assertEqual(looks.ruled(ruled(1)["arms"][0]), looks.RULED)
         self.assertEqual(looks.late_named("blind-dama"), " with the late rule blind-dama")
+
+    def test_one_checkpoint_staying_silent_in_last_and_not_reads_as_two_with_the_rules(self):
+        """A series of `--last-hand-rules --late-rule silent-last`: the first
+        arm named by the rule and the rules, the second by the rules, read
+        deal by deal; a report that fails silent-last's check stops it."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            looks.design(looks=1, per_look=2, bound=2.0).save(root / "design.json")
+            (root / "series.json").write_text(json.dumps({"also": "history/gen-01410", "late_rule": "silent-last",
+                                                          "last_hand_rules": True}))
+            seeds = looks.design().seeds[:2]
+            for seed in seeds:
+                (root / f"seed-{seed}.json").write_text(json.dumps(silent(seed)))
+            text = self.run_main(root)
+            self.assertIn("stopped at look 1: history/gen-01410 staying silent in last with the rules is the "
+                          "stronger", text)
+            self.assertEqual(looks.ruled(silent(seeds[0])["arms"][1]), looks.RULES)
+            broken = silent(seeds[1])
+            broken["silent_last_check"]["violations"] = [{"deal": 7, "place": 2, "tables": [2007, 6007]}]
+            (root / f"seed-{seeds[1]}.json").write_text(json.dumps(broken))
+            with self.assertRaises(SystemExit) as stop:
+                self.run_main(root)
+            self.assertIn(f"seed {seeds[1]}'s report fails silent-last's check: at 1 of the 1 deals and seats",
+                          str(stop.exception.code))
 
     def test_a_series_with_a_report_that_fails_a_late_rules_check_is_refused(self):
         """By the rule the series was registered to follow, if it was, or
