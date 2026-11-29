@@ -4,7 +4,7 @@
   import HandTile from '../HandTile.svelte';
   import Discards from '../Discards.svelte';
   import Melds from '../Melds.svelte';
-  import { heldSafeCount, analyzeDiscards, unseenTileCounts } from '../ui.js';
+  import { heldSafeCount, analyzeDiscards, shapeWords, unseenTileCounts } from '../ui.js';
   import { tileWords, SEAT_NAMES as NAMES } from '../tiles.js';
 
   // Selection and keyboard focus stay owned by App across turn changes.
@@ -47,7 +47,7 @@
     {#if note}<span class="note">{note}</span>{/if}
     {#if hints}
       <span class="hint">
-        {#if !discardHint && view.shanten < 0}Complete tile shape
+        {#if !discardHint && view.shanten < 0}{shapeWords(view.shanten)}
         {:else if displayWaits.length}
           {discardHint ? `After discarding ${tileWords(previewTile)}, waiting on` : me.riichi || !me.drawn ? 'Waiting on' : 'Wait before this draw:'}
           {#each displayWaits as wait, index (index)}
@@ -57,7 +57,7 @@
           Select a discard to see its waits
         {:else}
           {#if discardHint}After discarding {tileWords(previewTile)}: {/if}
-          {discardHint?.shanten ?? view.shanten} tile{(discardHint?.shanten ?? view.shanten) === 1 ? '' : 's'} from a wait
+          {shapeWords(discardHint?.shanten ?? view.shanten)}
         {/if}
       </span>
     {/if}

@@ -156,6 +156,19 @@ export function fromWaiting(shanten) {
   return shanten === 0 ? 'waiting' : `${shanten} from waiting`;
 }
 
+/** How far a hand is from a wait, by its shanten, in the words the line under
+ * a hand gives it in Play and in Watch: "Complete tile shape", "Ready hand",
+ * "1 tile from a wait", "2 tiles from a wait". Each caller puts its own words
+ * before them for a discard it looks past: Play the tile the player picked
+ * ("After discarding 7 characters: "), Watch the agent's recommendation
+ * ("After the recommended discard: "). Play says a ready hand by its waits
+ * instead, and so never asks for "Ready hand". */
+export function shapeWords(shanten) {
+  if (shanten < 0) return 'Complete tile shape';
+  if (shanten === 0) return 'Ready hand';
+  return `${shanten} tile${shanten === 1 ? '' : 's'} from a wait`;
+}
+
 export function callTiles(choice, pending) {
   if (choice.kind === 'chii' && /^[1-7][mps]$/.test(choice.tile ?? '')) return runTiles(choice.tile);
   if (choice.kind === 'pon' && pending) return [pending, pending, pending];
