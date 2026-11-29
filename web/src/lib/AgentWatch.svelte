@@ -15,7 +15,8 @@
   import Standings from './Standings.svelte';
   import { finishedHands, gameFileName, playerNames, saveLogFile } from './game-log.js';
 
-  let { trainedAvailable, hints = true, offline = null, workerNote = '' } = $props();
+  // onchip is the result's word to the page that its chip shows (ScoreScreen).
+  let { trainedAvailable, hints = true, offline = null, workerNote = '', held = false, onchip = null } = $props();
   // Trained at every seat by default, the followed one and the three it plays
   // against. Club stands in only while the network cannot be had.
   let lineup = $state(['club', 'club', 'club', 'club']);
@@ -58,7 +59,7 @@
   let displayLeft = $derived(recommendedHint?.waits_left ?? view?.waits_left ?? []);
   let hintShanten = $derived(recommendedHint?.shanten ?? view?.shanten);
   // A Trained seat may be waiting for the network's first download.
-  let download = $derived(watch?.lineup.some(isTrained) ? waitingNote(workerNote, offline) : '');
+  let download = $derived(watch?.lineup.some(isTrained) ? waitingNote(workerNote, offline, { held }) : '');
   $effect(() => {
     if (!configured) {
       // Availability may arrive after selected-set startup. Keep an untouched
@@ -212,7 +213,7 @@
     {#if standings}<Standings {standings} onagain={start} onsave={saveGame} playerLabel={positions[0]} bind:heading={standingsHeading} />{/if}
     {#if view.phase === 'over' && view.outcome}
       <ScoreScreen outcome={view.outcome} seats={view.seats} finalHand={Boolean(standings)} {busy} {hints} dora={shownDora}
-        bets={view.riichi_sticks ?? 0} playerLabel={positions[0]} onnext={play} ongame={saveGame} {standingsFocused} />
+        bets={view.riichi_sticks ?? 0} playerLabel={positions[0]} onnext={play} ongame={saveGame} {standingsFocused} {onchip} />
     {/if}
     <details><summary>Hand history · {log.length} events</summary>{#each log as line, index (index)}<p class="log-line">{line}</p>{/each}</details>
   {/if}
@@ -222,7 +223,9 @@
   .agent-watch { display: grid; gap: 14px; grid-column: 1 / -1; }
   .watch-heading, .watch-controls, .watch-round { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; }
   h2 { font-size: 1.15rem; margin: 0; }
-  .watch-heading > span { font-size: .85rem; opacity: .7; }
+  /* On the bare felt: at .7 it was 3.75 to 1 in the light theme, .9 is 4.7
+     on the lightest felt there is. */
+  .watch-heading > span { font-size: .85rem; opacity: .9; }
   .watch-setup { padding: 12px; background: #0003; border-radius: 12px; }
   /* What a finger presses is 44 px tall: a summary, its words in the middle,
      and a tick box's label. */

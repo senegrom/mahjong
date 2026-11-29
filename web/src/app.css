@@ -1,6 +1,9 @@
 /* The table's colours. Felt green carries the surface, ivory the tiles, and
-   a warm red is kept for the things that demand attention: a riichi stick, a
-   winning hand, a furiten warning. */
+   gold what is marked or has focus: the seat to play, a winning tile. A warm
+   red is kept for the things that demand attention: the dot on a riichi
+   stick, the words of an opponent that failed, the edge of a flagged
+   decision, and the buttons that act. The words riichi and furiten have a
+   lighter red of their own, to be read on the felt. */
 :root {
   --felt: #2f6f50;
   --felt-dark: #24583f;
@@ -18,12 +21,14 @@
   /* Gold as a colour of words. The gold of the borders and rings is 3.5 to
      4.4 to 1 against the table's panels, under the 4.5 that small text needs
      to be read, so words in gold are written in a lighter one, 5 to 1 or
-     more on a seat's or the hand's panel. It is not for words on the bare
+     more on a seat's or the hand's panel, an adviser's, a guide's prompt or
+     a review's. It is not for words on the bare
      felt or in the middle of the table's centre, which are lighter still:
      there it is under 4 to 1, and words are ivory. */
   --gold-text: #f0c869;
   /* Red as a colour of words on the pale panel of a failure, 5.2 to 1; the
-     accent itself is 4.3 there. */
+     accent itself is 4.3 there. A Trained opponent's failure and a refused
+     physical table are said in it. */
   --accent-text: #a52b17;
   /* The two marks in a discard row: the shade over the face of a tile
      thrown straight from the draw (tsumogiri), a veil of black that keeps
