@@ -1,7 +1,8 @@
 <script>
   import { onMount, onDestroy, tick, untrack } from 'svelte';
   import { PhysicalAnalysis, settle_physical } from '../wasm/riichi.js';
-  import { evaluateAgent, isTrained } from './agents.js';
+  import { isTrained } from './agents.js';
+  import { TableAdviser } from './table-adviser.js';
   import { analysisOf } from './physical-position.js';
   import { PhysicalStore } from './physical-store.js';
   import { emptyGuided, guidedEvent, editGuided, undoGuided, GUIDED_FORMAT, parseGuided, visibleCounts, doraTiles, viewMelds } from './guided-game.js';
@@ -30,7 +31,9 @@
   let caller = $state(-1), callKind = $state('pon'), callTile = $state('');
   let kanKind = $state('concealed-kan');
   let resultSeat = $state(0), resultKind = $state('Tsumo');
-  let loadedStore, request, analyzedKey = '', closed = false;
+  let loadedStore, analyzedKey = '', closed = false;
+  // The adviser asked about the table, one question at a time (table-adviser.js).
+  const adviser = new TableAdviser();
   const snapshot = () => JSON.parse(JSON.stringify(game));
   const decisionKey = () => JSON.stringify([state.stage, position, state.agent]);
   let blocked = $derived(!loaded || unreadable || Boolean(conflict));
@@ -58,7 +61,7 @@
   let download = $derived(isTrained(state.agent) ? waitingNote(workerNote, offline, { held }) : '');
 
   async function load() {
-    request?.abort(); analysis = null; busy = false; loaded = false;
+    adviser.cancel(); analysis = null; busy = false; loaded = false;
     const saved = await loadedStore.read();
     if (closed) return;
     game = saved; unreadable = loadedStore.unreadable; conflict = ''; failure = ''; loaded = true;
@@ -67,7 +70,7 @@
     loadedStore = new PhysicalStore(storage, navigator.locks, {
       format: { ...GUIDED_FORMAT, parse: text => parseGuided(text, settle_physical) },
       onWarning: message => { if (!closed) warning = message; },
-      onConflict: message => { if (!closed) { conflict = message; request?.abort(); analysis = null; busy = false; } },
+      onConflict: message => { if (!closed) { conflict = message; adviser.cancel(); analysis = null; busy = false; } },
     });
     void load();
     const changed = event => loadedStore.changed(event);
@@ -80,7 +83,7 @@
   $effect(() => {
     const key = decisionKey(), enabled = !blocked;
     untrack(() => {
-      request?.abort(); request = null; analysis = null; busy = false; failure = '';
+      adviser.cancel(); analysis = null; busy = false; failure = '';
       discardRiichi = false; discardDrawn = false; caller = -1; callTile = '';
       if (enabled && state.stage === 'decision') void analyze(key);
     });
@@ -126,22 +129,13 @@
   }
   async function analyze(key = decisionKey()) {
     if (blocked || state.stage !== 'decision') return;
-    request?.abort();
-    const owner = new AbortController(); request = owner;
-    const p = JSON.parse(JSON.stringify(position)), agent = state.agent;
     busy = true; failure = ''; analysis = null;
-    let engine;
-    try {
-      engine = analysisOf(PhysicalAnalysis, p);
-      const result = await evaluateAgent(engine, agent, owner.signal);
-      if (closed || request !== owner || owner.signal.aborted || key !== decisionKey()) return;
-      analysis = result; analyzedKey = key;
-    } catch (error) {
-      if (!closed && request === owner && !owner.signal.aborted) failure = error.message ?? String(error);
-    } finally {
-      engine?.free();
-      if (request === owner) { busy = false; request = null; }
-    }
+    await adviser.ask(JSON.parse(JSON.stringify(position)), state.agent, {
+      current: () => !closed && key === decisionKey(),
+      onanswer: result => { analysis = result; analyzedKey = key; },
+      onfailure: message => { if (!closed) failure = message; },
+      ondone: () => { busy = false; },
+    });
   }
   function choose(choice, press, confirm = true) {
     const source = analysis, key = analyzedKey;
@@ -187,7 +181,7 @@
     if (window.confirm(`Finish this hand: ${result}?`)) step({ type: 'finish', result,
       kind: resultKind === 'Exhaustive draw' ? 'draw' : resultKind === 'Other hand end' ? 'manual' : resultKind.toLowerCase(), winner: resultSeat }, press);
   }
-  onDestroy(() => { closed = true; request?.abort(); loadedStore?.close(); });
+  onDestroy(() => { closed = true; adviser.cancel(); loadedStore?.close(); });
 </script>
 
 <section class="guided-play" aria-label="Agent guided physical game">

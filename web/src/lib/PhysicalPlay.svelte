@@ -1,8 +1,8 @@
 <script>
   import { onMount, onDestroy } from 'svelte';
-  import { PhysicalAnalysis } from '../wasm/riichi.js';
-  import { evaluateAgent, isTrained } from './agents.js';
-  import { analysisOf, emptyPosition, missingNumber, nextOrder, recordDraw, recordDiscard, recordChoice, withoutStaleDraw } from './physical-position.js';
+  import { isTrained } from './agents.js';
+  import { TableAdviser } from './table-adviser.js';
+  import { emptyPosition, missingNumber, nextOrder, recordDraw, recordDiscard, recordChoice, withoutStaleDraw } from './physical-position.js';
   import { sameMove } from './action-weights.js';
   import { PhysicalStore } from './physical-store.js';
   import { TILE_TYPES, WINDS, tileWords } from './tiles.js';
@@ -38,7 +38,8 @@
   // for another seat shut at the first key typed into it.
   let seatOpen = $state([true, false, false, false]);
   let openedSeat = 0;
-  let request = null;
+  // The agent asked about the table, one question at a time (table-adviser.js).
+  const adviser = new TableAdviser();
   let loaded = $state(false);
   let closed = false;
   let revision = '';
@@ -47,7 +48,7 @@
     onWarning: message => { if (!closed) saveWarning = message; },
     onConflict: message => {
       if (closed) return;
-      saveConflict = message; request?.abort(); request = null; busy = false; analysis = null;
+      saveConflict = message; adviser.cancel(); busy = false; analysis = null;
     },
   });
   async function load() {
@@ -79,7 +80,7 @@
   $effect(() => {
     const key = JSON.stringify(position) + agent;
     if (key !== revision) {
-      revision = key; request?.abort(); request = null; busy = false;
+      revision = key; adviser.cancel(); busy = false;
       analysis = null; failure = '';
     }
     if (loaded && !unreadable && !saveConflict) void store.save(snapshot());
@@ -138,22 +139,14 @@
     agentChosen = true;
     const missing = missingNumber(snapshot());
     if (missing) { failure = missing; analysis = null; return; }
-    request?.abort();
-    const owner = new AbortController(); request = owner;
     const input = snapshot(), key = JSON.stringify(input) + agent;
-    let engine;
     busy = true; failure = ''; analysis = null;
-    try {
-      engine = analysisOf(PhysicalAnalysis, input);
-      const result = await evaluateAgent(engine, agent, owner.signal);
-      if (request !== owner || owner.signal.aborted || key !== JSON.stringify(position) + agent) return;
-      analysis = result; analyzedKey = key;
-    } catch (error) {
-      if (request === owner && !owner.signal.aborted) failure = error.message ?? String(error);
-    } finally {
-      engine?.free();
-      if (request === owner) { busy = false; request = null; }
-    }
+    await adviser.ask(input, agent, {
+      current: () => key === JSON.stringify(position) + agent,
+      onanswer: result => { analysis = result; analyzedKey = key; },
+      onfailure: message => { failure = message; },
+      ondone: () => { busy = false; },
+    });
   }
   function record(choice) {
     if (!analysis || analyzedKey !== JSON.stringify(position) + agent) { failure = 'Analyse the current table before recording a choice.'; return; }
@@ -178,7 +171,7 @@
       if (await store.save(emptyPosition(), { clearUnreadable: true })) await load();
     } else edit(() => emptyPosition());
   }
-  onDestroy(() => { closed = true; request?.abort(); store?.close(); });
+  onDestroy(() => { closed = true; adviser.cancel(); store?.close(); });
 </script>
 
 <section class="physical-play" aria-label="Physical agent play">

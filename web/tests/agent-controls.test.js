@@ -178,10 +178,13 @@ test('the typed-in modes ask the engine only as it takes what a draft keeps of a
   // A draft keeps two facts the engine is told only where it and its replay
   // take them (analysisOf): a table handed to the engine any other way would
   // be told none, or be refused for one an edit made unfit.
-  for (const path of ['../src/lib/PhysicalPlay.svelte', '../src/lib/GuidedPlay.svelte']) {
-    const { source } = component(path);
+  // Both ask the agent through table-adviser.js, and Guided play checks its
+  // table's moves with the engine too.
+  for (const path of ['../src/lib/PhysicalPlay.svelte', '../src/lib/GuidedPlay.svelte', '../src/lib/table-adviser.js']) {
+    const source = readFileSync(new URL(path, import.meta.url), 'utf8');
     assert.doesNotMatch(source, /new PhysicalAnalysis\(/, `${path} builds no engine of its own`);
-    assert.match(source, /analysisOf\(PhysicalAnalysis, /, path);
+    if (!path.endsWith('PhysicalPlay.svelte')) assert.match(source, /analysisOf\(PhysicalAnalysis, /, path);
+    if (path.endsWith('.svelte')) assert.match(source, /adviser\.ask\(/, `${path} asks through TableAdviser`);
   }
 });
 
