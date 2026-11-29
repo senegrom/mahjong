@@ -24,7 +24,7 @@
   import { policyRuntime, reportRuntime } from './lib/gpu-batches.js';
   import { watchModelAvailability } from './lib/model-availability.js';
   import { MatchSession, readSettings, writeSettings } from './lib/session.js';
-  import { RELOAD_TO_CONTINUE, RESULT_SHEET, acceptsHandKey, handKeyActs, heldPress, land, moveHandFocus, pressedByKeyboard, repeatedClick, startupWords,
+  import { MEANWHILE_AFTER_MS, RELOAD_TO_CONTINUE, RESULT_SHEET, acceptsHandKey, handKeyActs, heldPress, land, moveHandFocus, pressedByKeyboard, repeatedClick, startupWords,
     waitIsDownload, waitingNote } from './lib/ui.js';
   import { MatchStore } from './lib/save-store.js';
   import { gameFileName, matchLabels, playerNames, saveLogFile } from './lib/game-log.js';
@@ -710,14 +710,26 @@
   }
 
   // A Trained opponent's first move waits for the network, which on a first
-  // visit is a download of minutes on a slow link. While the wait is that
-  // download, and not the network starting or thinking, the turn's controls
-  // offer Club meanwhile (TurnChoices): this match's Trained seats are
-  // Club's from the press on, as after recovery's Continue with Club
-  // opponents, while the download carries on. Nothing is reset here, so the
-  // worker and whatever is fetching the network go on; the table the player
-  // chose stays their preference (update, returnTable).
+  // visit is a download of minutes on a slow link. Once the wait has been
+  // that download, and not the network starting or thinking, for
+  // MEANWHILE_AFTER_MS without a break, the turn's controls offer Club
+  // meanwhile (TurnChoices): this match's Trained seats are Club's from the
+  // press on, as after recovery's Continue with Club opponents, while the
+  // download carries on. A download over sooner never shows the button. It
+  // goes as the wait ends, and a new wait counts its two seconds anew.
+  // Nothing is reset here, so the worker and whatever is fetching the
+  // network go on; the table the player chose stays their preference
+  // (update, returnTable).
   let downloadWait = $derived(thinking && !failure && !saveConflict && waitIsDownload(loadNote, offline, { held: workerHolds }));
+  let downloadWaitLong = $state(false);
+  $effect(() => {
+    if (!downloadWait) { downloadWaitLong = false; return; }
+    const timer = setTimeout(() => { downloadWaitLong = true; }, MEANWHILE_AFTER_MS);
+    return () => clearTimeout(timer);
+  });
+  // Both, so that the button goes in the same update as the wait, never a
+  // moment after it.
+  let offerMeanwhile = $derived(downloadWait && downloadWaitLong);
   let standInPressed = false;
   function playClubMeanwhile() {
     session?.clubMeanwhile();
@@ -1060,7 +1072,7 @@
               onask={() => notesAsking.begin()} hideAnswers={reviewHideMove} />{/if}
           {:else}
             <TurnChoices {view} {shownDora} {busy} {thinking} {failure} {saveConflict}
-              loadNote={waitingNote(loadNote, offline, { held: workerHolds })} onclub={downloadWait ? playClubMeanwhile : null}
+              loadNote={waitingNote(loadNote, offline, { held: workerHolds })} onclub={offerMeanwhile ? playClubMeanwhile : null}
               {pendingOpponent} {myTurn} {confirmDiscards} {shortcuts} {touch}
               {selectedTile} {callChoices} {choose} discard={tile => confirmation(() => discard(tile))}
               oncancel={() => confirmation(() => { selected = null; })} />
