@@ -100,9 +100,12 @@
 //! them there at anything less. A win by robbing a quad counts one han as
 //! the win on the last discard does, and the two never come together (no
 //! quad may be declared with the wall empty), so the last-tile reading
-//! covers it. The one-shot and the last tile together are possible for a
-//! self-draw, by a riichi with exactly four tiles left, and overstate a ron
-//! by nothing a robbed quad could not also give. A win on a quad's
+//! covers it. The one-shot and the last tile can come together on either
+//! win: riichi is open while a tile is left to draw (EMA section 3.3.10), so
+//! a riichi with exactly four tiles left can self-draw the last tile within
+//! its one-shot, and one with one to three left can ron the last discard
+//! within it; with more left, counting both overstates the win, which only
+//! errs towards keeping the riichi. A win on a quad's
 //! replacement needs a quad of the player's own, which turns a new dora
 //! indicator: a change of the table. No blessing is left, since the player
 //! has discarded. So [`Lift::StaysLast`] where every such win leaves the
@@ -397,19 +400,25 @@ impl Hand {
             // Nothing left to draw, so the scorer counts the win on the last
             // tile, by self-draw or by ron; and the most ura dora.
             most.wall = declared.most_ura(&held, 0);
+            // Riichi is a yaku, so the scorer should refuse no win of a live
+            // wait. Were it to, the win would go unread, and a hand all of
+            // whose wins went unread would read as staying last with nothing
+            // checked: so a refused win reads as one that could lift, and the
+            // reach stands, which is what the player would do without the
+            // rule.
             let mut wins = Vec::new();
             if !furiten {
-                // Riichi is a yaku, so every complete hand of the declared
-                // hand scores; a wait that did not would win nothing.
-                if let Ok(ron) = most.would_win(seat, wait, WinBy::Discard) {
-                    for step in 1..4 {
-                        wins.push((ron.clone(), Some(seat.plus(step))));
-                    }
+                let Ok(ron) = most.would_win(seat, wait, WinBy::Discard) else {
+                    return Lift::CouldLift;
+                };
+                for step in 1..4 {
+                    wins.push((ron.clone(), Some(seat.plus(step))));
                 }
             }
-            if let Ok(tsumo) = self_draw(&mut most, seat, wait) {
-                wins.push((tsumo, None));
-            }
+            let Ok(tsumo) = self_draw(&mut most, seat, wait) else {
+                return Lift::CouldLift;
+            };
+            wins.push((tsumo, None));
             for (score, discarder) in wins {
                 if standing(settled(&most, seat, score, discarder), seat) != (3, 0) {
                     return Lift::CouldLift;
@@ -1332,6 +1341,16 @@ mod tests {
         assert!(counted.lifts[Lift::CouldLift as usize] > 0, "{counted:?}");
     }
 
+    /// Three of the games the counted run found a riichi tile that stays
+    /// last in, so that a real game's code 1 is checked against the real
+    /// flow on every run, as the forty games above never meet one.
+    #[test]
+    fn club_games_that_stay_last_agree_with_the_real_flow() {
+        let counted = club_games([9_100_041, 9_100_158, 9_100_213]);
+        assert!(counted.staying > 0, "{counted:?}");
+        assert!(counted.lifts[Lift::StaysLast as usize] > 0, "{counted:?}");
+    }
+
     /// The share of the last hand's riichi decisions with a tile that keeps
     /// first, and the riichi tiles by code, over many Club games; and the
     /// wins open to a non-dealer in the last hand by decline code, and the
@@ -1976,6 +1995,53 @@ mod tests {
             }
             assert_eq!(lift_played_out(&hand, tile("9p")), want, "a gap of {gap}");
         }
+    }
+
+    /// The ron off each of the other seats is read, not only off South: the
+    /// probe's hand with the player just above North sitting West, a ron off
+    /// West tying them at a gap of 24,000; and sitting East, the dealer,
+    /// where the ron ties them at 24,000 and so does a 4m or 7m tsumo, the
+    /// dealer paying 8,000 of the baiman. A hundred more, and no win lifts
+    /// North.
+    #[test]
+    fn the_ron_off_each_other_seat_is_read() {
+        let above = |seat: Wind, gap: i32| {
+            let mut scores = [60_000; 4];
+            scores[seat.index()] = 10_000 + gap;
+            scores[Wind::North.index()] = 10_000;
+            position(
+                Wind::South,
+                4,
+                Wind::North,
+                "23456m456p678s33s9p",
+                "9p",
+                scores,
+            )
+        };
+        for seat in [Wind::West, Wind::East] {
+            for (gap, want) in [(24_000, Lift::CouldLift), (24_100, Lift::StaysLast)] {
+                let hand = above(seat, gap);
+                assert_eq!(lift(&hand, "9p"), want, "{seat:?} above by {gap}");
+                assert_eq!(
+                    lift_played_out(&hand, tile("9p")),
+                    want,
+                    "{seat:?} above by {gap}"
+                );
+            }
+        }
+        // With the ron off East out of reach, the dealer's share of the
+        // tsumo still ties: furiten, at a gap of 24,000.
+        let mut furiten = above(Wind::East, 24_000);
+        furiten.players[Wind::North.index()].discards.push(Discard {
+            tile: tile("4m"),
+            order: 0,
+            drawn: false,
+            riichi: false,
+            claimed: false,
+        });
+        furiten.discards_made = 1;
+        assert_eq!(lift(&furiten, "9p"), Lift::CouldLift);
+        assert_eq!(lift_played_out(&furiten, tile("9p")), Lift::CouldLift);
     }
 
     /// The probe with a 4m in North's own pond: the riichi leaves the hand
