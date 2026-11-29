@@ -5,10 +5,12 @@ import { analysisOf } from './physical-position.js';
 /**
  * Asks an agent about a table typed in by hand, as Guided play and Physical
  * play both do, one request at a time. A new question takes over from the one
- * under way, which is aborted and whose answer, or failure, is then dropped;
- * so is one that comes back after the caller has moved on (`current`: another
- * table, another agent, the component gone). Nothing is said after a newer
- * request began. The engine built for a question is freed however it ends,
+ * under way, which is aborted and whose answer and failure are then dropped,
+ * as are a cancelled question's. An answer is dropped too when it comes back
+ * after the caller has moved on (`current`: another table, another agent, the
+ * component gone); a failure is not judged by `current`, since both callers
+ * cancel the question as they move on. Nothing is said after a newer request
+ * began. The engine built for a question is freed however it ends,
  * and only the request still under way reports that it is done: one taken
  * over says nothing, so it never clears the busy state of the one after it.
  *

@@ -5,7 +5,7 @@ import { parse } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import { RELOAD_TO_CONTINUE, meldWords } from '../src/lib/ui.js';
 import { TILE_TYPES, tileShorthand, tileWords } from '../src/lib/tiles.js';
-import { componentLoader } from './fixtures/load-component.js';
+import { componentLoader, moduleUrl } from './fixtures/load-component.js';
 import { text } from './fixtures/markup-text.js';
 
 // Server-render the production components and the components they nest.
@@ -563,4 +563,34 @@ test('a quad offered to be robbed is announced as a kan, not as a discard', asyn
   assert.match(discarded, /<span class="call-kicker[^"]*">Discard<\/span>/);
   assert.match(discarded, /<strong[^>]*>South<\/strong><span[^>]*>discarded the 1 circles<\/span>/);
   assert.match(discarded, /aria-label="Ron — win on discard"/);
+});
+
+test('the agent select offers every agent in order, and Trained while it can be had or is already the pick, disabled then', async () => {
+  const { trainedName } = await import('../src/lib/trained-network.js');
+  // agents.js loads the network's runtime, which needs a page; the select is
+  // given its names as agents.js writes them, its own lines with the import
+  // they use.
+  const agents = await readFile(new URL('../src/lib/agents.js', import.meta.url), 'utf8');
+  const names = agents.split(/\r?\n/).filter(line => /^export const (AGENTS|isTrained|agentName) =/.test(line));
+  assert.equal(names.length, 3);
+  const standIn = componentLoader({ 'agents.js': moduleUrl(
+    `import { trainedName } from ${JSON.stringify(new URL('../src/lib/trained-network.js', import.meta.url).href)};\n${names.join('\n')}`) });
+  const AgentSelect = await standIn('AgentSelect.svelte');
+  const select = async props => {
+    const markup = render(AgentSelect, { props: { label: 'Physical play agent', ...props } }).body;
+    assert.equal((markup.match(/<select[^>]*>/g) ?? []).length, 1);
+    assert.match(markup, /<select[^>]*aria-label="Physical play agent"/);
+    return [...markup.matchAll(/<option([^>]*)>([^<]*)<\/option>/g)].map(([, attributes, words]) => ({
+      value: /value="([^"]*)"/.exec(attributes)?.[1], words: words.trim(),
+      disabled: /\sdisabled(?:[\s=]|$)/.test(attributes), selected: /\sselected(?:[\s=]|$)/.test(attributes) }));
+  };
+  const option = (value, words, disabled = false, selected = false) => ({ value, words, disabled, selected });
+  // A saved Trained pick while the network cannot be had: still shown, as the pick, and disabled.
+  assert.deepEqual(await select({ value: 'full', trainedAvailable: false }),
+    [option('beginner', 'Beginner'), option('club', 'Club'), option('full', trainedName(), true, true)]);
+  assert.deepEqual(await select({ value: 'full', trainedAvailable: true }),
+    [option('beginner', 'Beginner'), option('club', 'Club'), option('full', trainedName(), false, true)]);
+  // Neither the pick nor to be had: not offered.
+  assert.deepEqual(await select({ value: 'club', trainedAvailable: false }),
+    [option('beginner', 'Beginner'), option('club', 'Club', false, true)]);
 });

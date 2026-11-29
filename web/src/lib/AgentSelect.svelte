@@ -9,9 +9,11 @@
    * while it is already the pick, disabled then, so that a saved or default
    * choice still shows rather than a blank select. The caller keeps its label,
    * the select's `label` (its aria-label) and what a change does: `onchange`,
-   * and `value`, which it may bind or only pass down. The select is drawn in
-   * its caller's styles, which reach it by :global under the caller's own
-   * class.
+   * and how `value` is bound, to the caller's own state or through a function
+   * binding that edits a saved game. Bound either way, `value` reads the
+   * caller's pick, by which the rule for Trained is judged. The select is
+   * drawn in its caller's styles, which reach it by :global under the
+   * caller's own class.
    */
   let { value = $bindable(), trainedAvailable, label, onchange = null } = $props();
 </script>

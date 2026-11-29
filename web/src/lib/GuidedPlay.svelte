@@ -193,7 +193,7 @@
   <fieldset class="guided-controls" disabled={blocked}>
     <div class="guide-meta">
       <span>{WINDS[position.round]} {position.kyoku} · You: {WINDS[position.seat]} · {mine.score?.toLocaleString()} points</span>
-      <label>Adviser<AgentSelect label="Guided game adviser" value={state.agent} {trainedAvailable} onchange={e => edit(s => { s.agent = e.currentTarget.value; })} /></label>
+      <label>Adviser<AgentSelect label="Guided game adviser" bind:value={() => state.agent, value => { edit(s => { s.agent = value; }); }} {trainedAvailable} /></label>
     </div>
     {#if !['setup', 'hand', 'dora'].includes(state.stage)}
       <div class="your-hand" role="group" aria-label="Your guided hand">

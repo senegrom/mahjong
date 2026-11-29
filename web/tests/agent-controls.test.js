@@ -94,12 +94,24 @@ test('the agent select keeps a Trained agent in it, disabled, while the network 
   }
   assert.equal(run(shown.test, { key: 'full', value: 'club', trainedAvailable: true }), true);
   assert.equal(run(disabled, { key: 'full', value: 'club', trainedAvailable: true }), false);
-  for (const [{ ast }, label] of [[physical, 'Physical play agent'], [component('../src/lib/GuidedPlay.svelte'), 'Guided game adviser']]) {
-    const used = find(ast.fragment, node => node.name === 'AgentSelect'
-      && node.attributes?.some(a => a.name === 'label' && a.value?.[0]?.data === label));
-    assert.ok(used, `${label} is the shared select`);
+  // Each caller gives it its label, whether Trained can be had, and its pick
+  // bound: Physical's and Watch's to their own state, Guided's through edit,
+  // so that the select reads the saved game's adviser.
+  const guided = component('../src/lib/GuidedPlay.svelte');
+  for (const [{ source, ast }, name, label, bound] of [[physical, 'Physical play', 'Physical play agent', 'agent'],
+    [guided, 'Guided play', 'Guided game adviser', '() => state.agent, value => { edit(s => { s.agent = value; }); }'],
+    [watch, 'Watch', '{position}', 'lineup[index]']]) {
+    const used = find(ast.fragment, node => node.type === 'Component' && node.name === 'AgentSelect');
+    assert.ok(used, `${name} uses the shared select`);
+    const attribute = attributeName => used.attributes.find(a => a.name === attributeName);
+    const given = attribute('label');
+    assert.equal(given?.type, 'Attribute', `${name} gives it a label`);
+    assert.equal(Array.isArray(given.value) ? given.value[0].data : source.slice(given.value.start, given.value.end), label, `${name}'s label`);
+    assert.equal(attribute('trainedAvailable')?.type, 'Attribute', `${name} says whether Trained can be had`);
+    const binding = attribute('value');
+    assert.equal(binding?.type, 'BindDirective', `${name} binds its pick`);
+    assert.equal(source.slice(binding.expression.start, binding.expression.end), bound, `${name}'s pick`);
   }
-  assert.ok(find(watch.ast.fragment, node => node.name === 'AgentSelect'), "Watch's seats are the shared select");
 });
 
 test('watch pace reschedules with the newly selected delay', () => {
