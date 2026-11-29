@@ -1,7 +1,7 @@
 <script>
   import { onMount, onDestroy, tick, untrack } from 'svelte';
   import { PhysicalAnalysis, settle_physical } from '../wasm/riichi.js';
-  import { AGENTS, agentName, evaluateAgent, isTrained } from './agents.js';
+  import { evaluateAgent, isTrained } from './agents.js';
   import { analysisOf } from './physical-position.js';
   import { PhysicalStore } from './physical-store.js';
   import { emptyGuided, guidedEvent, editGuided, undoGuided, GUIDED_FORMAT, parseGuided, visibleCounts, doraTiles, viewMelds } from './guided-game.js';
@@ -13,6 +13,7 @@
   import Discards from './Discards.svelte';
   import Melds from './Melds.svelte';
   import AgentWeights from './AgentWeights.svelte';
+  import AgentSelect from './AgentSelect.svelte';
   import GuidedResult from './GuidedResult.svelte';
 
   let { trainedAvailable, storage, hints = true, offline = null, workerNote = '', held = false } = $props();
@@ -198,9 +199,7 @@
   <fieldset class="guided-controls" disabled={blocked}>
     <div class="guide-meta">
       <span>{WINDS[position.round]} {position.kyoku} · You: {WINDS[position.seat]} · {mine.score?.toLocaleString()} points</span>
-      <label>Adviser<select aria-label="Guided game adviser" value={state.agent} onchange={e => edit(s => { s.agent = e.currentTarget.value; })}>
-        {#each Object.keys(AGENTS) as key (key)}{#if !isTrained(key) || trainedAvailable || state.agent === key}<option value={key} disabled={isTrained(key) && !trainedAvailable}>{agentName(key)}</option>{/if}{/each}
-      </select></label>
+      <label>Adviser<AgentSelect label="Guided game adviser" value={state.agent} {trainedAvailable} onchange={e => edit(s => { s.agent = e.currentTarget.value; })} /></label>
     </div>
     {#if !['setup', 'hand', 'dora'].includes(state.stage)}
       <div class="your-hand" role="group" aria-label="Your guided hand">
@@ -340,8 +339,9 @@
   .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 12px; }
   .guide-prompt { display: grid; gap: 16px; padding: 20px; border-radius: 14px; border: 1px solid #d8a12a77; background: #0004; }
   .eyebrow { color: var(--gold-text); font-size: .72rem; text-transform: uppercase; letter-spacing: .09em; }
-  select, input:not([type=checkbox]), button { min-height: 44px; color: inherit; background: #0004; border: 1px solid #ffffff55; border-radius: 8px; padding: 8px 10px; font: inherit; box-sizing: border-box; min-width: 0; max-width: 100%; }
-  select option { background: #17241f; color: var(--ivory); }
+  /* The adviser's select is AgentSelect's, which these reach by its place. */
+  select, .guide-meta :global(select), input:not([type=checkbox]), button { min-height: 44px; color: inherit; background: #0004; border: 1px solid #ffffff55; border-radius: 8px; padding: 8px 10px; font: inherit; box-sizing: border-box; min-width: 0; max-width: 100%; }
+  select option, .guide-meta :global(select option) { background: #17241f; color: var(--ivory); }
   button { cursor: pointer; font-size: .82rem; } button:disabled { opacity: .5; cursor: default; }
   .primary { background: var(--button-accent); color: var(--button-text); font-weight: 600; min-height: 48px; }
   .guide-prompt > .primary { justify-self: start; }

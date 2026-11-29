@@ -1,7 +1,7 @@
 <script>
   import { onMount, onDestroy } from 'svelte';
   import { PhysicalAnalysis } from '../wasm/riichi.js';
-  import { AGENTS, agentName, evaluateAgent, isTrained } from './agents.js';
+  import { evaluateAgent, isTrained } from './agents.js';
   import { analysisOf, emptyPosition, missingNumber, nextOrder, recordDraw, recordDiscard, recordChoice, withoutStaleDraw } from './physical-position.js';
   import { sameMove } from './action-weights.js';
   import { PhysicalStore } from './physical-store.js';
@@ -10,6 +10,7 @@
   import TileEntry from './TileEntry.svelte';
   import Tile from './Tile.svelte';
   import AgentWeights from './AgentWeights.svelte';
+  import AgentSelect from './AgentSelect.svelte';
 
   let { trainedAvailable, storage, offline = null, workerNote = '', held = false } = $props();
   let position = $state(emptyPosition());
@@ -190,7 +191,7 @@
   <p class="intro">Enter the table in front of you. Include the drawn tile in the concealed hand; leave unknown hands empty. Tap entered tiles to remove them. All draws and calls are recorded by you.</p>
   <div class="physical-toolbar">
     <label>Analyse seat<select value={position.seat} onchange={event => edit(p => { p.seat = Number(event.currentTarget.value); if (p.phase === 'act') { p.turn = p.seat; p.drawn = null; p.just_claimed = null; } })} aria-label="Analyse seat">{#each WINDS as wind, index (wind)}<option value={index}>{wind}</option>{/each}</select></label>
-    <label>Agent<select bind:value={agent} onchange={() => agentChosen = true} aria-label="Physical play agent">{#each Object.keys(AGENTS) as key (key)}{#if !isTrained(key) || trainedAvailable || agent === key}<option value={key} disabled={isTrained(key) && !trainedAvailable}>{agentName(key)}</option>{/if}{/each}</select></label>
+    <label>Agent<AgentSelect bind:value={agent} {trainedAvailable} label="Physical play agent" onchange={() => agentChosen = true} /></label>
     <button class="primary" onclick={analyze} disabled={busy}>{busy ? 'Analysing…' : 'Show agent weights'}</button>
   </div>
   <!-- Trained takes a second or two a table, and minutes while its network
@@ -285,8 +286,9 @@
   .physical-toolbar { padding: 12px; background: #0004; border-radius: 12px; }
   .physical-toolbar > label, .fields > label, .meld-fields > label { display: grid; gap: 5px; font-size: .78rem; min-width: 0; }
   .fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: 12px; }
-  select, input:not([type=checkbox]), button { min-height: 44px; color: inherit; background: #0004; border: 1px solid #ffffff55; border-radius: 8px; padding: 8px 10px; font: inherit; box-sizing: border-box; min-width: 0; max-width: 100%; }
-  select option { background: #17241f; color: var(--ivory); }
+  /* The agent's select is AgentSelect's, which these reach by its place. */
+  select, .physical-toolbar :global(select), input:not([type=checkbox]), button { min-height: 44px; color: inherit; background: #0004; border: 1px solid #ffffff55; border-radius: 8px; padding: 8px 10px; font: inherit; box-sizing: border-box; min-width: 0; max-width: 100%; }
+  select option, .physical-toolbar :global(select option) { background: #17241f; color: var(--ivory); }
   button { cursor: pointer; font-size: .82rem; }
   button:disabled { opacity: .5; cursor: default; }
   .primary { background: var(--button-accent); color: var(--button-text); font-weight: 600; }
