@@ -11,17 +11,13 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 // Each advisory excused, by its GitHub id: the package it is in, the packages
-// that use that one, and the severity and range of versions it was reviewed at.
-// A fixed release changes the range.
-const excused = {
-  // picomatch's ReDoS through single-branch repeated extglobs, with no fixed
-  // release on 17 November 2026. It takes a crafted glob, and Vite, tinyglobby
-  // and fdir compile only globs that Vite, its config or the sources define, in
-  // the build and the dev server, and none of it ships in the site.
-  'GHSA-fc5q-39xc-vjpf': {
-    package: 'picomatch', usedBy: ['fdir', 'tinyglobby', 'vite'], severity: 'high', range: '<=4.0.7',
-  },
-};
+// that use that one, and the severity and range of versions it was reviewed at,
+// each with a comment on why it is harmless here. A fixed release changes the
+// range. None is excused now; an entry reads
+//   'GHSA-xxxx-xxxx-xxxx': {
+//     package: 'picomatch', usedBy: ['fdir', 'tinyglobby', 'vite'], severity: 'high', range: '<=4.0.7',
+//   },
+const excused = {};
 
 const web = fileURLToPath(new URL('../', import.meta.url));
 const lock = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8'));
