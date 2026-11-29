@@ -7,6 +7,7 @@
   import Tile from './Tile.svelte';
   import Melds from './Melds.svelte';
   import { tilesFor, noteFor, isCircumstance } from './yaku.js';
+  import { signed } from './ui.js';
 
   /** Physical facts consumed by the Rust settlement adapter.
    * @typedef {object} PhysicalSettlementInput
@@ -65,7 +66,6 @@
     try { preview = settle_physical(JSON.parse(JSON.stringify(ending)), JSON.parse(inputKey)); failure = ''; }
     catch (error) { failure = error.message ?? String(error); preview = null; }
   }
-  const signed = value => `${value >= 0 ? '+' : ''}${value.toLocaleString()}`;
   // Which yaku the reader is asking about, and the tiles that make it.
   let asking = $state(null);
   let shape = $derived(asking ? new Set(tilesFor(asking.yaku, asking.win)) : null);

@@ -133,11 +133,13 @@ export function winValue(win) {
   return dealer ? `${each.toLocaleString()} / ${dealer.toLocaleString()}` : `${each.toLocaleString()} all`;
 }
 
-/** A change of points as a score sheet writes it: "+8,000", "-2,000", and
- * "0" for none. */
+/** A change of points as a score sheet writes it: "+8,000", "−2,000" with the
+ * true minus sign (U+2212), as the app writes "−1.25" and "−0.5", and "0" for
+ * none. Play's result and standings, a guided hand's settlement and the
+ * review's list of hands all write a change this one way. */
 export function signed(value) {
   if (value === 0) return '0';
-  return value > 0 ? `+${value.toLocaleString()}` : value.toLocaleString();
+  return `${value > 0 ? '+' : '−'}${Math.abs(value).toLocaleString()}`;
 }
 
 /** A weight or a chance from 0 to 1 as a percentage to one decimal place.

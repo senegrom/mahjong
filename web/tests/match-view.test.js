@@ -18,12 +18,23 @@ test('a win is headlined by what it is worth: a ron by its total, a self-draw by
 });
 
 test('the result sheet, the standings and the advisers share one way of writing their figures', () => {
-  assert.equal(signed(8000), '+8,000');
-  assert.equal(signed(-2000), '-2,000');
-  assert.equal(signed(0), '0', 'no change has no sign');
   assert.equal(percent(0.8), '80.0%');
   assert.equal(percent(0), '0.0%');
   assert.equal(percent(0.0004), '<0.1%', 'a weight too small to show is not shown as none');
+});
+
+test('a change of points is written one way everywhere: a plus for a gain, the true minus for a loss, a bare 0 for none', () => {
+  // Play's result and standings, a guided settlement and the review's list of
+  // hands all write a change with this one function.
+  assert.equal(signed(8000), '+8,000');
+  assert.equal(signed(-2000), '−2,000', 'the minus is U+2212, not a hyphen');
+  assert.equal(signed(0), '0', 'no change has no sign');
+  assert.equal(signed(-0), '0', 'nor has a negative nought');
+  assert.equal(signed(300), '+300');
+  assert.equal(signed(-700), '−700');
+  assert.equal(signed(1234567), '+1,234,567');
+  assert.equal(signed(-1234567), '−1,234,567');
+  assert.doesNotMatch(signed(-2000), /-/, 'never a hyphen');
 });
 
 test('a call window offers a quad to be robbed only where the seat offering it holds that quad', () => {
