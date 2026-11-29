@@ -282,6 +282,39 @@ def every_seat_report(seed: int, edge: float, **changes) -> dict:
     return {name: value for name, value in report.items() if value is not None}
 
 
+#: 910 with the kept rules at every seat, the first challenger staying silent
+#: in last too, against itself without it, on an app of its own; and what the
+#: first arm says of silent-last, judged and not fired, as it may be.
+SILENT = {**SETTINGS, "also": SETTINGS["challenger"], "late_rule": "silent-last", "last_hand_rules": True,
+          "app": "mahjong-rules"}
+SILENT_ACCOUNT = {"rule": "silent-last", "judged": 4, "fired": 0, "tables": [], "hands": 0,
+                  "kept": {"could_lift": 3, "dead": 1}, "kept_after_firing": 0}
+
+
+def silent_report(seed: int, gap: float, challenger: str = "history/gen-00910", account: dict | None = SILENT_ACCOUNT,
+                  plain: dict | None = None, check: dict | None = CHECKED, **changes) -> dict:
+    """A paired call of one checkpoint with the kept rules at every seat,
+    the first challenger staying silent in last too, as `neural.ruler
+    --last-hand-rules --late-rule silent-last` reports one (see
+    `ruled_report`): every player's account of the kept rules, the first
+    arm's of silent-last unless `account` is None, the second's if `plain`
+    gives one, and the pair's check as `silent_last_check` unless `check`
+    is None; `changes` replace or, given None, drop the report's parts."""
+    report = paired_report(seed, gap)
+    for arm in report["arms"]:
+        arm["challenger"] = challenger
+        arm.update({name: dict(value) for name, value in RULES_ACCOUNT.items()})
+    report["incumbent_rules"] = {name: dict(value) for name, value in RULES_ACCOUNT.items()}
+    if account is not None:
+        report["arms"][0]["silent_last"] = dict(account)
+    if plain is not None:
+        report["arms"][1]["silent_last"] = dict(plain)
+    if check is not None:
+        report["silent_last_check"] = dict(check)
+    report.update(changes)
+    return {name: value for name, value in report.items() if value is not None}
+
+
 class SeriesTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -719,6 +752,89 @@ class SeriesTests(unittest.TestCase):
                 problem = ruler_cloud.asking_problem(
                     {key: value for key, value in {**EVERY_SEAT, **changed}.items() if value != "" or key != "app"})
                 self.assertIn(why, problem)
+
+    def test_a_checkpoint_staying_silent_in_last_against_itself_with_the_rules_at_every_seat(self):
+        """Every call says the kept rules and silent-last, on the app the
+        series names; the looks name the first arm by the rule and both by
+        the rules, and read it against the second deal by deal; the series
+        keeps both flags and the app."""
+        def answer(name, arguments):
+            return silent_report(arguments["seed"], 0.3, arguments["challenger"])
+
+        modal = Modal(answer)
+        series = ruler_cloud.Series(self.root / "g910-silent")
+        rule = series.register(dict(SILENT), looks.design(None, ruler_cloud.what_of(SILENT)))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            state = ruler_cloud.run_series(modal, series, dict(SILENT), rule, poll=0)
+        self.assertEqual(state, "first")
+        self.assertEqual(len(modal.spawned), 5)
+        for _name, arguments in modal.spawned:
+            self.assertEqual((arguments["late_rule"], arguments["last_hand_rules"], arguments["also"]),
+                             ("silent-last", True, "history/gen-00910"))
+            for name in ("all_last_dama", "app"):
+                self.assertNotIn(name, arguments)
+        self.assertEqual(set(modal.named), {("mahjong-rules", "ruler")})
+        first, second = "history/gen-00910 staying silent in last with the rules", "history/gen-00910 with the rules"
+        self.assertIn(f"comparing: {first} against {second} at zoo/mortal_298k with the rules's table",
+                      out.getvalue())
+        self.assertIn(f"stopped at look 1: {first} is the stronger", out.getvalue())
+        self.assertEqual(ruler_cloud.names_of(series), (first, second))
+        kept = json.loads((series.folder / "series.json").read_text(encoding="utf-8"))
+        self.assertEqual((kept["late_rule"], kept["last_hand_rules"], kept["app"]),
+                         ("silent-last", True, "mahjong-rules"))
+        self.assertIsNone(ruler_cloud.asking_problem(SILENT))
+        self.assertIsNone(ruler_cloud.asking_problem({**SILENT, "average_suits": "both"}))
+        for changed, why in (({"app": ""}, "--app"),
+                             ({"last_hand_rules": False}, "--late-rule silent-last presupposes decline-last"),
+                             ({"all_last_dama": "first"}, "two rules of the last hand"),
+                             ({"preview_reach": False}, "--preview-reach"),
+                             ({"also": ""}, "--also must name the challenger"),
+                             ({"also": "history/gen-00810"}, "--also must name the challenger"),
+                             ({"average_suits": "first"}, "--average-suits first averages one of them")):
+            with self.subTest(changed=changed):
+                problem = ruler_cloud.asking_problem(
+                    {key: value for key, value in {**SILENT, **changed}.items() if value != "" or key != "app"})
+                self.assertIn(why, problem)
+
+    def test_a_report_that_fails_silent_lasts_check_stops_the_series_and_is_kept(self):
+        """The arms played otherwise where silent-last did not fire, the
+        first arm judged nothing or says nothing of the rule, the second
+        followed it, the report says nothing of the check, or a player did
+        not follow the kept rules: the series is invalid, stops at that
+        report, which is kept, and spawns nothing more."""
+        broken = looks.design().seeds[2]
+        violation = {"deal": 4, "place": 1, "tables": [1004, 5004]}
+        for name, failing, why in (
+            ("violations", {"check": {"differing": 3, "violations": [violation]}},
+             "silent-last's check: at 1 of the 3 deals and seats whose tables ended differently in the two arms, "
+             "silent-last fired at neither table"),
+            ("judged nothing", {"account": {**SILENT_ACCOUNT, "judged": 0, "kept": {"could_lift": 0, "dead": 0}}},
+             "silent-last's check: the first challenger's silent-last rule judged nothing"),
+            ("silent", {"account": None},
+             "silent-last's check: the first challenger was to stay silent in last"),
+            ("second silent", {"plain": SILENT_ACCOUNT},
+             "silent-last's check: the second challenger was to play without silent-last"),
+            ("unchecked", {"check": None}, "silent-last's check: it says nothing of silent-last's check"),
+            ("incumbent plain", {"incumbent_rules": None},
+             "the rules' check: the incumbent was to follow the rules of the last hand"),
+        ):
+            def answer(function, arguments, failing=failing):
+                return silent_report(arguments["seed"], 0.3, **(failing if arguments["seed"] == broken else {}))
+
+            modal = Modal(answer)
+            series = ruler_cloud.Series(self.root / f"silent-{name.replace(' ', '-')}")
+            rule = series.register(dict(SILENT), looks.design(None, ruler_cloud.what_of(SILENT)))
+            with self.subTest(name), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(SystemExit) as stop:
+                    ruler_cloud.run_series(modal, series, dict(SILENT), rule, poll=0)
+                message = str(stop.exception.code)
+                self.assertIn(f"seed {broken}'s report fails {why}", message)
+                self.assertIn("The series is invalid: none of its looks is read and no seed of it is spawned again",
+                              message)
+                self.assertEqual([arguments["seed"] for _name, arguments in modal.spawned], looks.design().seeds[:5])
+                self.assertIn(broken, series.reports())
+                with self.assertRaisesRegex(SystemExit, "none of its looks is read"):
+                    ruler_cloud.reading(modal, series)
 
     def test_a_report_without_every_seat_ruled_stops_the_series_and_is_kept(self):
         broken = looks.design().seeds[1]
@@ -1266,7 +1382,9 @@ class CommandLineTests(unittest.TestCase):
                                account={**LATE_ACCOUNT, "rule": arguments["late_rule"]})
 
         fixed = ["--questions", "fixed", "--preview-reach"]
-        for rule in looks.LATE:
+        # silent-last is registered only with the kept rules (see the test
+        # after the next).
+        for rule in [rule for rule in looks.LATE if rule not in looks.PREMISE]:
             modal = Modal(answer)
             with self.subTest(rule=rule), tempfile.TemporaryDirectory() as folder, \
                     patch.object(ruler_cloud.time, "sleep"):
@@ -1307,6 +1425,51 @@ class CommandLineTests(unittest.TestCase):
                                               folder)
                     self.assertEqual(code, 2)
                     self.assertIn("--also must name the challenger", err)
+            self.assertEqual(list(Path(folder).iterdir()), [])
+
+    def test_a_series_stays_silent_in_last_only_around_the_rules_on_one_checkpoint(self):
+        """Registered with both flags, the series keeps both and every call
+        is told both; without the kept rules, against another checkpoint,
+        beside --against or on the live app it is refused before anything is
+        registered."""
+        def answer(name, arguments):
+            return silent_report(arguments["seed"], 0.3, arguments["challenger"])
+
+        fixed = ["--questions", "fixed", "--preview-reach"]
+        modal = Modal(answer)
+        with tempfile.TemporaryDirectory() as folder, patch.object(ruler_cloud.time, "sleep"):
+            code, _err = self.run_main("series", "g1410-silent", "history/gen-01410", "zoo/mortal_298k", "--also",
+                                       "history/gen-01410", *fixed, "--last-hand-rules", "--late-rule",
+                                       "silent-last", "--app", "mahjong-rules", "--local", folder, modal=modal)
+            self.assertEqual(code, 0)
+            settings = json.loads((Path(folder) / "g1410-silent" / "series.json").read_text(encoding="utf-8"))
+            self.assertEqual((settings["late_rule"], settings["last_hand_rules"], settings["app"]),
+                             ("silent-last", True, "mahjong-rules"))
+            self.assertTrue(all((arguments["late_rule"], arguments["last_hand_rules"]) == ("silent-last", True)
+                                for _name, arguments in modal.spawned))
+        with tempfile.TemporaryDirectory() as folder:
+            series = ("series", "t", "history/gen-01410", "zoo/mortal_298k", "--local", folder)
+            itself = ["--also", "history/gen-01410"]
+            for extra, why in (
+                ([*itself, "--late-rule", "silent-last", *fixed, "--app", "mahjong-rules"],
+                 "--late-rule silent-last presupposes decline-last"),
+                (["--also", "history/gen-00810", "--last-hand-rules", "--late-rule", "silent-last", *fixed, "--app",
+                  "mahjong-rules"], "--also must name the challenger"),
+                (["--last-hand-rules", "--late-rule", "silent-last", *fixed, "--app", "mahjong-rules"],
+                 "--also must name the challenger"),
+                (["--against", "g910", "--last-hand-rules", "--late-rule", "silent-last", *fixed, "--app",
+                  "mahjong-rules"], "--also must name the challenger"),
+                ([*itself, "--against", "g910", "--last-hand-rules", "--late-rule", "silent-last", *fixed, "--app",
+                  "mahjong-rules"], "not allowed with argument"),
+                ([*itself, "--last-hand-rules", "--late-rule", "silent-last", *fixed],
+                 "--app"),
+                ([*itself, "--last-hand-rules", "--late-rule", "decline-last", *fixed, "--app", "mahjong-rules"],
+                 "takes neither"),
+            ):
+                with self.subTest(extra=extra):
+                    code, err = self.run_main(*series, *extra)
+                    self.assertEqual(code, 2)
+                    self.assertIn(why, err)
             self.assertEqual(list(Path(folder).iterdir()), [])
 
     def test_a_series_holds_the_rules_at_every_seat_only_when_asked_for(self):
