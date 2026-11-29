@@ -1343,7 +1343,11 @@ mod tests {
     /// the last hand, 14.72% with a tile that keeps first; and 18,623 wins
     /// open to a non-dealer there, 2,012 of them leaving the player alone in
     /// last, and 868 more, riichi wins, that the ura dora as dealt would
-    /// have left there.
+    /// have left there. Run again on 29 November 2026 with the lift codes,
+    /// in 22 minutes: of the same 28,719 decisions, 300 with a riichi tile
+    /// that stays last, 28,361 with one that could lift and 217 with one
+    /// with no live wait; of their riichi tiles 388 stay last, 41,802 could
+    /// lift and 235 are dead.
     #[test]
     #[ignore]
     fn club_games_counted() {
