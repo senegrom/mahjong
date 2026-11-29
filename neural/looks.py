@@ -93,10 +93,9 @@ RULES = " with the rules"
 #: What every report of a late rule's series must show its account did at
 #: least once, by the rule: the decline finds something to change in any
 #: call of a thousand deals, so it must have fired. A rule not named here is
-#: held to having judged one. silent-last, whose series is checked by
-#: `silent_problem`, may find no riichi to leave silent in a call, so it is
-#: held to having judged one.
-LATE_FLOOR = {"decline-last": "fired", "silent-last": "judged"}
+#: held to having judged one. silent-last's series is not read here: its
+#: floor, having judged one, is `silent_problem`'s.
+LATE_FLOOR = {"decline-last": "fired"}
 
 
 def _density(x: float) -> float:
@@ -545,9 +544,10 @@ def silent_problem(report: dict, following: bool | None = None) -> str | None:
     `neural.late_rules` and `neural.ruler.dama_check`): `following` says
     whether its first challenger was to stay silent in last, or, None,
     whether a challenger's report says one did. The first challenger must
-    say what the rule did and have judged at least one riichi (it may find
-    none to leave silent in a call, so firing is no floor), the second must
-    say nothing of it, and every table whose game the two arms ended
+    say what the rule did, under that rule's name, and have judged at least
+    one riichi (it may find none to leave silent in a call, so firing is no
+    floor), the second and the incumbent must say nothing of it, and every
+    table whose game the two arms ended
     differently must be one it fired at: both arms follow the kept rules,
     which decide alike until silent-last first fires at a table. A report
     with no challenger that stays silent, and none meant to, has nothing to
@@ -561,9 +561,13 @@ def silent_problem(report: dict, following: bool | None = None) -> str | None:
     if len(arms) != 2:
         return "silent-last is checked only in a paired call of one checkpoint with it and without it"
     first, second = arms
+    if "silent_last" in (report.get("incumbent_rules") or {}):
+        return "the incumbent was to play without silent-last, and its account has it"
     account = first.get("silent_last")
     if account is None:
         return "the first challenger was to stay silent in last, and its report says nothing of it"
+    if account.get("rule") != "silent-last":
+        return f"the first challenger was to stay silent in last, and its account names {account.get('rule')}"
     if not account.get("judged"):
         return "the first challenger's silent-last rule judged nothing"
     if "silent_last" in second:

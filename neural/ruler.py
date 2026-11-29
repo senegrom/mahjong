@@ -740,9 +740,12 @@ def ruler(
     pairs is checked: the checks hold of one network played twice against a
     plain incumbent. A challenger that stays silent in last says what that
     did under `silent_last`, and a pair with it is checked under
-    `silent_last_check`, incumbent's rules or not: the two arms follow the
+    `silent_last_check` only in the seating it is measured in, both arms and
+    the incumbent following the kept rules: the two arms then follow the
     same kept rules, which fire alike in both until silent-last first fires
-    at a table. With `timing`, a dict, the report says how it played and
+    at a table. Paired with an arm that plays plain, as only a direct caller
+    could pair it, the check would put down to silent-last what the kept
+    rules changed, so it is not made. With `timing`, a dict, the report says how it played and
     where the time went, as `play`, with `how` among it."""
     began = time.perf_counter()
     scores = play(challengers, incumbent, deals, seed, device=device, max_steps=max_steps,
@@ -776,7 +779,12 @@ def ruler(
                 result["all_last_check"] = dama_check(scores, layout, rules)
             if any(other is not None for other in late) and not incumbent_rules:
                 result["late_rule_check"] = dama_check(scores, layout, late)
-            if any(quiet is not None for quiet in silent):
+            # Only in the seating silent-last is measured in, every player
+            # following the kept rules: beside a plain arm, the check would
+            # put down to silent-last what decline-last or dama changed.
+            kept = (all(followed is not None for followed in (*rules, *late))
+                    and {"all_last", "late_rule"} <= set(incumbent_rules))
+            if any(quiet is not None for quiet in silent) and kept:
                 result["silent_last_check"] = dama_check(scores, layout, silent)
     if incumbent_rules:
         result["incumbent_rules"] = incumbent_rules

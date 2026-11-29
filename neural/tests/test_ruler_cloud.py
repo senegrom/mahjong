@@ -881,6 +881,23 @@ class SeriesTests(unittest.TestCase):
             self.assertIn("register the series under a new tag", message)
             self.assertEqual([arguments["seed"] for _name, arguments in modal.spawned], looks.design().seeds[:5])
 
+    def test_a_late_rule_the_app_does_not_know_is_never_spawned_again(self):
+        """An app deployed before silent-last takes `late_rule` but refuses
+        the value, failing every call alike: the series stops at the first
+        such failure, as for an argument it does not take."""
+        def answer(name, arguments):
+            raise ValueError("late_rule must be one of decline-last")
+
+        modal = Modal(answer)
+        series = ruler_cloud.Series(self.root / "old-app-silent")
+        rule = series.register(dict(SILENT), looks.design(None, ruler_cloud.what_of(SILENT)))
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as stop:
+            ruler_cloud.run_series(modal, series, dict(SILENT), rule, poll=0)
+        message = str(stop.exception.code)
+        self.assertIn(f"seed {looks.design().seeds[0]}'s call failed on an argument mahjong-rules's code does not "
+                      "take, late_rule (ValueError: late_rule must be one of decline-last)", message)
+        self.assertEqual([arguments["seed"] for _name, arguments in modal.spawned], looks.design().seeds[:5])
+
     def test_a_registered_series_keeps_what_it_plays_and_its_rule(self):
         series = ruler_cloud.Series(self.root / "kept")
         first = series.register(dict(SETTINGS), looks.design())
