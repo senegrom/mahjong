@@ -174,7 +174,7 @@ function editor() {
     structuredClone, emptyPosition, withoutStaleDraw, $state: value => value, $effect() {}, $props: () => ({}),
     // What the component derives is read once here: the note of a download, of which there is none.
     $derived: value => value, isTrained: agent => agent === 'full', waitingNote: () => '',
-    onMount() {}, onDestroy() {}, PhysicalAnalysis: class {},
+    onMount() {}, onDestroy() {}, TableAdviser: class { cancel() {} },
   });
   const script = physicalSource.slice(physicalScript.start, physicalScript.end).replace(/^\s*import .*;$/gm, '');
   vm.runInContext(script + `\nloaded = true;

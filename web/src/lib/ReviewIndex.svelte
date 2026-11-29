@@ -3,6 +3,7 @@
   import Tile from './Tile.svelte';
   import DecisionFilter from './DecisionFilter.svelte';
   import { decisionInBrief, decisionKey, handEntry, hiddenAt, listedIn } from './game-review.js';
+  import { signed } from './ui.js';
 
   /**
    * The review's list of hands and decisions, from which the player goes to
@@ -171,9 +172,6 @@
   // The decisions of a hand that have a line: those the filter keeps, and
   // the one on show wherever the filter leaves it out.
   const steps = hand => hand.frames.flatMap((_, step) => (listedIn(hand.decisions?.[step] ?? null, filter) || on(hand.index, step) ? [step] : []));
-  // What a hand's change of points reads, as a score sheet writes it with a
-  // true minus; none where it changed nothing.
-  const signed = value => `${value > 0 ? '+' : '−'}${Math.abs(value).toLocaleString()}`;
 
   function handState(hand) {
     if (!hand.frames.length) return 'No decisions';

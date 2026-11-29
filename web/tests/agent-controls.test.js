@@ -77,21 +77,41 @@ test('changing the meld kind immediately applies the correct call direction', ()
   assert.equal(state.position.players[0].melds[0].from, 3);
 });
 
-test('physical play keeps a Trained agent in its select, disabled, while the network is unavailable', () => {
-  const select = find(physical.ast.fragment, node => node.name === 'select'
-    && node.attributes?.some(a => a.name === 'aria-label' && a.value?.[0]?.data === 'Physical play agent'));
+test('the agent select keeps a Trained agent in it, disabled, while the network is unavailable', () => {
+  // Physical play's agent, the guided adviser and Watch's seats are all the
+  // one AgentSelect, given their labels and their pick.
+  const shared = component('../src/lib/AgentSelect.svelte');
+  const select = find(shared.ast.fragment, node => node.name === 'select');
   const shown = find(select, node => node.type === 'IfBlock');
   const option = find(shown.consequent, node => node.name === 'option');
   const disabled = option.attributes.find(a => a.name === 'disabled')?.value?.expression;
-  const run = (expression, state) => vm.runInContext(physical.source.slice(expression.start, expression.end),
+  const run = (expression, state) => vm.runInContext(shared.source.slice(expression.start, expression.end),
     vm.createContext({ isTrained: key => key === 'full', ...state }));
-  for (const [agent, listed] of [['full', true], ['club', false]]) {
-    const state = { key: 'full', agent, trainedAvailable: false };
-    assert.equal(run(shown.test, state), listed, `the Trained option is listed only while it is the pick (${agent})`);
+  for (const [value, listed] of [['full', true], ['club', false]]) {
+    const state = { key: 'full', value, trainedAvailable: false };
+    assert.equal(run(shown.test, state), listed, `the Trained option is listed only while it is the pick (${value})`);
     assert.ok(disabled && run(disabled, state), 'and cannot be picked again while unavailable');
   }
-  assert.equal(run(shown.test, { key: 'full', agent: 'club', trainedAvailable: true }), true);
-  assert.equal(run(disabled, { key: 'full', agent: 'club', trainedAvailable: true }), false);
+  assert.equal(run(shown.test, { key: 'full', value: 'club', trainedAvailable: true }), true);
+  assert.equal(run(disabled, { key: 'full', value: 'club', trainedAvailable: true }), false);
+  // Each caller gives it its label, whether Trained can be had, and its pick
+  // bound: Physical's and Watch's to their own state, Guided's through edit,
+  // so that the select reads the saved game's adviser.
+  const guided = component('../src/lib/GuidedPlay.svelte');
+  for (const [{ source, ast }, name, label, bound] of [[physical, 'Physical play', 'Physical play agent', 'agent'],
+    [guided, 'Guided play', 'Guided game adviser', '() => state.agent, value => { edit(s => { s.agent = value; }); }'],
+    [watch, 'Watch', '{position}', 'lineup[index]']]) {
+    const used = find(ast.fragment, node => node.type === 'Component' && node.name === 'AgentSelect');
+    assert.ok(used, `${name} uses the shared select`);
+    const attribute = attributeName => used.attributes.find(a => a.name === attributeName);
+    const given = attribute('label');
+    assert.equal(given?.type, 'Attribute', `${name} gives it a label`);
+    assert.equal(Array.isArray(given.value) ? given.value[0].data : source.slice(given.value.start, given.value.end), label, `${name}'s label`);
+    assert.equal(attribute('trainedAvailable')?.type, 'Attribute', `${name} says whether Trained can be had`);
+    const binding = attribute('value');
+    assert.equal(binding?.type, 'BindDirective', `${name} binds its pick`);
+    assert.equal(source.slice(binding.expression.start, binding.expression.end), bound, `${name}'s pick`);
+  }
 });
 
 test('watch pace reschedules with the newly selected delay', () => {
@@ -170,10 +190,13 @@ test('the typed-in modes ask the engine only as it takes what a draft keeps of a
   // A draft keeps two facts the engine is told only where it and its replay
   // take them (analysisOf): a table handed to the engine any other way would
   // be told none, or be refused for one an edit made unfit.
-  for (const path of ['../src/lib/PhysicalPlay.svelte', '../src/lib/GuidedPlay.svelte']) {
-    const { source } = component(path);
+  // Both ask the agent through table-adviser.js, and Guided play checks its
+  // table's moves with the engine too.
+  for (const path of ['../src/lib/PhysicalPlay.svelte', '../src/lib/GuidedPlay.svelte', '../src/lib/table-adviser.js']) {
+    const source = readFileSync(new URL(path, import.meta.url), 'utf8');
     assert.doesNotMatch(source, /new PhysicalAnalysis\(/, `${path} builds no engine of its own`);
-    assert.match(source, /analysisOf\(PhysicalAnalysis, /, path);
+    if (!path.endsWith('PhysicalPlay.svelte')) assert.match(source, /analysisOf\(PhysicalAnalysis, /, path);
+    if (path.endsWith('.svelte')) assert.match(source, /adviser\.ask\(/, `${path} asks through TableAdviser`);
   }
 });
 

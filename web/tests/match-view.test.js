@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import init, { Game } from '../src/wasm/riichi.js';
 import { MatchSession } from '../src/lib/session.js';
-import { callLabel, percent, quadOnOffer, signed, winValue } from '../src/lib/ui.js';
+import { callLabel, percent, quadOnOffer, shapeWords, signed, winValue } from '../src/lib/ui.js';
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
 
 test('a win is headlined by what it is worth: a ron by its total, a self-draw by its shares', () => {
@@ -18,12 +18,37 @@ test('a win is headlined by what it is worth: a ron by its total, a self-draw by
 });
 
 test('the result sheet, the standings and the advisers share one way of writing their figures', () => {
-  assert.equal(signed(8000), '+8,000');
-  assert.equal(signed(-2000), '-2,000');
-  assert.equal(signed(0), '0', 'no change has no sign');
   assert.equal(percent(0.8), '80.0%');
   assert.equal(percent(0), '0.0%');
   assert.equal(percent(0.0004), '<0.1%', 'a weight too small to show is not shown as none');
+});
+
+test('a change of points is written one way everywhere: a plus for a gain, the true minus for a loss, a bare 0 for none', () => {
+  // Play's result and standings, a guided settlement and the review's list of
+  // hands all write a change with this one function.
+  assert.equal(signed(8000), '+8,000');
+  assert.equal(signed(-2000), '−2,000', 'the minus is U+2212, not a hyphen');
+  assert.equal(signed(0), '0', 'no change has no sign');
+  assert.equal(signed(-0), '0', 'nor has a negative nought');
+  assert.equal(signed(300), '+300');
+  assert.equal(signed(-700), '−700');
+  assert.equal(signed(1234567), '+1,234,567');
+  assert.equal(signed(-1234567), '−1,234,567');
+  assert.doesNotMatch(signed(-2000), /-/, 'never a hyphen');
+});
+
+test("the line under a hand says how far it is from a wait in the same words in Play and in Watch", () => {
+  assert.equal(shapeWords(-1), 'Complete tile shape');
+  assert.equal(shapeWords(0), 'Ready hand');
+  assert.equal(shapeWords(1), '1 tile from a wait');
+  assert.equal(shapeWords(2), '2 tiles from a wait');
+  assert.equal(shapeWords(6), '6 tiles from a wait');
+  // Both lines ask it, and neither writes the words out itself.
+  for (const path of ['../src/lib/app/PlayerHand.svelte', '../src/lib/AgentWatch.svelte']) {
+    const source = readFileSync(new URL(path, import.meta.url), 'utf8');
+    assert.match(source, /\{shapeWords\(/, path);
+    assert.doesNotMatch(source, /Complete tile shape|from a wait|Ready hand/, path);
+  }
 });
 
 test('a call window offers a quad to be robbed only where the seat offering it holds that quad', () => {

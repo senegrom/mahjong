@@ -6,9 +6,10 @@
   import { SEAT_NAMES } from './tiles.js';
   import { WatchSession } from './watch-session.js';
   import AgentWeights from './AgentWeights.svelte';
+  import AgentSelect from './AgentSelect.svelte';
   import Tile from './Tile.svelte';
   import HandTile from './HandTile.svelte';
-  import { analyzeDiscards, heldSafeCount, land, pressedByKeyboard, unseenTileCounts, waitingNote } from './ui.js';
+  import { analyzeDiscards, heldSafeCount, land, pressedByKeyboard, shapeWords, unseenTileCounts, waitingNote } from './ui.js';
   import Discards from './Discards.svelte';
   import Melds from './Melds.svelte';
   import ScoreScreen from './ScoreScreen.svelte';
@@ -153,11 +154,7 @@
     <summary>Agents at the table{#if watch} · following {agentName(watch.lineup[0])}{/if}</summary>
     <div class="agent-fields">
       {#each positions as position, index (index)}
-        <label>{position}<select bind:value={lineup[index]} onchange={() => configured = true} aria-label={position}>
-          {#each Object.keys(AGENTS) as key (key)}
-            {#if !isTrained(key) || trainedAvailable || lineup[index] === key}<option value={key} disabled={isTrained(key) && !trainedAvailable}>{agentName(key)}</option>{/if}
-          {/each}
-        </select></label>
+        <label>{position}<AgentSelect bind:value={lineup[index]} {trainedAvailable} label={position} onchange={() => configured = true} /></label>
       {/each}
     </div>
     <button class="primary" onclick={start}>{view ? 'Start a new watched game' : 'Start watching'}</button>
@@ -192,7 +189,7 @@
             </div>
             {#if hints}
               <div class="hand-hints">
-                <span>{#if recommendedHint}After the recommended discard:{' '}{/if}{#if hintShanten < 0}Complete tile shape{:else if hintShanten === 0}Ready hand{:else}{hintShanten} tile{hintShanten === 1 ? '' : 's'} from a wait{/if}</span>
+                <span>{#if recommendedHint}After the recommended discard:{' '}{/if}{shapeWords(hintShanten)}</span>
                 {#if displayWaits.length}<span class="waits">Waiting on {#each displayWaits as tile, slot (slot)}<span class="wait"><Tile {tile} size="tiny" dora={shownDora.includes(tile)} /><span role="img" aria-label={`${displayLeft[slot]} unseen`}>{displayLeft[slot]}</span></span>{/each}</span>{/if}
                 {#if view.dora.length}<span>{view.dora.length} dora han in hand</span>{/if}
                 {#if safeCount}<span>{safeCount} held tile{safeCount === 1 ? '' : 's'} safe against declared riichi</span>{/if}
@@ -234,9 +231,10 @@
   .agent-fields label { display: grid; gap: 6px; font-size: .8rem; }
   .watch-controls label { display: flex; align-items: center; gap: 6px; font-size: .82rem; min-height: 44px; }
   input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--gold); }
-  select, button { min-height: 44px; color: inherit; background: #0004; border: 1px solid #ffffff55; border-radius: 8px; padding: 8px 12px; font: inherit; }
-  select { max-width: 100%; }
-  option { background: #17241f; color: var(--ivory); }
+  /* The seats' selects are AgentSelect's, which these reach by their place. */
+  select, .agent-fields :global(select), button { min-height: 44px; color: inherit; background: #0004; border: 1px solid #ffffff55; border-radius: 8px; padding: 8px 12px; font: inherit; }
+  select, .agent-fields :global(select) { max-width: 100%; }
+  option, .agent-fields :global(option) { background: #17241f; color: var(--ivory); }
   button { cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
   .primary { background: var(--button-accent); color: var(--button-text); }

@@ -1,7 +1,8 @@
 <script>
   import { onMount, onDestroy, tick, untrack } from 'svelte';
   import { PhysicalAnalysis, settle_physical } from '../wasm/riichi.js';
-  import { AGENTS, agentName, evaluateAgent, isTrained } from './agents.js';
+  import { isTrained } from './agents.js';
+  import { TableAdviser } from './table-adviser.js';
   import { analysisOf } from './physical-position.js';
   import { PhysicalStore } from './physical-store.js';
   import { emptyGuided, guidedEvent, editGuided, undoGuided, GUIDED_FORMAT, parseGuided, visibleCounts, doraTiles, viewMelds } from './guided-game.js';
@@ -13,6 +14,7 @@
   import Discards from './Discards.svelte';
   import Melds from './Melds.svelte';
   import AgentWeights from './AgentWeights.svelte';
+  import AgentSelect from './AgentSelect.svelte';
   import GuidedResult from './GuidedResult.svelte';
 
   let { trainedAvailable, storage, hints = true, offline = null, workerNote = '', held = false } = $props();
@@ -29,7 +31,9 @@
   let caller = $state(-1), callKind = $state('pon'), callTile = $state('');
   let kanKind = $state('concealed-kan');
   let resultSeat = $state(0), resultKind = $state('Tsumo');
-  let loadedStore, request, analyzedKey = '', closed = false;
+  let loadedStore, analyzedKey = '', closed = false;
+  // The adviser asked about the table, one question at a time (table-adviser.js).
+  const adviser = new TableAdviser();
   const snapshot = () => JSON.parse(JSON.stringify(game));
   const decisionKey = () => JSON.stringify([state.stage, position, state.agent]);
   let blocked = $derived(!loaded || unreadable || Boolean(conflict));
@@ -57,7 +61,7 @@
   let download = $derived(isTrained(state.agent) ? waitingNote(workerNote, offline, { held }) : '');
 
   async function load() {
-    request?.abort(); analysis = null; busy = false; loaded = false;
+    adviser.cancel(); analysis = null; busy = false; loaded = false;
     const saved = await loadedStore.read();
     if (closed) return;
     game = saved; unreadable = loadedStore.unreadable; conflict = ''; failure = ''; loaded = true;
@@ -66,7 +70,7 @@
     loadedStore = new PhysicalStore(storage, navigator.locks, {
       format: { ...GUIDED_FORMAT, parse: text => parseGuided(text, settle_physical) },
       onWarning: message => { if (!closed) warning = message; },
-      onConflict: message => { if (!closed) { conflict = message; request?.abort(); analysis = null; busy = false; } },
+      onConflict: message => { if (!closed) { conflict = message; adviser.cancel(); analysis = null; busy = false; } },
     });
     void load();
     const changed = event => loadedStore.changed(event);
@@ -79,7 +83,7 @@
   $effect(() => {
     const key = decisionKey(), enabled = !blocked;
     untrack(() => {
-      request?.abort(); request = null; analysis = null; busy = false; failure = '';
+      adviser.cancel(); analysis = null; busy = false; failure = '';
       discardRiichi = false; discardDrawn = false; caller = -1; callTile = '';
       if (enabled && state.stage === 'decision') void analyze(key);
     });
@@ -125,22 +129,13 @@
   }
   async function analyze(key = decisionKey()) {
     if (blocked || state.stage !== 'decision') return;
-    request?.abort();
-    const owner = new AbortController(); request = owner;
-    const p = JSON.parse(JSON.stringify(position)), agent = state.agent;
     busy = true; failure = ''; analysis = null;
-    let engine;
-    try {
-      engine = analysisOf(PhysicalAnalysis, p);
-      const result = await evaluateAgent(engine, agent, owner.signal);
-      if (closed || request !== owner || owner.signal.aborted || key !== decisionKey()) return;
-      analysis = result; analyzedKey = key;
-    } catch (error) {
-      if (!closed && request === owner && !owner.signal.aborted) failure = error.message ?? String(error);
-    } finally {
-      engine?.free();
-      if (request === owner) { busy = false; request = null; }
-    }
+    await adviser.ask(JSON.parse(JSON.stringify(position)), state.agent, {
+      current: () => !closed && key === decisionKey(),
+      onanswer: result => { analysis = result; analyzedKey = key; },
+      onfailure: message => { if (!closed) failure = message; },
+      ondone: () => { busy = false; },
+    });
   }
   function choose(choice, press, confirm = true) {
     const source = analysis, key = analyzedKey;
@@ -186,7 +181,7 @@
     if (window.confirm(`Finish this hand: ${result}?`)) step({ type: 'finish', result,
       kind: resultKind === 'Exhaustive draw' ? 'draw' : resultKind === 'Other hand end' ? 'manual' : resultKind.toLowerCase(), winner: resultSeat }, press);
   }
-  onDestroy(() => { closed = true; request?.abort(); loadedStore?.close(); });
+  onDestroy(() => { closed = true; adviser.cancel(); loadedStore?.close(); });
 </script>
 
 <section class="guided-play" aria-label="Agent guided physical game">
@@ -198,9 +193,7 @@
   <fieldset class="guided-controls" disabled={blocked}>
     <div class="guide-meta">
       <span>{WINDS[position.round]} {position.kyoku} · You: {WINDS[position.seat]} · {mine.score?.toLocaleString()} points</span>
-      <label>Adviser<select aria-label="Guided game adviser" value={state.agent} onchange={e => edit(s => { s.agent = e.currentTarget.value; })}>
-        {#each Object.keys(AGENTS) as key (key)}{#if !isTrained(key) || trainedAvailable || state.agent === key}<option value={key} disabled={isTrained(key) && !trainedAvailable}>{agentName(key)}</option>{/if}{/each}
-      </select></label>
+      <label>Adviser<AgentSelect label="Guided game adviser" bind:value={() => state.agent, value => { edit(s => { s.agent = value; }); }} {trainedAvailable} /></label>
     </div>
     {#if !['setup', 'hand', 'dora'].includes(state.stage)}
       <div class="your-hand" role="group" aria-label="Your guided hand">
@@ -340,8 +333,9 @@
   .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 12px; }
   .guide-prompt { display: grid; gap: 16px; padding: 20px; border-radius: 14px; border: 1px solid #d8a12a77; background: #0004; }
   .eyebrow { color: var(--gold-text); font-size: .72rem; text-transform: uppercase; letter-spacing: .09em; }
-  select, input:not([type=checkbox]), button { min-height: 44px; color: inherit; background: #0004; border: 1px solid #ffffff55; border-radius: 8px; padding: 8px 10px; font: inherit; box-sizing: border-box; min-width: 0; max-width: 100%; }
-  select option { background: #17241f; color: var(--ivory); }
+  /* The adviser's select is AgentSelect's, which these reach by its place. */
+  select, .guide-meta :global(select), input:not([type=checkbox]), button { min-height: 44px; color: inherit; background: #0004; border: 1px solid #ffffff55; border-radius: 8px; padding: 8px 10px; font: inherit; box-sizing: border-box; min-width: 0; max-width: 100%; }
+  select option, .guide-meta :global(select option) { background: #17241f; color: var(--ivory); }
   button { cursor: pointer; font-size: .82rem; } button:disabled { opacity: .5; cursor: default; }
   .primary { background: var(--button-accent); color: var(--button-text); font-weight: 600; min-height: 48px; }
   .guide-prompt > .primary { justify-self: start; }

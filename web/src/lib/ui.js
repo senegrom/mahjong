@@ -133,11 +133,13 @@ export function winValue(win) {
   return dealer ? `${each.toLocaleString()} / ${dealer.toLocaleString()}` : `${each.toLocaleString()} all`;
 }
 
-/** A change of points as a score sheet writes it: "+8,000", "-2,000", and
- * "0" for none. */
+/** A change of points as a score sheet writes it: "+8,000", "−2,000" with the
+ * true minus sign (U+2212), as the app writes "−1.25" and "−0.5", and "0" for
+ * none. Play's result and standings, a guided hand's settlement and the
+ * review's list of hands all write a change this one way. */
 export function signed(value) {
   if (value === 0) return '0';
-  return value > 0 ? `+${value.toLocaleString()}` : value.toLocaleString();
+  return `${value > 0 ? '+' : '−'}${Math.abs(value).toLocaleString()}`;
 }
 
 /** A weight or a chance from 0 to 1 as a percentage to one decimal place.
@@ -152,6 +154,19 @@ export function percent(weight) {
 export function fromWaiting(shanten) {
   if (shanten < 0) return 'complete';
   return shanten === 0 ? 'waiting' : `${shanten} from waiting`;
+}
+
+/** How far a hand is from a wait, by its shanten, in the words the line under
+ * a hand gives it in Play and in Watch: "Complete tile shape", "Ready hand",
+ * "1 tile from a wait", "2 tiles from a wait". Each caller puts its own words
+ * before them for a discard it looks past: Play the tile the player picked
+ * ("After discarding 7 characters: "), Watch the agent's recommendation
+ * ("After the recommended discard: "). Play says a ready hand by its waits
+ * instead, and so never asks for "Ready hand". */
+export function shapeWords(shanten) {
+  if (shanten < 0) return 'Complete tile shape';
+  if (shanten === 0) return 'Ready hand';
+  return `${shanten} tile${shanten === 1 ? '' : 's'} from a wait`;
 }
 
 export function callTiles(choice, pending) {

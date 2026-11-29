@@ -1,8 +1,8 @@
 <script>
   import { onMount, onDestroy } from 'svelte';
-  import { PhysicalAnalysis } from '../wasm/riichi.js';
-  import { AGENTS, agentName, evaluateAgent, isTrained } from './agents.js';
-  import { analysisOf, emptyPosition, missingNumber, nextOrder, recordDraw, recordDiscard, recordChoice, withoutStaleDraw } from './physical-position.js';
+  import { isTrained } from './agents.js';
+  import { TableAdviser } from './table-adviser.js';
+  import { emptyPosition, missingNumber, nextOrder, recordDraw, recordDiscard, recordChoice, withoutStaleDraw } from './physical-position.js';
   import { sameMove } from './action-weights.js';
   import { PhysicalStore } from './physical-store.js';
   import { TILE_TYPES, WINDS, tileWords } from './tiles.js';
@@ -10,6 +10,7 @@
   import TileEntry from './TileEntry.svelte';
   import Tile from './Tile.svelte';
   import AgentWeights from './AgentWeights.svelte';
+  import AgentSelect from './AgentSelect.svelte';
 
   let { trainedAvailable, storage, offline = null, workerNote = '', held = false } = $props();
   let position = $state(emptyPosition());
@@ -37,7 +38,8 @@
   // for another seat shut at the first key typed into it.
   let seatOpen = $state([true, false, false, false]);
   let openedSeat = 0;
-  let request = null;
+  // The agent asked about the table, one question at a time (table-adviser.js).
+  const adviser = new TableAdviser();
   let loaded = $state(false);
   let closed = false;
   let revision = '';
@@ -46,7 +48,7 @@
     onWarning: message => { if (!closed) saveWarning = message; },
     onConflict: message => {
       if (closed) return;
-      saveConflict = message; request?.abort(); request = null; busy = false; analysis = null;
+      saveConflict = message; adviser.cancel(); busy = false; analysis = null;
     },
   });
   async function load() {
@@ -78,7 +80,7 @@
   $effect(() => {
     const key = JSON.stringify(position) + agent;
     if (key !== revision) {
-      revision = key; request?.abort(); request = null; busy = false;
+      revision = key; adviser.cancel(); busy = false;
       analysis = null; failure = '';
     }
     if (loaded && !unreadable && !saveConflict) void store.save(snapshot());
@@ -137,22 +139,14 @@
     agentChosen = true;
     const missing = missingNumber(snapshot());
     if (missing) { failure = missing; analysis = null; return; }
-    request?.abort();
-    const owner = new AbortController(); request = owner;
     const input = snapshot(), key = JSON.stringify(input) + agent;
-    let engine;
     busy = true; failure = ''; analysis = null;
-    try {
-      engine = analysisOf(PhysicalAnalysis, input);
-      const result = await evaluateAgent(engine, agent, owner.signal);
-      if (request !== owner || owner.signal.aborted || key !== JSON.stringify(position) + agent) return;
-      analysis = result; analyzedKey = key;
-    } catch (error) {
-      if (request === owner && !owner.signal.aborted) failure = error.message ?? String(error);
-    } finally {
-      engine?.free();
-      if (request === owner) { busy = false; request = null; }
-    }
+    await adviser.ask(input, agent, {
+      current: () => key === JSON.stringify(position) + agent,
+      onanswer: result => { analysis = result; analyzedKey = key; },
+      onfailure: message => { failure = message; },
+      ondone: () => { busy = false; },
+    });
   }
   function record(choice) {
     if (!analysis || analyzedKey !== JSON.stringify(position) + agent) { failure = 'Analyse the current table before recording a choice.'; return; }
@@ -177,7 +171,7 @@
       if (await store.save(emptyPosition(), { clearUnreadable: true })) await load();
     } else edit(() => emptyPosition());
   }
-  onDestroy(() => { closed = true; request?.abort(); store?.close(); });
+  onDestroy(() => { closed = true; adviser.cancel(); store?.close(); });
 </script>
 
 <section class="physical-play" aria-label="Physical agent play">
@@ -190,7 +184,7 @@
   <p class="intro">Enter the table in front of you. Include the drawn tile in the concealed hand; leave unknown hands empty. Tap entered tiles to remove them. All draws and calls are recorded by you.</p>
   <div class="physical-toolbar">
     <label>Analyse seat<select value={position.seat} onchange={event => edit(p => { p.seat = Number(event.currentTarget.value); if (p.phase === 'act') { p.turn = p.seat; p.drawn = null; p.just_claimed = null; } })} aria-label="Analyse seat">{#each WINDS as wind, index (wind)}<option value={index}>{wind}</option>{/each}</select></label>
-    <label>Agent<select bind:value={agent} onchange={() => agentChosen = true} aria-label="Physical play agent">{#each Object.keys(AGENTS) as key (key)}{#if !isTrained(key) || trainedAvailable || agent === key}<option value={key} disabled={isTrained(key) && !trainedAvailable}>{agentName(key)}</option>{/if}{/each}</select></label>
+    <label>Agent<AgentSelect bind:value={agent} {trainedAvailable} label="Physical play agent" onchange={() => agentChosen = true} /></label>
     <button class="primary" onclick={analyze} disabled={busy}>{busy ? 'Analysing…' : 'Show agent weights'}</button>
   </div>
   <!-- Trained takes a second or two a table, and minutes while its network
@@ -285,8 +279,9 @@
   .physical-toolbar { padding: 12px; background: #0004; border-radius: 12px; }
   .physical-toolbar > label, .fields > label, .meld-fields > label { display: grid; gap: 5px; font-size: .78rem; min-width: 0; }
   .fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: 12px; }
-  select, input:not([type=checkbox]), button { min-height: 44px; color: inherit; background: #0004; border: 1px solid #ffffff55; border-radius: 8px; padding: 8px 10px; font: inherit; box-sizing: border-box; min-width: 0; max-width: 100%; }
-  select option { background: #17241f; color: var(--ivory); }
+  /* The agent's select is AgentSelect's, which these reach by its place. */
+  select, .physical-toolbar :global(select), input:not([type=checkbox]), button { min-height: 44px; color: inherit; background: #0004; border: 1px solid #ffffff55; border-radius: 8px; padding: 8px 10px; font: inherit; box-sizing: border-box; min-width: 0; max-width: 100%; }
+  select option, .physical-toolbar :global(select option) { background: #17241f; color: var(--ivory); }
   button { cursor: pointer; font-size: .82rem; }
   button:disabled { opacity: .5; cursor: default; }
   .primary { background: var(--button-accent); color: var(--button-text); font-weight: 600; }
