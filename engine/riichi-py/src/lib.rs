@@ -695,7 +695,9 @@ impl Arena {
     /// each kind held could make, at the most it could be worth as the table
     /// stands, would leave that player anywhere but alone in last: 1 where
     /// none would, 2 where some would, 3 where no wait is live, 4 where the
-    /// riichi is not legal; zeros wherever the dama codes are. A game the
+    /// riichi is not legal; zeros wherever the dama codes are zeros: for
+    /// every other game, one waiting on a claim or finished, and the kinds
+    /// not held. A game the
     /// arena does not have raises `ValueError`. A ruler's player that keeps
     /// such a riichi silent asks it only of the games whose best move is
     /// riichi (see `neural.late_rules`).
