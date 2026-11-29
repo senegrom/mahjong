@@ -68,8 +68,9 @@ export function waitIsDownload(note, offline, { held = false } = {}) {
 /** How long, in milliseconds, a wait that is a download (waitIsDownload)
  * goes on before play offers Club meanwhile. On a fast line the download is
  * over in one to three seconds, and a button offered at once would show for
- * a second and go, a control nobody has time to use; a wait that lasts this
- * long is one worth playing through. Only the button waits: the note and its
+ * a second and go, a control nobody has time to use. A download over within
+ * this long never shows the button; one a little longer still shows it for
+ * the moment it outlasts this. Only the button waits: the note and its
  * figure are said at once. Each new wait counts it anew. */
 export const MEANWHILE_AFTER_MS = 2000;
 

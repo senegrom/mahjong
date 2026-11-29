@@ -270,8 +270,8 @@ a screen reader hears the download once and not at every percent.
 Once that wait has been the download for two seconds without a break, the
 page's or the worker's, or a turn behind another window's, and never while
 the network only starts or thinks, the turn's controls offer **Play Club
-meanwhile** under the prompt, what it does in its title. On a fast line the
-download is over sooner, and the button never shows rather than flashing by;
+meanwhile** under the prompt, what it does in its title. A download over
+within two seconds never shows the button, which on a fast line it often is;
 the note is said at once all the same, and each new wait counts its two
 seconds anew (`MEANWHILE_AFTER_MS`, ui.js). Pressed, this match's Trained opponents are Club's
 for the rest of the match, by the command **Continue with Club opponents**
@@ -282,7 +282,7 @@ not read as the player's setting: the table the player chose stays their
 stored choice, and a stand-in is for one match. A stand-in never sticks, and never deals a long
 wait behind the player's back, as far as `offline.network` 'ready' is fresh:
 a copy the browser evicted since the page last looked is found at the first
-Trained move, whose wait and button then come. A new game goes back to the chosen table when
+Trained move, whose wait then comes, and two seconds into it the button. A new game goes back to the chosen table when
 the network is at hand, which is when the page holds it (`offline.network`
 'ready': stored, or bytes storage refused held for the opponents' worker) or
 that worker has it loaded, and the stand-in ends. Where it is not at hand but

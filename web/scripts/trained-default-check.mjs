@@ -388,9 +388,12 @@ try {
         await (await page.$('.call-options [data-choice=pass]') ?? await page.$('.hand button[data-hand-index]:not(:disabled)')).click();
         await page.waitForFunction((key, count) => JSON.parse(localStorage.getItem(key)).commands.length > count, { timeout: 45000 }, SAVE_KEY, before);
       }
-      const events = await offerRecord(page);
-      const start = events.find(event => event.what === 'note' && event.on);
+      const start = (await offerRecord(page)).find(event => event.what === 'note' && event.on);
       assert.ok(start, 'the Trained opponent waited for its download');
+      // Read once a timer left over from the wait would have fired, so that
+      // a button offered after a short wait had ended is seen too.
+      await page.waitForFunction(at => performance.now() > at, { timeout: 30000 }, start.at + MEANWHILE_AFTER_MS + 500);
+      const events = await offerRecord(page);
       const end = events.find(event => event.what === 'note' && !event.on && event.at > start.at);
       assert.ok(end, 'and the wait ended');
       assert.deepEqual(offerDelays(events).filter(delay => delay < SOONEST_OFFER_MS), [], 'never offered early');
