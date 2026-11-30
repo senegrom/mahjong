@@ -383,7 +383,10 @@ still played as above, and dropped the other two, `wide-dama` and
 `dealer-noten` (see the series below). Their code, the engine's questions and
 bindings, the players and their tests, was removed after #215, the pull
 request that holds it. Their sections below keep what each rule was, and the
-series what each measured; nothing in this repository plays either now.
+series what each measured; nothing in this repository plays either now. A
+fourth rule, `silent-last`, presupposes decline-last, and so is played and
+measured only around the two kept rules, never against plain play: its
+section says how, and the paragraphs below speak of the three measured alone.
 
 The arm says under `late_rule` what the rule did: `rule`; `judged`, the
 decisions the engine judged; `fired`, those the rule changed; `tables` and
@@ -466,6 +469,138 @@ wins too keeps the deal, and the declined ron only loses its points; a second
 non-dealer has the discarder pay twice, which can lift the player off last.
 Rare, and not modelled. `kept` counts `not_last`; `kept_after_firing` counts
 the wins taken later in a hand the rule declined one in.
+
+### Riichi that could not lift the player off last: `silent-last`
+
+No series of it has been played yet. A free census says how seldom it can
+fire. On 29 November the engine alone replayed the 6,144 kept games of the
+site's player (3000 averaging over the suits, both kept rules at every seat;
+24,576 seat-games) and asked the lift codes at every kept riichi. Of the 4,842
+riichi a non-dealer declared in South 4, the reach's tile was coded 1 at 40
+(0.83%; 0.163% of seat-games), 2 at 4,802 and 3 at none. All 40 came with the
+player 16,000 or more behind third at the hand's start, and all 40 ended the
+game fourth. In those 40 hands a win was left by decline-last in 16, another
+player won 17 and 7 were drawn; the player won none; the game went on after 21
+of them; a quad was declared in 3 and another player declared riichi in 18. So
+the rule fires only where the gap is past what the most could bridge, about
+130 times in a series of 80,000 seat-games, at positions that end fourth with
+or without it: what it can add is under what a 20-seed series resolves.
+
+The site's player follows decline-last and the all-last dama rule in South 4,
+and the networks declare riichi there whatever the places would be. A
+non-dealer who follows decline-last, whose best move in South 4 is riichi,
+does not declare where no win the declared hand could make, as the table
+stands, could leave them anywhere but alone in last. Every such win would be
+declined by decline-last anyway, so the riichi adds no win the player would
+take; it costs a thousand points, and it locks a hand that silence leaves free
+to grow into one that could lift them. The tile the reach would have thrown is
+discarded without declaring, exactly as the all-last dama rule plays it, and
+the question is asked again at every later turn of the hand. Its premise is
+decline-last: without it the player would take those wins, and the riichi
+would add them. So it is played only around the kept rules, the outermost of
+the three (decline-last first, dama around it, silent-last around both), and
+measured only as what it adds over them. Where dama fires, the best move is no
+longer riichi, so the two never fire on one row.
+
+The engine (`riichi_py.Arena.all_last_lift`, from `ALL_LAST_API_VERSION` 4)
+answers where the dama codes are answered, tile kind by tile kind. It declares
+the riichi on a copy of the hand through its own `act`, so the thousand points
+are paid and the bet is in the pool, a double riichi is one where the engine
+would make it one, the one-shot is alive and furiten is refreshed. Then it wins
+every live wait by ron off each of the three others, unless the riichi leaves
+the hand furiten, and by tsumo, each scored by its own scorer at the most it
+could be worth as the table stands: the one-shot alive, the win on the last
+tile (an analysis wall with nothing left to draw, which the scorer counts for a
+self-draw and for a ron alike), and under each dora indicator the table shows
+an ura indicator of the kind the winning hand, the wait in it, holds most
+copies of, as decline-last reads a riichi win. The real ura indicators are
+never read. Each win is settled by the engine's own settlement, which pays the
+counters and gives the winner every bet on the table, their own among them.
+Code 1 where every such win leaves the player strictly below every other
+player (a tie shares the uma, and is a place the riichi could buy); 2 where
+some win could lift them; 3 where no wait is live; 4 where the riichi is not
+legal. A win the scorer refused, which riichi, being a yaku, should never
+leave, would read as 2, so that the reach stands. A riichi tile with no live
+wait (code 3) is left to the reach on purpose, as the dama rule leaves it:
+such a riichi wins nothing either way, and the census of 18 November met one
+in 62,658.
+
+That is the most: a larger win only lifts the winner and lowers the payers. A
+win by robbing a quad counts one han as the win on the last discard does, and
+the two never come together, so the last-tile reading covers it. The one-shot
+and the last tile can come together on either win: riichi is open while a tile
+is left to draw, so a riichi with exactly four tiles left can self-draw the
+last tile within its one-shot, and one with one to three left can ron the last
+discard within it; with more left, counting both overstates the win, which
+only errs towards keeping the riichi. A win on a quad's replacement needs a quad of the player's own, which
+turns a new dora indicator: a change of the table.
+
+Unlike the all-last dama code, which holds for the rest of the hand, this one
+holds as the table stands. A new kan dora (any player's quad, the player's own
+included, which also adds fu), or a riichi bet another player places later,
+which the winner collects and that player has paid, can make a win lift the
+player that could not before. The question is asked again at the player's next
+turn, and a riichi worth declaring then is declared then, a turn or more late;
+a win offered in between is the silent hand's, smaller, or none where the hand
+has no yaku without riichi. Not modelled either, as for decline-last: two
+winners on one discard. Nor does the rule weigh how the others play against a
+hand that shows no reach. A ruler measures the net.
+
+It is measured with `--last-hand-rules --late-rule silent-last --also <the
+challenger's own checkpoint>`: every player at the table follows the two kept
+rules exactly as `--last-hand-rules` seats them, the first challenger also
+follows `silent-last`, and the second challenger, the same checkpoint, and the
+incumbent do not. `--late-rule silent-last` without `--last-hand-rules` is
+refused, since its premise is decline-last; `--also` must name the challenger's
+own checkpoint and both arms be asked alike (no `--average-suits`, or `both`),
+as for every rule series. The first arm says what the rule did under
+`silent_last`, beside `all_last` and `late_rule` (decline-last's), with
+`judged`, `fired`, `tables`, `hands`, `kept` (`could_lift`, `dead`) and
+`kept_after_firing`, the reaches let stand later in a hand it had fired in. In
+the first arm the all-last dama rule's own account (`all_last`) counts, under
+`kept` and `riichi_after_firing`, reaches that silent-last then left
+undeclared on the same row, so the two arms' `all_last` accounts are not
+comparable row for row; neither check reads them. The pair is checked as a rule series is, under `silent_last_check`: every table
+whose final scores differ between the two arms must be one `silent-last` fired
+at. The kept rules fire alike in both arms until then, both arms being one
+network that follows them, so nothing else may differ. Every report of the
+series must show the kept rules followed by both challengers and the incumbent
+(`looks.rules_problem`), the new rule's account in the first arm having judged
+at least one riichi (it may not fire in a call of a thousand deals, so firing
+is no floor), the second arm without it, and the check passed
+(`looks.silent_problem`); the first report that does not stops the series as
+invalid. `looks` names the first arm "staying silent in last with the rules"
+and reads it against the second, deal by deal. The rule is a ruler's only:
+neither self-play nor the site plays it.
+
+A series, on an app deployed from the checkout being measured, as for every
+rule:
+
+```sh
+python -m neural.ruler_cloud series silent-g3000 history/gen-03000 zoo/mortal_298k \
+    --also history/gen-03000 --last-hand-rules --late-rule silent-last --run fusion-place-ruled \
+    --questions fixed --graphs --skip-forced --preview-reach \
+    --looks 1 --per-look 20 --bound 2.0 --app mahjong-rules \
+    --local E:/tmp-claude/mahjong/rulers
+```
+
+A pilot of one call on the desktop, before anything is spent:
+
+```sh
+python -m neural.ruler <3000.pt> <mortal_298k.pt> --also <3000.pt> --last-hand-rules --late-rule silent-last \
+    --games 500 --seed 6600000 --questions fixed --graphs --skip-forced --preview-reach --timing
+```
+
+The engine's tests play every win of each code through the real flow, the
+riichi declared through `act` and each win played at the most, and check the
+codes at every last-hand riichi decision of Club games against that flow
+(`cargo test --release -p riichi-core club_games_counted -- --ignored
+--nocapture` counts 20,000 of them, 22 minutes on the desktop on 29 November
+2026). Of their 28,719 riichi decisions of a non-dealer in South 4, 300 had a
+riichi tile that stays last (1.04%), 28,361 one that could lift and 217 one
+with no live wait; of the 42,425 riichi tiles, 388 stay last, 41,802 could
+lift and 235 are dead. They are the Club players' figures, not a network's:
+how often the rule fires for 3000 is the series' to say.
 
 ### The leading dealer's last discard: `dealer-noten` (dropped)
 
@@ -634,10 +769,12 @@ self-draw can leave a riichi as the move, which dama must judge. Nothing else
 of the play changes.
 
 It needs fixed questions and the reach's tile asked with the reach, as each
-rule does alone, and takes neither `--all-last-dama` nor `--late-rule`, which
-measure one rule against plain play. No pair is checked: the checks of those
-series hold only of one network played twice against a plain incumbent.
-Instead, every report must show that each challenger (`all_last` and
+rule does alone, and takes neither `--all-last-dama` nor `--late-rule
+decline-last`, which measure one rule against plain play; the one late rule it
+takes is `silent-last`, whose premise the kept rules are (see "Riichi that
+could not lift the player off last"). Without it no pair is checked: the
+checks of those series hold only of one network played twice against a plain
+incumbent. Instead, every report must show that each challenger (`all_last` and
 `late_rule`) and the incumbent (`incumbent_rules`) followed both rules and
 that each rule judged at least one decision of each (`looks.rules_problem`); a
 report that does not stops the series. A series names each player "with the
@@ -729,7 +866,9 @@ in fixed rows with the reach's tile asked with the reach, on an app deployed
 from a checkout that holds the rules, never on `mahjong-train`. Plain series
 remain only for a rule's own series, one checkpoint with it against itself
 without it, for reading the old plain rulers kept with `keep`, and for the
-timing check below. There are three ways to name the second network.
+timing check below; a rule built on the kept rules, `silent-last`, is
+measured with them at every seat. There are three ways to name the second
+network.
 
 As the incumbent, the first network in one seat against three of the
 second, as in "Networks measured with the rules":

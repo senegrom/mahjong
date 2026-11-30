@@ -553,13 +553,17 @@ class CloudTests(unittest.TestCase):
                   "late_rule_check": {"differing": 0, "violations": []}}
         app = controller()
         self.assertEqual(app.LATE_RULES, late_rules.RULES)
+        self.assertEqual(app.LATE_PREMISE, late_rules.PREMISE)
         for rule in late_rules.RULES:
             with self.subTest(rule=rule):
+                # A rule whose premise is a kept rule, around the kept rules.
+                around = rule in late_rules.PREMISE
                 answer, calls, _texts = self.call(report, challenger="history/gen-00810", also="history/gen-00810",
                                                   seed=5, late_rule=rule, questions="fixed", graphs=True,
-                                                  preview_reach=True)
+                                                  preview_reach=True, last_hand_rules=around)
                 (command,) = calls
                 self.assertEqual(command[command.index("--late-rule") + 1], rule)
+                self.assertEqual("--last-hand-rules" in command, around)
                 self.assertNotIn("--all-last-dama", command)
                 self.assertEqual(json.loads(answer)["late_rule_check"], {"differing": 0, "violations": []})
         # Asked for nothing of the kind, the child is told nothing of it.
@@ -579,7 +583,15 @@ class CloudTests(unittest.TestCase):
                          # The check holds only of one checkpoint played twice, asked alike.
                          ({"late_rule": "decline-last", **switched, "also": ""}, "also must name the challenger"),
                          ({"late_rule": "decline-last", **switched, "also": "y"}, "also must name the challenger"),
-                         ({"late_rule": "decline-last", **switched, "average_suits": "first"}, "asked alike")):
+                         ({"late_rule": "decline-last", **switched, "average_suits": "first"}, "asked alike"),
+                         # silent-last is measured only around the kept rules,
+                         # and decline-last never beside them.
+                         ({"late_rule": "silent-last", **switched}, "presupposes decline-last"),
+                         ({"late_rule": "decline-last", **switched, "last_hand_rules": True}, "takes neither"),
+                         ({"late_rule": "silent-last", **switched, "last_hand_rules": True, "also": "y"},
+                          "also must name the challenger"),
+                         ({"late_rule": "silent-last", **switched, "last_hand_rules": True,
+                           "average_suits": "first"}, "asked alike")):
             with self.subTest(**bad), self.assertRaisesRegex(ValueError, why):
                 app.ruler(challenger="x", **bad)
 
