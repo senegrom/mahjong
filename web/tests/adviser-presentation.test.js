@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { weightsByChoice, groupPolicyChoices, MORTAL_REACH } from '../src/lib/action-weights.js';
 import { reviewWithStrong } from '../src/lib/review-policy.js';
 import { MOVES, average, swapMoves } from '../src/lib/suits.js';
-import { DAMA, DAMA_RULE, agentTable, trainedMove } from '../src/lib/trained-move.js';
+import { DAMA, DAMA_RULE, LIFT, SILENT_RULE, agentTable, trainedMove } from '../src/lib/trained-move.js';
 import { loadModule } from './fixtures/load-module.js';
 
 const weights = entries => Object.freeze(Array.from({ length: 46 }, (_, index) => entries[index] ?? 0));
@@ -21,9 +21,9 @@ const choices = Object.freeze([
 ].map(Object.freeze));
 
 /** A seat on 1m, 2m and 3m that may declare riichi on 1m or 2m. Its last
- * hand's codes are nought unless `dama` names a tile's, and every read of a
- * code is counted in `reads`. */
-function engine({ dama: codes = {} } = {}) {
+ * hand's codes are nought unless `dama` or `lift` names a tile's, and every
+ * read of a code is counted in `reads`. */
+function engine({ dama: codes = {}, lift: lifts = {} } = {}) {
   const planes = new Float32Array([1]), after = new Float32Array([2]);
   // The renamed game's planes, other than the game's own.
   const renamed = new Float32Array([11]), afterRenamed = new Float32Array([12]);
@@ -31,16 +31,17 @@ function engine({ dama: codes = {} } = {}) {
   const afterMask = Array.from({ length: 46 }, (_, index) => [0, 1].includes(index));
   const from = (action, reached) => reached ? ([0, 1].includes(action) ? action + 34 : -1)
     : ([0, 1, 2].includes(action) ? action : -1);
-  const reads = { dama: 0, decline: 0 };
+  const reads = { dama: 0, decline: 0, lift: 0 };
   const dama = () => { reads.dama++; return Uint8Array.from({ length: 34 }, (_, tile) => codes[tile] ?? 0); };
   const decline = () => { reads.decline++; return 0; };
+  const lift = () => { reads.lift++; return Uint8Array.from({ length: 34 }, (_, tile) => lifts[tile] ?? 0); };
   return {
     planes, after, renamed, afterRenamed, mask, afterMask, reads,
     agent_choices: () => choices,
     agent_observation_mortal: () => planes, agent_mask_mortal: () => mask,
     agent_observation_after_reach: () => after, agent_mask_after_reach: () => afterMask,
     agent_observation_mortal_renamed: () => renamed, agent_observation_after_reach_renamed: () => afterRenamed,
-    agent_all_last_dama: dama, agent_all_last_decline: decline,
+    agent_all_last_dama: dama, agent_all_last_decline: decline, agent_all_last_lift: lift,
     agent_action_from_mortal: from,
     mortal_action_of: index => [34, 35].includes(index) ? MORTAL_REACH : index,
     review_choices: () => choices,
@@ -48,7 +49,7 @@ function engine({ dama: codes = {} } = {}) {
     review_observation_after_reach: () => after, review_mask_after_reach: () => afterMask,
     review_observation_mortal_renamed: () => renamed, review_observation_after_reach_renamed: () => afterRenamed,
     review_action_from_mortal: (_index, action, reached) => from(action, reached),
-    review_all_last_dama: dama, review_all_last_decline: decline,
+    review_all_last_dama: dama, review_all_last_decline: decline, review_all_last_lift: lift,
   };
 }
 /** A declaration and its tile, each hesitant, with the renamed game's
@@ -128,7 +129,7 @@ test('a riichi whose tile keeps first is advised as that tile\'s plain discard, 
   const result = await evaluator(a.analyze)(e, 'full');
   assert.strictEqual(result.choice, choices[1], 'Discard 2m');
   assert.deepEqual(result.ruled.rules, [DAMA_RULE]);
-  assert.deepEqual(e.reads, { dama: 1, decline: 0 });
+  assert.deepEqual(e.reads, { dama: 1, decline: 0, lift: 0 });
   // The same four questions as a riichi that stands.
   assert.deepEqual(a.calls.map(([planes, mask]) => [planes, Array.from(mask)]),
     [[e.planes, e.mask], [e.renamed, swapMoves(e.mask)], [e.after, e.afterMask], [e.afterRenamed, swapMoves(e.afterMask)]]);
@@ -185,7 +186,7 @@ test('built-in advisers keep their sampled choice and make no network requests',
   assert.strictEqual(result.choice, choices[1]);
   assert.equal(result.choices[0].weight, 1);
   assert.equal(picks, 1); assert.equal(a.calls.length, 0);
-  assert.deepEqual(e.reads, { dama: 0, decline: 0 }, 'nor are the last hand\'s rules asked');
+  assert.deepEqual(e.reads, { dama: 0, decline: 0, lift: 0 }, 'nor are the last hand\'s rules asked');
 });
 
 test('historical riichi review keeps declaration and conditional weights separate for both tiles', async () => {
@@ -208,11 +209,32 @@ test('a review note where the riichi\'s tile keeps first advises that tile\'s pl
   const [result] = await reviewWithStrong(e, [note(choices[3])], a.analyze);
   assert.deepEqual([result.advised_kind, result.advised_tile, result.agreed], ['discard', '2m', false]);
   assert.deepEqual(result.ruled, { rules: [DAMA_RULE] });
-  assert.deepEqual(e.reads, { dama: 1, decline: 0 });
+  assert.deepEqual(e.reads, { dama: 1, decline: 0, lift: 0 });
   assert.equal(a.calls.length, 4);
   const tile = average(declared.second.weights, declared.secondRenamed.weights, e.afterMask).weights;
   assert.equal(result.played_conditional_weight, tile[0]);
   assert.equal(result.preferred_conditional_weight, null);
+});
+
+test('a riichi whose every win stays last is advised and reviewed as its tile\'s plain discard, by silent-last', async () => {
+  // Dama lets the reach stand; the 2m, the reach's tile, stays last.
+  const codes = { dama: { 0: DAMA.SHORT, 1: DAMA.SHORT, 2: DAMA.NOT_WAITING }, lift: { 0: LIFT.COULD_LIFT, 1: LIFT.STAYS_LAST, 2: LIFT.NOT_WAITING } };
+  let e = engine(codes), a = analyzer(sequence(declared));
+  const advice = await evaluator(a.analyze)(e, 'full');
+  assert.strictEqual(advice.choice, choices[1], 'Discard 2m');
+  assert.deepEqual(advice.ruled.rules, [SILENT_RULE]);
+  assert.deepEqual(e.reads, { dama: 1, decline: 0, lift: 1 });
+  assert.equal(a.calls.length, 4);
+  e = engine(codes); a = analyzer(sequence(declared));
+  const [result] = await reviewWithStrong(e, [note(choices[3])], a.analyze);
+  assert.deepEqual([result.advised_kind, result.advised_tile, result.agreed], ['discard', '2m', false]);
+  assert.deepEqual(result.ruled, { rules: [SILENT_RULE] });
+  assert.deepEqual(e.reads, { dama: 1, decline: 0, lift: 1 });
+  // Where the reach's tile could lift, the riichi stands, untagged.
+  e = engine({ ...codes, lift: { 0: LIFT.STAYS_LAST, 1: LIFT.COULD_LIFT, 2: LIFT.NOT_WAITING } }); a = analyzer(sequence(declared));
+  const stands = await evaluator(a.analyze)(e, 'full');
+  assert.strictEqual(stands.choice, choices[4]);
+  assert.equal(stands.ruled, null);
 });
 
 test('historical riichi that was played but not advised does not trigger another inference', async () => {

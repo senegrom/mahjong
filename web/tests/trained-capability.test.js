@@ -7,9 +7,9 @@ import { emptyGuided, editGuided, guidedEvent } from '../src/lib/guided-game.js'
 import { policyWeights } from '../src/lib/policy-weights.js';
 import { readBeliefs, readValue } from '../src/lib/beliefs.js';
 import { weightsByChoice } from '../src/lib/action-weights.js';
-import { DAMA, DAMA_RULE, DECLINE_RULE, agentTable, trainedMove } from '../src/lib/trained-move.js';
+import { DAMA, DAMA_RULE, DECLINE_RULE, LIFT, SILENT_RULE, agentTable, trainedMove } from '../src/lib/trained-move.js';
 import { loadModule } from './fixtures/load-module.js';
-import { probe, ron, southFour, tsumo } from './fixtures/last-hand-tables.js';
+import { COULD_LIFT, STAYS_LAST, lowly, northOn, probe, ron, southFour, tsumo } from './fixtures/last-hand-tables.js';
 
 // agents.js loads the policy client, whose offline storage resolves the
 // page's folder as it loads. Nothing here constructs a worker or downloads
@@ -153,6 +153,33 @@ test('Trained advice in the last hand throws undeclared a riichi whose tile keep
   await asking(probe(1500), async engine => assert.deepEqual(advised(await advise(engine, 'full')), ['riichi', '9p', null]));
 });
 
+test('Trained advice in the last hand throws undeclared a riichi none of whose wins could lift it off last, and declares one that could', async () => {
+  const advise = adviserWith(logitsOf({ 37: 8 }));
+  await asking(northOn(STAYS_LAST), async engine => {
+    assert.deepEqual([engine.agent_all_last_dama()[17], engine.agent_all_last_lift()[17]], [DAMA.SHORT, LIFT.STAYS_LAST]);
+    assert.deepEqual(advised(await advise(engine, 'full')), ['discard', '9p', [SILENT_RULE]]);
+  });
+  await asking(northOn(COULD_LIFT), async engine => {
+    assert.deepEqual([engine.agent_all_last_dama()[17], engine.agent_all_last_lift()[17]], [DAMA.SHORT, LIFT.COULD_LIFT]);
+    assert.deepEqual(advised(await advise(engine, 'full')), ['riichi', '9p', null]);
+  });
+  // The dealer is never asked: the same hand and points, East to move.
+  const dealer = southFour({ seat: 0, hand: '23456m456p678s33s9p', drawn: '9p', scores: [1000, 33000, 33000, 33000] });
+  await asking(dealer, async engine => assert.deepEqual(advised(await advise(engine, 'full')), ['riichi', '9p', null]));
+});
+
+test('Trained advice reads a furiten tick as play leaves the hand for silent-last too', async () => {
+  // At a gap of 20,100 only a ron off South could lift North: read as it
+  // stands, the tick would bar it, and the 9p would be thrown undeclared.
+  const advise = adviserWith(logitsOf({ 37: 8 }));
+  for (const [gap, move] of [[20100, ['riichi', '9p', null]], [24100, ['discard', '9p', [SILENT_RULE]]]]) {
+    const ticked = lowly(gap);
+    ticked.players[3].furiten = true;
+    await asking(ticked, async engine => assert.deepEqual(advised(await advise(engine, 'full')), move, `a gap of ${gap}`));
+    await asking(lowly(gap), async engine => assert.deepEqual(advised(await advise(engine, 'full')), move, `unticked, a gap of ${gap}`));
+  }
+});
+
 test('Trained advice in the last hand declines a self-draw that leaves it last for its best other move, a riichi judged as any', async () => {
   // The 3s second, a discard.
   await asking(tsumo(12000), async engine => assert.deepEqual(advised(await adviserWith(logitsOf({ 43: 12, 20: 9, 37: 5 }))(engine, 'full')),
@@ -160,14 +187,16 @@ test('Trained advice in the last hand declines a self-draw that leaves it last f
   // Riichi second: its tile, the 3s, is asked of a preview of the reach, and
   // judged, short, so the riichi stands.
   await asking(tsumo(12000), async engine => {
-    const reads = { dama: 0, decline: 0 };
+    const reads = { dama: 0, decline: 0, lift: 0 };
     const counted = Object.assign(Object.create(engine), {
       agent_all_last_dama: () => { reads.dama++; return engine.agent_all_last_dama(); },
       agent_all_last_decline: () => { reads.decline++; return engine.agent_all_last_decline(); },
+      agent_all_last_lift: () => { reads.lift++; return engine.agent_all_last_lift(); },
     });
     const answer = await adviserWith(logitsOf({ 43: 12, 37: 9, 20: 5 }))(counted, 'full');
     assert.deepEqual(advised(answer), ['riichi', '3s', [DECLINE_RULE]]);
-    assert.deepEqual(reads, { dama: 1, decline: 1 });
+    assert.deepEqual(reads, { dama: 1, decline: 1, lift: 1 });
+    assert.notEqual(engine.agent_all_last_lift()[20], LIFT.STAYS_LAST, 'silent-last lets it stand too');
     assert.equal(engine.agent_all_last_dama()[20], DAMA.SHORT);
     assert.ok(answer.choices.some(choice => choice.kind === 'riichi' && choice.conditionalWeight > 0), 'its tiles are weighed');
   });

@@ -4,8 +4,8 @@ import { MORTAL_REACH } from '../src/lib/action-weights.js';
 import { policyWeights } from '../src/lib/policy-weights.js';
 import { average, hesitates, swapMoves } from '../src/lib/suits.js';
 import {
-  DAMA, DAMA_RULE, DECLINE, DECLINE_RULE, MORTAL_AGARI, MORTAL_PASS, RULE_REFUSED, RULE_WORDS, agentTable, bestOpen,
-  forcedAnswer, opponentTable, reviewTable, ruleDecides, ruleLine, ruleSaid, trainedMove, trainedMoves,
+  DAMA, DAMA_RULE, DECLINE, DECLINE_RULE, LIFT, MORTAL_AGARI, MORTAL_PASS, RULE_REFUSED, RULE_WORDS, SILENT_RULE, agentTable,
+  bestOpen, forcedAnswer, opponentTable, reviewTable, ruleDecides, ruleLine, ruleSaid, trainedMove, trainedMoves,
 } from '../src/lib/trained-move.js';
 
 // The last hand's rules over Trained AI's averaged answer (src/lib/trained-move.js),
@@ -17,19 +17,20 @@ import {
 
 const { KEEPS_FIRST, NO_YAKU, SHORT, DEAD, NOT_WAITING } = DAMA;
 const { LAST, NOT_LAST } = DECLINE;
+const { STAYS_LAST, COULD_LIFT } = LIFT;
 /** Mortal's moves `open`, as the engine's masks give them. */
 const mask = open => Uint8Array.from({ length: 46 }, (_, move) => (open.includes(move) ? 1 : 0));
 /** Logits over Mortal's moves: those named, nought elsewhere. */
 const logits = named => Array.from({ length: 46 }, (_, move) => named[move] ?? 0);
-/** Dama codes, a byte a tile kind: those named, nought elsewhere. */
+/** Dama or lift codes, a byte a tile kind: those named, nought elsewhere. */
 const codes = named => Uint8Array.from({ length: 34 }, (_, tile) => named[tile] ?? 0);
-const NO_READS = Object.freeze({ renamed: 0, afterReach: 0, reachRenamed: 0, dama: 0, decline: 0 });
+const NO_READS = Object.freeze({ renamed: 0, afterReach: 0, reachRenamed: 0, dama: 0, decline: 0, lift: 0 });
 
 /** A decision as trainedMoves reads it, named `name`: the moves its first
  * question opens, the tiles its reach may throw and its codes, every read of
  * a lazy question counted in `reads`. Its questions are its name, "<name>
  * renamed", "<name> reach" and "<name> reach renamed". */
-function table(name, { open, tiles = [], dama = {}, decline = 0 }) {
+function table(name, { open, tiles = [], dama = {}, decline = 0, lift = {} }) {
   const reads = { ...NO_READS };
   return {
     reads, planes: name, mask: mask(open),
@@ -40,6 +41,7 @@ function table(name, { open, tiles = [], dama = {}, decline = 0 }) {
     },
     dama: () => { reads.dama++; return codes(dama); },
     decline: () => { reads.decline++; return decline; },
+    lift: () => { reads.lift++; return codes(lift); },
   };
 }
 
@@ -78,9 +80,10 @@ const refusal = cause => error => {
 test('the codes, the moves and the rules\' names are numbered and named as the engine and Python have them', () => {
   assert.deepEqual(DAMA, { ABSENT: 0, KEEPS_FIRST: 1, NO_YAKU: 2, SHORT: 3, DEAD: 4, NOT_WAITING: 5 });
   assert.deepEqual(DECLINE, { ABSENT: 0, LAST: 1, NOT_LAST: 2 });
-  assert.ok([DAMA, DECLINE, RULE_WORDS].every(Object.isFrozen));
+  assert.deepEqual(LIFT, { ABSENT: 0, STAYS_LAST: 1, COULD_LIFT: 2, DEAD: 3, NOT_WAITING: 4 });
+  assert.ok([DAMA, DECLINE, LIFT, RULE_WORDS].every(Object.isFrozen));
   assert.deepEqual([MORTAL_REACH, MORTAL_AGARI, MORTAL_PASS], [37, 43, 45]);
-  assert.deepEqual([DAMA_RULE, DECLINE_RULE], ['all-last-dama', 'decline-last']);
+  assert.deepEqual([DAMA_RULE, DECLINE_RULE, SILENT_RULE], ['all-last-dama', 'decline-last', 'silent-last']);
 });
 
 test('the best open move is the first of moves weighed alike, a struck move left out, and a lone legal move is forced', () => {
@@ -99,7 +102,7 @@ test('each table reads its first question as it is built, and the rest only when
   const recorder = calls => new Proxy({}, { get: (_, name) => (...args) => { calls.push([name, ...args]); return name; } });
   const names = seat => [`${seat}_observation_mortal`, `${seat}_mask_mortal`, `${seat}_observation_mortal_renamed`,
     `${seat}_observation_after_reach`, `${seat}_mask_after_reach`, `${seat}_observation_after_reach_renamed`,
-    `${seat}_all_last_dama`, `${seat}_all_last_decline`];
+    `${seat}_all_last_dama`, `${seat}_all_last_decline`, `${seat}_all_last_lift`];
   for (const [build, asked, args] of [[opponentTable, names('opponent'), []], [agentTable, names('agent'), []],
     [engine => reviewTable(engine, 7), names('review'), [7]]]) {
     const calls = [];
@@ -109,7 +112,7 @@ test('each table reads its first question as it is built, and the rest only when
     assert.equal(built.renamed(), asked[2]);
     const reach = built.afterReach();
     assert.deepEqual([reach.planes, reach.mask, reach.renamed()], asked.slice(3, 6));
-    assert.deepEqual([built.dama(), built.decline()], asked.slice(6));
+    assert.deepEqual([built.dama(), built.decline(), built.lift()], asked.slice(6));
     assert.deepEqual(calls, asked.map(name => [name, ...args]));
   }
 });
@@ -126,7 +129,7 @@ test('with no rule to apply, a discard reads no code and asks no reach, and a re
   ({ move, requests } = await alone(declare, { declare: { 37: 6 }, 'declare reach': { 5: 6 } }));
   assert.deepEqual([move.moves, move.final, move.ruled, move.second.action], [[MORTAL_REACH, 5], { action: 5, afterReach: true }, null, 5]);
   assert.deepEqual(requests, [['declare'], ['declare reach']]);
-  assert.deepEqual(declare.reads, { ...NO_READS, afterReach: 1, dama: 1 });
+  assert.deepEqual(declare.reads, { ...NO_READS, afterReach: 1, dama: 1, lift: 1 });
 });
 
 test('dama throws the tile the reach would throw, read from the reach\'s own answer, not the best other move', async () => {
@@ -140,7 +143,7 @@ test('dama throws the tile the reach would throw, read from the reach\'s own ans
   assert.equal(bestOpen(move.first.weights, thrown.mask, MORTAL_REACH), 9, 'the best other move is another tile');
   assert.deepEqual(move.moves, [5]);
   assert.deepEqual(move.final, { action: 5, afterReach: false });
-  assert.deepEqual(move.ruled, { rules: [DAMA_RULE], dama: Array.from(codes(dama)) });
+  assert.deepEqual(move.ruled, { rules: [DAMA_RULE], dama: Array.from(codes(dama)), lift: null });
   assert.equal(move.second.action, 5, 'the reach\'s answer is kept, its tile weights with it');
   assert.deepEqual(requests, [['thrown'], ['thrown reach']]);
   // Where the reach's answer throws the 9, which is short, the riichi is
@@ -170,13 +173,103 @@ test('codes 2, 3 and 4 at the reach\'s tile declare it; nought there among other
   }
 });
 
+test('silent-last throws undeclared the tile the reach would throw where every win of that reach stays last, read after dama', async () => {
+  // The reach is best and its answer throws the 5, whose dama code is
+  // short and whose lift code stays last; the 9 could lift. Thrown
+  // undeclared, the move is the plain discard of the 5.
+  const dama = { 3: NOT_WAITING, 5: SHORT, 9: SHORT }, lift = { 3: LIFT.NOT_WAITING, 5: STAYS_LAST, 9: COULD_LIFT };
+  const silent = table('silent', { open: [3, 5, 9, 37], tiles: [5, 9], dama, lift });
+  const { move, requests } = await alone(silent, { silent: { 37: 8, 9: 5 }, 'silent reach': { 5: 6 } });
+  assert.deepEqual(requests, [['silent'], ['silent reach']]);
+  assert.deepEqual([move.moves, move.final], [[5], { action: 5, afterReach: false }]);
+  assert.deepEqual(move.ruled, { rules: [SILENT_RULE], dama: null, lift: Array.from(codes(lift)) });
+  assert.equal(move.second.action, 5, 'the reach\'s answer is kept');
+  assert.deepEqual(silent.reads, { ...NO_READS, afterReach: 1, dama: 1, lift: 1 });
+  // Where the reach's answer throws the 9, which could lift, the riichi is
+  // declared, though the 5 would stay last.
+  const declared = table('declared', { open: [3, 5, 9, 37], tiles: [5, 9], dama, lift });
+  const { move: reach } = await alone(declared, { declared: { 37: 8 }, 'declared reach': { 9: 6 } });
+  assert.deepEqual([reach.moves, reach.final, reach.ruled], [[MORTAL_REACH, 9], { action: 9, afterReach: true }, null]);
+  assert.deepEqual(declared.reads, { ...NO_READS, afterReach: 1, dama: 1, lift: 1 });
+});
+
+test('silent-last declares a reach whose tile could lift or has no live wait, and one whose lift codes are all nought', async () => {
+  for (const code of [COULD_LIFT, LIFT.DEAD]) {
+    const kept = table('kept', { open: [3, 5, 9, 37], tiles: [5, 9], dama: { 3: NOT_WAITING, 5: SHORT, 9: SHORT },
+      lift: { 3: LIFT.NOT_WAITING, 5: code, 9: STAYS_LAST } });
+    const { move } = await alone(kept, { kept: { 37: 6 }, 'kept reach': { 5: 6 } });
+    assert.deepEqual([move.moves, move.final, move.ruled], [[MORTAL_REACH, 5], { action: 5, afterReach: true }, null], `code ${code}`);
+    assert.deepEqual(kept.reads, { ...NO_READS, afterReach: 1, dama: 1, lift: 1 }, `code ${code}`);
+  }
+  // Not asked: every lift code nought, as outside South 4.
+  const plain = table('plain', { open: [3, 5, 37], tiles: [5] });
+  const { move } = await alone(plain, { plain: { 37: 6 }, 'plain reach': { 5: 6 } });
+  assert.deepEqual([move.moves, move.ruled], [[MORTAL_REACH, 5], null]);
+  assert.deepEqual(plain.reads, { ...NO_READS, afterReach: 1, dama: 1, lift: 1 });
+});
+
+test('silent-last refuses nought at the reach\'s tile among other codes, a tile coded not waiting, and a tile that stays last and cannot be thrown', async () => {
+  for (const [open, lift] of [
+    // Nought at the reach's tile, where other tiles are coded.
+    [[3, 5, 9, 37], { 3: LIFT.NOT_WAITING, 9: STAYS_LAST }],
+    // The reach's tile coded as one whose riichi is not legal.
+    [[3, 5, 9, 37], { 3: LIFT.NOT_WAITING, 5: LIFT.NOT_WAITING, 9: STAYS_LAST }],
+    // It stays last, but its plain discard is not open.
+    [[3, 9, 37], { 5: STAYS_LAST, 9: COULD_LIFT }],
+  ]) {
+    const refused = table('refused', { open, tiles: [5, 9], dama: { 5: SHORT, 9: SHORT }, lift });
+    await assert.rejects(alone(refused, { refused: { 37: 6 }, 'refused reach': { 5: 6 } }),
+      refusal({ rule: SILENT_RULE, lift: Array.from(codes(lift)), tile: 5 }));
+  }
+});
+
+test('where dama throws the tile, the lift codes are never read: dama and silent-last never act on one decision', async () => {
+  const both = table('both', { open: [3, 5, 9, 37], tiles: [5, 9], dama: { 3: NOT_WAITING, 5: KEEPS_FIRST, 9: SHORT },
+    lift: { 3: LIFT.NOT_WAITING, 5: STAYS_LAST, 9: STAYS_LAST } });
+  const { move } = await alone(both, { both: { 37: 6 }, 'both reach': { 5: 6 } });
+  assert.deepEqual([move.moves, move.ruled.rules, move.ruled.lift], [[5], [DAMA_RULE], null]);
+  assert.deepEqual(both.reads, { ...NO_READS, afterReach: 1, dama: 1 });
+});
+
+test('decline-last comes first, then silent-last on the reach a declined self-draw left, which it leaves undeclared', async () => {
+  const lift = { 3: LIFT.NOT_WAITING, 5: STAYS_LAST, 9: COULD_LIFT };
+  const chain = table('chain', { open: [3, 5, 9, 37, 43], tiles: [5, 9], dama: { 3: NOT_WAITING, 5: SHORT, 9: SHORT }, decline: LAST, lift });
+  const { move, requests } = await alone(chain, { chain: { 43: 9, 37: 6, 9: 2 }, 'chain reach': { 5: 3 } });
+  assert.deepEqual(requests, [['chain'], ['chain reach']]);
+  assert.deepEqual([move.moves, move.final], [[5], { action: 5, afterReach: false }]);
+  assert.deepEqual(move.ruled, { rules: [DECLINE_RULE, SILENT_RULE], dama: null, lift: Array.from(codes(lift)) });
+  assert.deepEqual(chain.reads, { ...NO_READS, afterReach: 1, dama: 1, decline: 1, lift: 1 });
+  assert.equal(ruleLine(move.ruled), `${RULE_WORDS[DECLINE_RULE]} · ${RULE_WORDS[SILENT_RULE]}`);
+});
+
+test('stopped while the reach\'s tile is asked, the lift codes are not read; asked in a batch, each table\'s at most once', async () => {
+  const stop = new AbortController();
+  const reach = table('reach', { open: [3, 5, 37], tiles: [5], dama: { 3: NOT_WAITING, 5: SHORT }, lift: { 3: LIFT.NOT_WAITING, 5: STAYS_LAST } });
+  const { ask } = asker({ reach: { 37: 6 }, 'reach reach': { 5: 6 } }, positions => { if (positions[0].planes === 'reach reach') stop.abort(); });
+  await assert.rejects(trainedMoves(ask, [reach], { signal: stop.signal }), { name: 'AbortError' });
+  assert.deepEqual(reach.reads, { ...NO_READS, afterReach: 1 });
+  // Two silent tables and a third dama throws, in one batch.
+  const lift = { 3: LIFT.NOT_WAITING, 5: STAYS_LAST };
+  const tables = [
+    table('one', { open: [3, 5, 37], tiles: [5], dama: { 3: NOT_WAITING, 5: SHORT }, lift }),
+    table('two', { open: [3, 5, 37, 43], tiles: [5], dama: { 3: NOT_WAITING, 5: SHORT }, decline: LAST, lift }),
+    table('three', { open: [3, 5, 37], tiles: [5], dama: { 3: NOT_WAITING, 5: KEEPS_FIRST }, lift }),
+  ];
+  const batch = asker({ one: { 37: 6 }, 'one reach': { 5: 6 }, two: { 43: 9, 37: 6 }, 'two reach': { 5: 6 }, three: { 37: 6 }, 'three reach': { 5: 6 } });
+  const moves = await trainedMoves(batch.ask, tables);
+  assert.deepEqual(batch.requests, [['one', 'two', 'three'], ['one reach', 'two reach', 'three reach']]);
+  assert.deepEqual(moves.map(move => [move.moves, move.ruled.rules]),
+    [[[5], [SILENT_RULE]], [[5], [DECLINE_RULE, SILENT_RULE]], [[5], [DAMA_RULE]]]);
+  assert.deepEqual(tables.map(decision => decision.reads.lift), [1, 1, 0]);
+});
+
 test('a win that would leave it last is passed in a claim window, whatever ranks second: a pon, a chi, or nothing at a robbed quad', async () => {
   for (const [name, open, second] of [['pon', [41, 43, 45], 41], ['chi', [38, 43, 45], 38], ['robbed quad', [43, 45], null]]) {
     const claim = table(name, { open, decline: LAST });
     const { move } = await alone(claim, { [name]: second === null ? { 43: 8 } : { 43: 8, [second]: 5 } });
     if (second !== null) assert.equal(bestOpen(move.first.weights, claim.mask, MORTAL_AGARI), second, `${name}: the call ranks second`);
     assert.deepEqual([move.moves, move.final, move.ruled], [[MORTAL_PASS], { action: MORTAL_PASS, afterReach: false },
-      { rules: [DECLINE_RULE], dama: null }], name);
+      { rules: [DECLINE_RULE], dama: null, lift: null }], name);
     assert.deepEqual(claim.reads, { ...NO_READS, decline: 1 }, name);
   }
 });
@@ -188,7 +281,7 @@ test('a self-draw that would leave it last gives way to the best other move of t
     [[3, 42, 43], { 43: 8, 42: 3, 3: 1 }, 42],
   ]) {
     const { move } = await alone(table('turn', { open, decline: LAST }), { turn: named });
-    assert.deepEqual([move.moves, move.final, move.ruled], [[best], { action: best, afterReach: false }, { rules: [DECLINE_RULE], dama: null }]);
+    assert.deepEqual([move.moves, move.final, move.ruled], [[best], { action: best, afterReach: false }, { rules: [DECLINE_RULE], dama: null, lift: null }]);
   }
   // A hesitant answer, the win best in the mean too. Struck, the plain
   // answer would throw 1m; the mean, which the renamed game moves, throws 1p.
@@ -231,7 +324,8 @@ test('the gate is read once, on the plain answer, before the win is struck: noth
   const { move, requests } = await alone(sure, { sure: plain, 'sure renamed': renamed, 'sure reach': { 2: 0 } });
   assert.deepEqual(requests, [['sure'], ['sure reach']], 'one request, then the reach\'s tile');
   assert.equal(sure.reads.renamed, 0);
-  assert.deepEqual([move.moves, move.ruled], [[MORTAL_REACH, 2], { rules: [DECLINE_RULE], dama: null }]);
+  assert.deepEqual([move.moves, move.ruled], [[MORTAL_REACH, 2], { rules: [DECLINE_RULE], dama: null, lift: null }]);
+  assert.deepEqual(sure.reads, { ...NO_READS, afterReach: 1, dama: 1, decline: 1, lift: 1 });
 });
 
 test('decline-last comes first, then dama on the reach a declined self-draw left: thrown undeclared where its tile keeps first', async () => {
@@ -244,8 +338,8 @@ test('decline-last comes first, then dama on the reach a declined self-draw left
     assert.deepEqual(requests, [['chain'], ['chain reach']]);
     assert.deepEqual(move.moves, moves);
     assert.deepEqual(move.final, { action: 5, afterReach: moves.length === 2 });
-    assert.deepEqual(move.ruled, { rules, dama: rules.includes(DAMA_RULE) ? Array.from(codes(dama)) : null });
-    assert.deepEqual(chain.reads, { ...NO_READS, afterReach: 1, dama: 1, decline: 1 });
+    assert.deepEqual(move.ruled, { rules, dama: rules.includes(DAMA_RULE) ? Array.from(codes(dama)) : null, lift: null });
+    assert.deepEqual(chain.reads, { ...NO_READS, afterReach: 1, dama: 1, decline: 1, lift: rules.includes(DAMA_RULE) ? 0 : 1 });
   }
 });
 
@@ -282,7 +376,7 @@ test('codes are read only where a rule may change the move, each once, and the r
   const moves = await trainedMoves(ask, decisions);
   assert.deepEqual(moves.map(move => move.moves), [[9], [MORTAL_AGARI], [MORTAL_REACH, 5], [MORTAL_REACH, 5], [0]]);
   assert.deepEqual(decisions.map(decision => decision.reads), [NO_READS, { ...NO_READS, decline: 1 },
-    { ...NO_READS, afterReach: 1, dama: 1 }, { ...NO_READS, afterReach: 1, dama: 1, decline: 1 }, { ...NO_READS, renamed: 1 }]);
+    { ...NO_READS, afterReach: 1, dama: 1, lift: 1 }, { ...NO_READS, afterReach: 1, dama: 1, decline: 1, lift: 1 }, { ...NO_READS, renamed: 1 }]);
   assert.deepEqual(requests, [['discard', 'kept win', 'declare', 'declined', 'hesitant'], ['hesitant renamed'],
     ['declare reach', 'declined reach']]);
 });
@@ -295,7 +389,7 @@ test('with skipForced a question with one legal move is not asked: neither a lon
   const [forced, thrown] = await trainedMoves(skipped.ask, [lone, one], { skipForced: true });
   assert.deepEqual(skipped.requests, [['one tile']]);
   assert.deepEqual(forced, { first: forcedAnswer(mask([7])), second: null, moves: [7], final: { action: 7, afterReach: false }, ruled: null });
-  assert.deepEqual([thrown.moves, thrown.second, thrown.ruled], [[5], forcedAnswer(mask([5])), { rules: [DAMA_RULE], dama: Array.from(codes(dama)) }]);
+  assert.deepEqual([thrown.moves, thrown.second, thrown.ruled], [[5], forcedAnswer(mask([5])), { rules: [DAMA_RULE], dama: Array.from(codes(dama)), lift: null }]);
   assert.deepEqual(one.reads, { ...NO_READS, afterReach: 1, dama: 1 });
   // Without it, both are asked, and play alike.
   const asked = asker(answers);
@@ -349,34 +443,50 @@ test('stopped while the network is asked, it throws AbortError and reads nothing
   }
 });
 
-test('ruleDecides holds for a riichi any of whose tiles keeps first and a win that leaves it last, reading only the code its move needs', () => {
-  for (const [action, dama, decline, decides, reads] of [
-    [MORTAL_REACH, { 3: NOT_WAITING, 5: KEEPS_FIRST, 9: SHORT }, 0, true, { dama: 1, decline: 0 }],
-    [MORTAL_REACH, { 3: NOT_WAITING, 5: NO_YAKU, 9: SHORT, 12: DEAD }, 0, false, { dama: 1, decline: 0 }],
-    [MORTAL_REACH, {}, LAST, false, { dama: 1, decline: 0 }],
-    [MORTAL_AGARI, { 5: KEEPS_FIRST }, LAST, true, { dama: 0, decline: 1 }],
-    [MORTAL_AGARI, {}, NOT_LAST, false, { dama: 0, decline: 1 }],
-    [MORTAL_AGARI, {}, DECLINE.ABSENT, false, { dama: 0, decline: 1 }],
-    [9, { 9: KEEPS_FIRST }, LAST, false, { dama: 0, decline: 0 }],
-    [MORTAL_PASS, { 9: KEEPS_FIRST }, LAST, false, { dama: 0, decline: 0 }],
+test('ruleDecides holds for a riichi any of whose tiles keeps first or stays last and a win that leaves it last, reading only the codes its move needs', () => {
+  const lifts = { 3: LIFT.NOT_WAITING, 5: STAYS_LAST, 9: COULD_LIFT };
+  for (const [action, dama, decline, lift, decides, reads] of [
+    [MORTAL_REACH, { 3: NOT_WAITING, 5: KEEPS_FIRST, 9: SHORT }, 0, lifts, true, { dama: 1, decline: 0, lift: 0 }],
+    [MORTAL_REACH, { 3: NOT_WAITING, 5: NO_YAKU, 9: SHORT, 12: DEAD }, 0, {}, false, { dama: 1, decline: 0, lift: 1 }],
+    [MORTAL_REACH, { 3: NOT_WAITING, 5: SHORT, 9: SHORT }, 0, lifts, true, { dama: 1, decline: 0, lift: 1 }],
+    [MORTAL_REACH, { 3: NOT_WAITING, 5: SHORT, 9: DEAD }, 0, { 3: LIFT.NOT_WAITING, 5: COULD_LIFT, 9: LIFT.DEAD }, false,
+      { dama: 1, decline: 0, lift: 1 }],
+    [MORTAL_REACH, {}, LAST, {}, false, { dama: 1, decline: 0, lift: 1 }],
+    [MORTAL_AGARI, { 5: KEEPS_FIRST }, LAST, lifts, true, { dama: 0, decline: 1, lift: 0 }],
+    [MORTAL_AGARI, {}, NOT_LAST, lifts, false, { dama: 0, decline: 1, lift: 0 }],
+    [MORTAL_AGARI, {}, DECLINE.ABSENT, {}, false, { dama: 0, decline: 1, lift: 0 }],
+    [9, { 9: KEEPS_FIRST }, LAST, lifts, false, { dama: 0, decline: 0, lift: 0 }],
+    [MORTAL_PASS, { 9: KEEPS_FIRST }, LAST, lifts, false, { dama: 0, decline: 0, lift: 0 }],
   ]) {
-    const read = { dama: 0, decline: 0 };
+    const read = { dama: 0, decline: 0, lift: 0 };
     const engine = {
       agent_all_last_dama: () => { read.dama++; return codes(dama); },
       agent_all_last_decline: () => { read.decline++; return decline; },
+      agent_all_last_lift: () => { read.lift++; return codes(lift); },
     };
     assert.equal(ruleDecides(action, engine), decides, `move ${action}`);
     assert.deepEqual(read, reads, `move ${action}`);
   }
 });
 
-test('a ruled move\'s words: each rule\'s line, both with decline\'s first, the tag, and what a screen reader hears', () => {
+test('a ruled move\'s words: each rule\'s line, two with decline\'s first, the tag, and what a screen reader hears', () => {
   const dama = 'Last hand: every win keeps it first, so no riichi', decline = 'Last hand: this win would leave it last';
+  const silent = 'Last hand: no win could lift it off last, so no riichi';
   assert.equal(RULE_WORDS.tag, 'by rule');
+  assert.equal(RULE_WORDS[SILENT_RULE], silent);
   assert.equal(ruleLine({ rules: [DAMA_RULE] }), dama);
   assert.equal(ruleLine({ rules: [DECLINE_RULE] }), decline);
+  assert.equal(ruleLine({ rules: [SILENT_RULE] }), silent);
   assert.equal(ruleLine({ rules: [DECLINE_RULE, DAMA_RULE] }), `${decline} · ${dama}`);
   assert.equal(ruleLine({ rules: [DAMA_RULE, DECLINE_RULE] }), `${decline} · ${dama}`, 'decline\'s line first');
+  assert.equal(ruleLine({ rules: [DECLINE_RULE, SILENT_RULE] }), `${decline} · ${silent}`);
+  assert.equal(ruleLine({ rules: [SILENT_RULE, DECLINE_RULE] }), `${decline} · ${silent}`, 'decline\'s line first');
+  assert.equal(ruleSaid({ rules: [SILENT_RULE] }), ', by rule (last hand: no win could lift it off last, so no riichi)');
+  assert.equal(ruleSaid({ rules: [DECLINE_RULE, SILENT_RULE] }),
+    ', by rule (last hand: this win would leave it last · Last hand: no win could lift it off last, so no riichi)');
+  // A move saved before silent-last, its `ruled` without lift codes, reads as
+  // it did: the page keeps only the rules' names.
+  assert.equal(ruleLine({ rules: [DECLINE_RULE, DAMA_RULE], dama: [] }), `${decline} · ${dama}`);
   assert.equal(ruleSaid({ rules: [DAMA_RULE] }), ', by rule (last hand: every win keeps it first, so no riichi)');
   assert.equal(ruleSaid({ rules: [DECLINE_RULE] }), ', by rule (last hand: this win would leave it last)');
   assert.equal(ruleSaid({ rules: [DECLINE_RULE, DAMA_RULE] }),
