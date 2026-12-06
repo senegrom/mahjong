@@ -4512,6 +4512,36 @@ mod last_hand_tests {
         preview_is_the_pending_reach(&mut game, "the tsumo table");
     }
 
+    /// The person playing North at the core's `lowly` table, which it types
+    /// in, at a gap of 24,100, where a riichi with the 9p stays last, and at
+    /// 24,000, where a ron off South could lift North: the lift codes the
+    /// followed seat is answered before it moves are the core's, and once it
+    /// has thrown the 9p the review gives the recorded decision the same
+    /// codes, so a real code of 1 reaches the page through both bindings and
+    /// is told apart from 2.
+    #[test]
+    fn a_tile_that_stays_last_is_reviewed_as_it_was_answered() {
+        for (gap, want) in [(24_100, Lift::StaysLast), (24_000, Lift::CouldLift)] {
+            let hand = told(lowly(gap));
+            let core = core_lift(&hand);
+            let mut game = seated(hand, Wind::North);
+            let answered = game.agent_all_last_lift();
+            assert_eq!(answered, core, "a gap of {gap}");
+            assert_eq!(answered[tile("9p").idx()], want as u8, "a gap of {gap}");
+            game.choose("discard", Some("9p".into()))
+                .expect("the 9p may be thrown");
+            assert_eq!(game.decisions.len(), 1, "a gap of {gap}");
+            let reviewed = game.review_all_last_lift(0).unwrap();
+            assert_eq!(reviewed, answered, "a gap of {gap}");
+            assert_eq!(reviewed[tile("9p").idx()], want as u8, "a gap of {gap}");
+            assert_eq!(
+                game.agent_all_last_lift(),
+                lift_absent(),
+                "a gap of {gap}: moved"
+            );
+        }
+    }
+
     /// The seeds of the whole games below, the fewest from the first that
     /// meet both: a win that leaves the player alone in last comes in game
     /// 1, and a tile that keeps first in game 3.
@@ -4535,9 +4565,11 @@ mod last_hand_tests {
         /// How many decisions were asked, of opponents and of the player;
         /// how many opponents' were read through a seating that is not the
         /// identity; how many had dama codes, and a tile that keeps first;
-        /// how many lift codes, and a tile that stays last; how many a
-        /// decline code, and Last; how many reaches were previewed; and how
-        /// many of the player's decisions reviewed.
+        /// how many lift codes, which must be as many as had dama codes; how
+        /// many a decline code, and Last; how many reaches were previewed;
+        /// and how many of the player's decisions reviewed. These games meet
+        /// no tile that stays last: a real code of 1 through the bindings is
+        /// `a_tile_that_stays_last_is_reviewed_as_it_was_answered`'s.
         #[derive(Default, Debug)]
         struct Asked {
             opponents: usize,
@@ -4546,7 +4578,6 @@ mod last_hand_tests {
             dama: usize,
             keeps_first: usize,
             lift: usize,
-            stays_last: usize,
             declines: usize,
             last: usize,
             previews: usize,
@@ -4560,7 +4591,6 @@ mod last_hand_tests {
                 }
                 if lift.iter().any(|code| *code != Lift::Absent as u8) {
                     self.lift += 1;
-                    self.stays_last += usize::from(lift.contains(&(Lift::StaysLast as u8)));
                 }
                 if decline != Decline::Absent as u8 {
                     self.declines += 1;

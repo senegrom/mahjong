@@ -591,13 +591,14 @@ pub(super) mod tests {
         assert!(reached.lookahead_renamed_otherwise > 0, "{reached:?}");
     }
 
-    /// The last hand's codes of every decision of a whole game, written as a
-    /// typed-in table and read back, are the codes of the decision's own
-    /// hand, which the review reads: what `PhysicalAnalysis` answers for an
-    /// edited table starts from what the game answered. The club player of
-    /// game 7 against club players, the first of these games to come to the
-    /// last hand's questions, meets a riichi question and a win there, where
-    /// the codes are not zero.
+    /// The last hand's codes of every decision of a whole game, its dama,
+    /// decline and lift codes, written as a typed-in table and read back, are
+    /// the codes of the decision's own hand, which the review reads: what
+    /// `PhysicalAnalysis` answers for an edited table starts from what the
+    /// game answered. The club player of game 7 against club players, the
+    /// first of these games to come to the last hand's questions, meets a
+    /// riichi question, where the dama and lift codes are not zero, and a win,
+    /// where the decline code is not.
     #[test]
     fn a_written_decision_is_coded_as_its_own_hand() {
         let (mut decisions, mut dama, mut decline) = (0, 0, 0);
