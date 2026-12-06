@@ -11,9 +11,9 @@ import { policyWeights } from '../src/lib/policy-weights.js';
 import { reviewWithStrong } from '../src/lib/review-policy.js';
 import { MatchSession } from '../src/lib/session.js';
 import { MOVES, average, swapMoves } from '../src/lib/suits.js';
-import { DAMA_RULE, MORTAL_AGARI } from '../src/lib/trained-move.js';
+import { DAMA_RULE, MORTAL_AGARI, SILENT_RULE } from '../src/lib/trained-move.js';
 import { saidLines } from './fixtures/insight-panel.js';
-import { probe, tsumo } from './fixtures/last-hand-tables.js';
+import { COULD_LIFT, STAYS_LAST, northOn, probe, tsumo } from './fixtures/last-hand-tables.js';
 import { recordedAsk, recordedQuestions } from './fixtures/recorded-insight.js';
 import { eachDecision, handTables, reviewCheckGame } from './fixtures/review-check-game.js';
 
@@ -388,7 +388,8 @@ test('the reasoning speaks only of a discard where Trained AI threw another tile
   for (const [what, decision] of [['not reviewed yet', null], ['agreed', { ...own, advised_tile: own.played_tile }], ['an only move', { ...own, forced: true }],
     ['a call', { ...own, played_kind: 'pon', played_tile: null }], ['a riichi declared', { ...own, played_kind: 'riichi' }],
     ['a riichi advised', { ...own, advised_kind: 'riichi', advised_tile: null }],
-    ['a tile a last-hand rule threw', { ...own, ruled: { rules: [DAMA_RULE] } }]]) assert.equal(reasonedAbout(decision), false, what);
+    ['a tile a last-hand rule threw', { ...own, ruled: { rules: [DAMA_RULE] } }],
+    ['a tile silent-last threw', { ...own, ruled: { rules: [SILENT_RULE] } }]]) assert.equal(reasonedAbout(decision), false, what);
 });
 
 test('a table where a last-hand rule would overrule the answer\'s best move is answered as refused, marked, without asking more', async () => {
@@ -404,6 +405,11 @@ test('a table where a last-hand rule would overrule the answer\'s best move is a
   assert.deepEqual(await answer(probe(0), MORTAL_REACH), ruled);
   const declared = await answer(probe(1500), MORTAL_REACH);
   assert.equal(declared.moves.find(move => move.weight > 0.99)?.kind, 'riichi');
+  // A riichi none of whose wins could lift the player off last, which
+  // silent-last throws undeclared; where a ron could lift them it stands.
+  assert.deepEqual(await answer(northOn(STAYS_LAST), MORTAL_REACH), ruled);
+  const lifting = await answer(northOn(COULD_LIFT), MORTAL_REACH);
+  assert.equal(lifting.moves.find(move => move.weight > 0.99)?.kind, 'riichi');
   // A self-draw that would leave the player alone in last, which the rule
   // declines; with West on 11,900 it would leave them level, and stands.
   assert.deepEqual(await answer(tsumo(12000), MORTAL_AGARI), ruled);
