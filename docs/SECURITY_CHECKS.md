@@ -99,7 +99,7 @@ node web/tests/policy-export-parity.mjs /tmp/policy-worker-fixture
 The same job holds the page's three last-hand rules
 (`web/src/lib/trained-move.js`) to the Python wrappers they are written from,
 nested as the ruler nests them, and the learner's greedy play by the two
-self-play plays to those two wrappers:
+rules self-play plays to those two wrappers:
 
 ```sh
 python -m neural.tests.export_rules_fixture /tmp/rules-fixture

@@ -6,27 +6,26 @@ opening a direct Watch/Physical/Guided link does not overwrite a regular match.
 
 ## Advisers and weights
 
-Beginner and Club are built-in agents. Trained plays one of the networks
-the model manifest lists, picked by version under **Game settings → Trained
+Beginner and Club are built-in agents. Trained plays one of the networks the
+model manifest lists, picked by version under **Game settings → Trained
 network**: 0.1.3000, the default, or 0.1.2610, 0.1.1410, 0.1.810 or 0.1.410,
-which the site played before it. 3000 is generation 3000 of
-fusion-place-ruled, which went on from 2610 with the same reward at half its
-learning rates, the last hand's two kept rules (below) played in its
-self-play games; 2610 and 1410 are generations 2610 and 1410 of the placement fork that
-pays the hand's points at alpha 0.05 (fusion-place-a005), trained on the
-placement reward from fusion-long's generation 1010; 810 and 410 are
-fusion-long's own, trained on the hybrid reward (see the value, below).
-0.1.1110, the default from 19 to 21 October, is no longer listed, and a pick
-of it plays the default. The
-section's title names the network the page plays, and so does every place that
-names Trained as an opponent, adviser or watched agent: the opponents menu and
-custom table, each opponent's badge, the watch lineup, the guided and physical
+which the site played before it. 3000 is generation 3000 of fusion-place-ruled,
+which went on from 2610 with the same reward at half its learning rates, the
+last hand's two kept rules (below) played in its self-play games; 2610 and 1410
+are generations 2610 and 1410 of the placement fork that pays the hand's points
+at alpha 0.05 (fusion-place-a005), trained on the placement reward from
+fusion-long's generation 1010; 810 and 410 are fusion-long's own, trained on
+the hybrid reward (see the value, below). 0.1.1110, the default from 19 to 21
+October, is no longer listed, and a pick of it plays the default. The section's
+title names the network the page plays, and so does every place that names
+Trained as an opponent, adviser or watched agent: the opponents menu and custom
+table, each opponent's badge, the watch lineup, the guided and physical
 advisers and the decision weights say **Trained 0.1.3000**, or the version
 picked, and the review adviser and the offline panel **Trained AI 0.1.3000**,
 the panel adding **· GPU** once a review's batches run on the graphics card
-(see [WebGPU on desktops](ONNX_RUNTIME.md#webgpu-on-desktops)).
-Saved game logs say Trained alone, since a restored match may have been played
-by another network.
+(see [WebGPU on desktops](ONNX_RUNTIME.md#webgpu-on-desktops)). Saved game logs
+say Trained alone, since a restored match may have been played by another
+network.
 
 Picking another version asks first, then reloads the page with the other
 network, in the mode it was in: a match, a guided game and a physical
@@ -94,20 +93,20 @@ leaves out (below); the value and the belief stay the first answer's. About
 one question in six is asked twice. Saves, replays and the exported log are
 unchanged: a save keeps the move played, which the plain mask allows.
 
-In South 4, the last hand, Trained AI then plays three rules over its
-averaged answer, greedily, as the ruler plays them: decline-last, which
-declines a win that would leave it alone in last, a ron for the pass and a
-self-draw for its best other move
+In South 4, the last hand, Trained AI then plays three rules over its averaged
+answer, greedily, as the ruler plays them: decline-last, which declines a win
+that would leave it alone in last, a ron for the pass and a self-draw for its
+best other move
 ([Ruler](RULER.md#declining-a-win-that-leaves-the-player-last-decline-last));
 then all-last dama, which throws a riichi's tile undeclared where that tile
 keeps it first through every win ([Ruler](RULER.md#all-last-dama)); then
 silent-last, which throws a riichi's tile undeclared where no win the reach
 could make would leave it anywhere but alone in last
 ([Ruler](RULER.md#riichi-that-could-not-lift-the-player-off-last-silent-last)).
-The first two are the rules the ruler kept for 2610, played in the
-training's order; silent-last, measured on 3000, comes last, around a reach
-dama let stand. Self-play and the ruler's `--last-hand-rules` play the first
-two only. The engine says which wins do; the page plays the rules in one place
+The first two are the rules the ruler kept for 2610, played in the training's
+order; silent-last, measured on 3000, comes last, around a reach dama let
+stand. Self-play and the ruler's `--last-hand-rules` play the first two only.
+The engine says which wins do; the page plays the rules in one place
 (`lib/trained-move.js`), for every place above but the reasoning, whichever
 network it plays. A move whose codes no legal move could have would be the
 engine's fault, and is refused: "A last-hand rule could not be applied". The
