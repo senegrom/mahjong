@@ -329,8 +329,12 @@ test('a recorded riichi whose every win would stay last is reviewed as silent-la
   try {
     const notes = engine.review(), index = notes.findIndex((_, at) => engine.review_mask_mortal(at)[MORTAL_REACH]);
     assert.ok(index >= 0, 'a riichi is open');
-    // The reach's first open tile stays last, on the instance: the core
-    // answers nought in East 1.
+    // Made-up codes, set on the instance: the reach's first open tile stays
+    // last. The engine could give none of them here, in East 1, nor lift
+    // codes with no dama codes beside them; the test holds only how the
+    // review reads a move silent-last made. Real codes through the review's
+    // binding are the wasm crate's tests'
+    // (a_tile_that_stays_last_is_reviewed_as_it_was_answered).
     const tile = open(engine.review_mask_after_reach(index))[0];
     engine.review_all_last_lift = at => Uint8Array.from({ length: 34 }, (_, kind) => (at === index && kind === tile ? LIFT.STAYS_LAST : 0));
     // Sure of the riichi, and of the first open move everywhere else.
