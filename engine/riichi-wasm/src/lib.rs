@@ -909,6 +909,17 @@ impl Game {
         }
     }
 
+    /// The lift codes of the opponent owing a decision, a byte a tile kind
+    /// (`last_hand::lift_codes`), silent-last's. Zeros where its dama codes
+    /// are: when nobody owes one, in a claim window, and while a reach that
+    /// opponent has declared still names its tile.
+    pub fn opponent_all_last_lift(&self) -> Vec<u8> {
+        match self.opponent_owing() {
+            Some(seat) if !self.pending_reach_for(seat) => last_hand::lift_codes(&self.hand, seat),
+            _ => last_hand::lift_absent(),
+        }
+    }
+
     /// The decline-last code of the opponent owing a decision
     /// (`last_hand::decline_code`), or 0 when nobody owes one. In a claim
     /// window it is asked of the seat asked now, whichever of the seats the
@@ -1013,6 +1024,12 @@ impl Game {
     /// (`last_hand::dama_codes`): zeros but at that seat's own move.
     pub fn agent_all_last_dama(&self) -> Vec<u8> {
         last_hand::dama_codes(&self.hand, self.seat)
+    }
+
+    /// The followed seat's lift codes, a byte a tile kind
+    /// (`last_hand::lift_codes`): zeros but at that seat's own move.
+    pub fn agent_all_last_lift(&self) -> Vec<u8> {
+        last_hand::lift_codes(&self.hand, self.seat)
     }
 
     /// The followed seat's decline-last code (`last_hand::decline_code`).
@@ -1620,6 +1637,18 @@ impl Game {
             .get(index)
             .ok_or_else(|| JsValue::from_str("No recorded decision at this index"))?;
         Ok(last_hand::dama_codes(&decision.position, decision.seat))
+    }
+
+    /// The lift codes of that decision, a byte a tile kind
+    /// (`last_hand::lift_codes`): what `agent_all_last_lift` answered then,
+    /// read from the hand the decision was made in. Zeros but at the
+    /// player's own move.
+    pub fn review_all_last_lift(&self, index: usize) -> Result<Vec<u8>, JsValue> {
+        let decision = self
+            .decisions
+            .get(index)
+            .ok_or_else(|| JsValue::from_str("No recorded decision at this index"))?;
+        Ok(last_hand::lift_codes(&decision.position, decision.seat))
     }
 
     /// The decline-last code of that decision (`last_hand::decline_code`),
@@ -4036,17 +4065,26 @@ mod renamed_game_tests {
 #[cfg(test)]
 mod last_hand_tests {
     use super::*;
-    use crate::last_hand::dama_absent;
-    use crate::last_hand::tests::{claim, position, probe, ron, tile, tsumo};
+    use crate::last_hand::tests::{claim, lowly, position, probe, ron, tile, tsumo};
+    use crate::last_hand::{dama_absent, lift_absent};
     use crate::renamed_game_tests::{players_move, trained_answer};
     use crate::ui_review_tests::east_to_act;
-    use riichi_core::all_last::{Dama, Decline};
+    use riichi_core::all_last::{Dama, Decline, Lift};
     use riichi_core::hand::{ClaimedFrom, Meld, MeldKind};
 
     /// The core's dama codes for the turn player, a byte a kind, as the
     /// bindings hand them over.
     fn core_dama(hand: &Hand) -> Vec<u8> {
         hand.all_last_dama()
+            .iter()
+            .map(|code| *code as u8)
+            .collect()
+    }
+
+    /// The core's lift codes for the turn player, a byte a kind, as the
+    /// bindings hand them over.
+    fn core_lift(hand: &Hand) -> Vec<u8> {
+        hand.all_last_lift()
             .iter()
             .map(|code| *code as u8)
             .collect()
@@ -4148,20 +4186,68 @@ mod last_hand_tests {
         }
     }
 
+    /// Lift codes that are not all zero code exactly the tiles a riichi may
+    /// throw, `reach`, 1 to 3, and every other kind `seat` holds 4, as
+    /// `neural/tests/test_all_last.py` holds Python's to; and they are asked
+    /// exactly where the dama codes are.
+    fn lift_coded_as_the_mask(
+        lift: &[u8],
+        dama: &[u8],
+        hand: &Hand,
+        seat: Wind,
+        reach: &[u8],
+        at: &str,
+    ) {
+        assert_eq!(
+            lift.iter().any(|code| *code != 0),
+            dama.iter().any(|code| *code != 0),
+            "{at}: lift is asked where dama is"
+        );
+        if lift.iter().all(|code| *code == Lift::Absent as u8) {
+            return;
+        }
+        let held = hand.players[seat.index()].hand;
+        for kind in Tile::all() {
+            let code = lift[kind.idx()];
+            if reach[kind.idx()] != 0 {
+                assert!(
+                    (1..=3).contains(&code),
+                    "{at}: riichi may throw {kind}, lift coded {code}"
+                );
+            } else if held.count(kind) > 0 {
+                assert_eq!(code, Lift::NotWaiting as u8, "{at}: {kind}");
+            } else {
+                assert_eq!(code, Lift::Absent as u8, "{at}: {kind} is not held");
+            }
+        }
+    }
+
     /// The opponent owing a decision is asked at its own turn what the core
     /// answers for the turn player, in a claim window about its own ron
-    /// alone, and about no dama while a reach it has declared still names
-    /// its tile.
+    /// alone, and about no dama and no lift while a reach it has declared
+    /// still names its tile.
     #[test]
     fn the_opponent_owing_a_decision_is_asked_what_the_core_answers_for_it() {
-        for hand in [probe(0), probe(1_500), tsumo(11_900), tsumo(12_000)] {
-            let want = (core_dama(&hand), hand.all_last_decline(Wind::North) as u8);
+        for hand in [
+            probe(0),
+            probe(1_500),
+            tsumo(11_900),
+            tsumo(12_000),
+            lowly(24_000),
+            lowly(24_100),
+        ] {
+            let want = (
+                core_dama(&hand),
+                hand.all_last_decline(Wind::North) as u8,
+                core_lift(&hand),
+            );
             let game = seated(hand, Wind::South);
             assert_eq!(game.opponent_owing(), Some(Wind::North));
             assert_eq!(
                 (
                     game.opponent_all_last_dama(),
-                    game.opponent_all_last_decline()
+                    game.opponent_all_last_decline(),
+                    game.opponent_all_last_lift()
                 ),
                 want
             );
@@ -4171,6 +4257,14 @@ mod last_hand_tests {
             game.opponent_all_last_dama()[tile("9p").idx()],
             Dama::KeepsFirst as u8
         );
+        for (gap, want) in [(24_000, Lift::CouldLift), (24_100, Lift::StaysLast)] {
+            let game = seated(lowly(gap), Wind::South);
+            assert_eq!(
+                game.opponent_all_last_lift()[tile("9p").idx()],
+                want as u8,
+                "a gap of {gap}"
+            );
+        }
         let game = seated(tsumo(12_000), Wind::South);
         assert_eq!(game.opponent_all_last_decline(), Decline::Last as u8);
 
@@ -4183,36 +4277,57 @@ mod last_hand_tests {
         game.play_on().unwrap();
         assert_eq!(game.asking, [Wind::North]);
         assert_eq!(game.opponent_all_last_dama(), dama_absent());
+        assert_eq!(game.opponent_all_last_lift(), lift_absent());
         assert_eq!(
             game.opponent_all_last_decline(),
             game.hand.all_last_decline(Wind::North) as u8
         );
         assert_eq!(game.opponent_all_last_decline(), Decline::Last as u8);
 
-        let mut game = seated(probe(0), Wind::South);
-        assert!(game.play_opponent_mortal(MORTAL_REACH).unwrap());
-        assert!(game.pending_reach_for(Wind::North));
-        assert_eq!(game.opponent_all_last_dama(), dama_absent());
+        for hand in [probe(0), lowly(24_100)] {
+            let mut game = seated(hand, Wind::South);
+            assert!(game.play_opponent_mortal(MORTAL_REACH).unwrap());
+            assert!(game.pending_reach_for(Wind::North));
+            assert_eq!(game.opponent_all_last_dama(), dama_absent());
+            assert_eq!(game.opponent_all_last_lift(), lift_absent());
+        }
     }
 
     /// The followed seat is asked at its own move, and at another seat's
-    /// turn about no dama, whatever the core answers for the turn player.
+    /// turn about no dama and no lift, whatever the core answers for the
+    /// turn player.
     #[test]
     fn the_followed_seat_is_asked_about_its_own_move_alone() {
-        for hand in [probe(0), tsumo(12_000)] {
-            let want = (core_dama(&hand), hand.all_last_decline(Wind::North) as u8);
+        for hand in [probe(0), tsumo(12_000), lowly(24_100)] {
+            let want = (
+                core_dama(&hand),
+                hand.all_last_decline(Wind::North) as u8,
+                core_lift(&hand),
+            );
             let mine = seated(hand.clone(), Wind::North);
             assert_eq!(
-                (mine.agent_all_last_dama(), mine.agent_all_last_decline()),
+                (
+                    mine.agent_all_last_dama(),
+                    mine.agent_all_last_decline(),
+                    mine.agent_all_last_lift()
+                ),
                 want
             );
             assert_eq!(mine.opponent_owing(), None);
             assert_eq!(mine.opponent_all_last_dama(), dama_absent());
+            assert_eq!(mine.opponent_all_last_lift(), lift_absent());
             let theirs = seated(hand, Wind::South);
             assert_eq!(theirs.agent_all_last_dama(), dama_absent());
             assert_eq!(theirs.agent_all_last_decline(), 0);
+            assert_eq!(theirs.agent_all_last_lift(), lift_absent());
             assert_eq!(theirs.opponent_all_last_dama(), want.0);
+            assert_eq!(theirs.opponent_all_last_lift(), want.2);
         }
+        let mine = seated(lowly(24_100), Wind::North);
+        assert_eq!(
+            mine.agent_all_last_lift()[tile("9p").idx()],
+            Lift::StaysLast as u8
+        );
     }
 
     /// South 4: West, a Trained opponent, extends its pon of 4m to a quad,
@@ -4250,6 +4365,7 @@ mod last_hand_tests {
         assert_eq!(game.hand.all_last_decline(Wind::North), Decline::Last);
         assert_eq!(game.opponent_all_last_decline(), Decline::Last as u8);
         assert_eq!(game.opponent_all_last_dama(), dama_absent());
+        assert_eq!(game.opponent_all_last_lift(), lift_absent());
 
         assert!(!game.play_opponent_mortal(MORTAL_PASS).unwrap());
         assert_eq!(game.hand.robbable_quad, None);
@@ -4304,6 +4420,7 @@ mod last_hand_tests {
                 "{seat:?}"
             );
             assert_eq!(game.opponent_all_last_dama(), dama_absent());
+            assert_eq!(game.opponent_all_last_lift(), lift_absent());
             if seat == Wind::South {
                 assert_eq!(game.opponent_all_last_decline(), Decline::NotLast as u8);
                 assert!(!game.play_opponent_mortal(MORTAL_PASS).unwrap());
@@ -4331,16 +4448,21 @@ mod last_hand_tests {
         let mine = game.hand.all_last_decline(Wind::West) as u8;
         assert_eq!(mine, Decline::NotLast as u8);
         assert_eq!(
-            (game.agent_all_last_dama(), game.agent_all_last_decline()),
-            (dama_absent(), mine)
+            (
+                game.agent_all_last_dama(),
+                game.agent_all_last_decline(),
+                game.agent_all_last_lift()
+            ),
+            (dama_absent(), mine, lift_absent())
         );
         game.choose("pass", None).unwrap();
         assert_eq!(
             (
                 game.review_all_last_dama(0).unwrap(),
-                game.review_all_last_decline(0).unwrap()
+                game.review_all_last_decline(0).unwrap(),
+                game.review_all_last_lift(0).unwrap()
             ),
-            (dama_absent(), mine)
+            (dama_absent(), mine, lift_absent())
         );
         each_claimant_in_turn(&mut game);
     }
@@ -4352,11 +4474,14 @@ mod last_hand_tests {
     /// be thrown with riichi, and on 10,000 every win leaves it short of
     /// first, a wait no ron has a yaku on being one on the tile thrown,
     /// which leaves the hand furiten and the self-draw's menzen tsumo to
-    /// count. So dama keeps the reach. The preview is the pending reach.
+    /// count. So dama keeps the reach, and the reach's lift codes, which
+    /// silent-last reads next, are the core's too. The preview is the
+    /// pending reach.
     #[test]
     fn a_declined_self_draw_beside_a_reach_is_coded_as_the_core_codes_it() {
         let hand = told(tsumo(12_000));
         let codes = core_dama(&hand);
+        let lifts = core_lift(&hand);
         let mut game = seated(hand, Wind::South);
         assert_eq!(game.opponent_all_last_decline(), Decline::Last as u8);
         let mask = game.opponent_mask_mortal();
@@ -4374,6 +4499,16 @@ mod last_hand_tests {
             };
             assert_eq!(dama[kind.idx()], want as u8, "{kind}");
         }
+        let lift = game.opponent_all_last_lift();
+        assert_eq!(lift, lifts);
+        lift_coded_as_the_mask(
+            &lift,
+            &dama,
+            &game.hand,
+            Wind::North,
+            &reach,
+            "the tsumo table",
+        );
         preview_is_the_pending_reach(&mut game, "the tsumo table");
     }
 
@@ -4387,9 +4522,10 @@ mod last_hand_tests {
     /// (`trained_answer`), and the person playing plays its built-in player.
     /// At every decision the codes are the core's under the gate the Python
     /// arena reads them through (`riichi-py`'s `all_last_codes` and
-    /// `deciding`): dama for the seat owing the decision at its own turn,
-    /// decline for the seat deciding now; dama codes that are not all zero
-    /// code the riichi tiles 1 to 4; every reach an opponent declares is
+    /// `deciding`): dama and lift for the seat owing the decision at its own
+    /// turn, decline for the seat deciding now; dama codes that are not all
+    /// zero code the riichi tiles 1 to 4, and lift codes, asked where dama
+    /// is, 1 to 3; every reach an opponent declares is
     /// previewed first and is the pending reach; and once the hand is over
     /// the review gives each of the player's decisions the codes taken live.
     /// The seats move with the hands, so the opponents' bindings are read
@@ -4399,8 +4535,9 @@ mod last_hand_tests {
         /// How many decisions were asked, of opponents and of the player;
         /// how many opponents' were read through a seating that is not the
         /// identity; how many had dama codes, and a tile that keeps first;
-        /// how many a decline code, and Last; how many reaches were
-        /// previewed; and how many of the player's decisions reviewed.
+        /// how many lift codes, and a tile that stays last; how many a
+        /// decline code, and Last; how many reaches were previewed; and how
+        /// many of the player's decisions reviewed.
         #[derive(Default, Debug)]
         struct Asked {
             opponents: usize,
@@ -4408,16 +4545,22 @@ mod last_hand_tests {
             players: usize,
             dama: usize,
             keeps_first: usize,
+            lift: usize,
+            stays_last: usize,
             declines: usize,
             last: usize,
             previews: usize,
             reviewed: usize,
         }
         impl Asked {
-            fn tally(&mut self, dama: &[u8], decline: u8) {
+            fn tally(&mut self, dama: &[u8], decline: u8, lift: &[u8]) {
                 if dama.iter().any(|code| *code != Dama::Absent as u8) {
                     self.dama += 1;
                     self.keeps_first += usize::from(dama.contains(&(Dama::KeepsFirst as u8)));
+                }
+                if lift.iter().any(|code| *code != Lift::Absent as u8) {
+                    self.lift += 1;
+                    self.stays_last += usize::from(lift.contains(&(Lift::StaysLast as u8)));
                 }
                 if decline != Decline::Absent as u8 {
                     self.declines += 1;
@@ -4430,7 +4573,7 @@ mod last_hand_tests {
         for seed in WHOLE_GAMES {
             let mut game = Game::new(seed as f64, Some("neural".into()));
             // What the player's decisions of the hand were answered live.
-            let mut live: Vec<(Vec<u8>, u8)> = Vec::new();
+            let mut live: Vec<(Vec<u8>, u8, Vec<u8>)> = Vec::new();
             let mut questions = 0;
             while !game.table.finished {
                 questions += 1;
@@ -4441,20 +4584,28 @@ mod last_hand_tests {
                     let seat = game.opponent_owing().expect("an opponent owes a move");
                     let at = format!("seed {seed}, hand {hand}, {seat:?}");
                     let at_turn = game.asking.is_empty();
+                    let asks = at_turn && !game.pending_reach_for(seat);
                     let want = (
-                        if at_turn && !game.pending_reach_for(seat) {
+                        if asks {
                             core_dama(&game.hand)
                         } else {
                             dama_absent()
                         },
                         game.hand.all_last_decline(seat) as u8,
+                        if asks {
+                            core_lift(&game.hand)
+                        } else {
+                            lift_absent()
+                        },
                     );
                     let dama = game.opponent_all_last_dama();
                     let decline = game.opponent_all_last_decline();
-                    assert_eq!((&dama, decline), (&want.0, want.1), "{at}");
+                    let lift = game.opponent_all_last_lift();
+                    assert_eq!((&dama, decline, &lift), (&want.0, want.1, &want.2), "{at}");
                     let reach = game.opponent_mask_after_reach();
                     coded_as_the_mask(&dama, &game.hand, seat, &reach, &at);
-                    asked.tally(&dama, decline);
+                    lift_coded_as_the_mask(&lift, &dama, &game.hand, seat, &reach, &at);
+                    asked.tally(&dama, decline, &lift);
                     asked.opponents += 1;
                     asked.reseated += usize::from(game.hand_seating[seat.index()] != seat.index());
                     if !game.pending_reach_for(seat)
@@ -4474,6 +4625,7 @@ mod last_hand_tests {
                         let reviewed = (
                             game.review_all_last_dama(index).unwrap(),
                             game.review_all_last_decline(index).unwrap(),
+                            game.review_all_last_lift(index).unwrap(),
                         );
                         assert_eq!(
                             reviewed, answered,
@@ -4485,19 +4637,30 @@ mod last_hand_tests {
                     continue;
                 }
                 let (seat, at) = (game.seat, format!("seed {seed}, hand {hand}, the player"));
+                let own = game.hand.phase == Phase::Act;
                 let want = (
-                    if game.hand.phase == Phase::Act {
+                    if own {
                         core_dama(&game.hand)
                     } else {
                         dama_absent()
                     },
                     game.hand.all_last_decline(seat) as u8,
+                    if own {
+                        core_lift(&game.hand)
+                    } else {
+                        lift_absent()
+                    },
                 );
-                let answered = (game.agent_all_last_dama(), game.agent_all_last_decline());
+                let answered = (
+                    game.agent_all_last_dama(),
+                    game.agent_all_last_decline(),
+                    game.agent_all_last_lift(),
+                );
                 assert_eq!(answered, want, "{at}");
                 let reach = game.agent_mask_after_reach();
                 coded_as_the_mask(&answered.0, &game.hand, seat, &reach, &at);
-                asked.tally(&answered.0, answered.1);
+                lift_coded_as_the_mask(&answered.2, &answered.0, &game.hand, seat, &reach, &at);
+                asked.tally(&answered.0, answered.1, &answered.2);
                 asked.players += 1;
                 assert_eq!(live.len(), game.decisions.len(), "{at}");
                 live.push(answered);
@@ -4520,6 +4683,7 @@ mod last_hand_tests {
             "no game of seeds {WHOLE_GAMES:?} met {missing:?}: {asked:?}"
         );
         assert_eq!(asked.reviewed, asked.players, "{asked:?}");
+        assert_eq!(asked.lift, asked.dama, "{asked:?}");
         assert!(asked.reseated > 0 && asked.previews > 0, "{asked:?}");
     }
 

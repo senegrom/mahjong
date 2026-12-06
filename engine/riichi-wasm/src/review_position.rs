@@ -155,7 +155,7 @@ fn furiten_unshown(hand: &Hand, who: Wind, player: &Player) -> bool {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::last_hand::{dama_codes, decline_code};
+    use crate::last_hand::{dama_codes, decline_code, lift_codes};
     use crate::renamed_rows::not_renamed;
     use crate::{
         describe_action, may_reach_from, mortal_mask_of, planes_of, Game, RecordedDecision,
@@ -606,8 +606,16 @@ pub(super) mod tests {
                 let at = format!("hand {}, decision {index}", game.table.hands_played);
                 let (hand, seat, _) = read_back(game, index);
                 let own = (&decision.position, decision.seat);
-                let want = (dama_codes(own.0, own.1), decline_code(own.0, own.1));
-                let got = (dama_codes(&hand, seat), decline_code(&hand, seat));
+                let want = (
+                    dama_codes(own.0, own.1),
+                    decline_code(own.0, own.1),
+                    lift_codes(own.0, own.1),
+                );
+                let got = (
+                    dama_codes(&hand, seat),
+                    decline_code(&hand, seat),
+                    lift_codes(&hand, seat),
+                );
                 assert_eq!(got, want, "{at}");
                 decisions += 1;
                 dama += usize::from(want.0.iter().any(|code| *code != 0));
