@@ -27,7 +27,18 @@ made as the learner's parity tests make theirs (`random_rows`,
 `random_question`), each riichi tile given a lift code besides from a
 generator of its own (`LIFT_SEED`), and more with a sure win, the commonest
 decline; and decisions with codes from two arenas the heuristic player plays,
-the lift codes the engine's own, each paired with made-up answers. A case is
+the lift codes the engine's own, each paired with made-up answers.
+
+Silent-last's coverage comes from the hand-written and the random cases: the
+arenas' games almost never meet a riichi tile the engine codes as staying
+last (one of 259 arena cases on 6 December 2026), so the real codes add next
+to nothing to its firings, and its refusals are the three written ones, since
+the random lift codes are always codes a legal riichi tile has. That the
+engine's real lift codes reach the page as the core answers them is held by
+the wasm crate's tests (engine/riichi-wasm: last_hand.rs, and lib.rs's
+last_hand_tests, a tile that stays last reviewed through the bindings) and
+by the page's own at typed-in tables (web/tests/trained-capability.test.js,
+web/scripts/last-hand-rules-check.mjs). A case is
 passed over where a plain answer's top weight is within `MARGIN` of the gate,
 or where a question's two best moves, the first question's with the win
 struck too, are within `MARGIN` of each other in log space: the page works
@@ -771,7 +782,13 @@ def main(folder: Path) -> None:
           f"{RANDOM_CASES} random, {SURE_WINS} random with a sure win, {arenas} from arenas), each played by the "
           f"composed Python wrappers of the three rules with skip_forced off and on: {counts[0]} and {counts[1]}")
     staying = sum(late_rules.STAYS_LAST in case.lift for case in cases[len(cases) - arenas:])
-    print(f"Of the {arenas} arena cases, {staying} have a riichi tile the engine codes as staying last")
+    sources = {"written": (0, len(written_cases)), "random": (len(written_cases), len(cases) - arenas),
+               "arena": (len(cases) - arenas, len(cases))}
+    silent = {name: sum(SILENT_RULE in entry["expected"][0]["rules"] for entry in records[start:end])
+              for name, (start, end) in sources.items()}
+    print(f"Of the {arenas} arena cases, {staying} have a riichi tile the engine codes as staying last; silent-last "
+          f"fired, skip_forced off, in {silent['written']} written, {silent['random']} random and {silent['arena']} "
+          f"arena cases, and its refusals are the written ones")
     print(f"The learner's greedy play by its two rules agrees with the two wrappers composed, the average off: "
           f"{compared(cases)}")
 
