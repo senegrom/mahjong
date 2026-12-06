@@ -456,11 +456,12 @@ guide in the settings says both, for a keyboard or a finger too, under
 of winning. Declaring riichi and the discard given riichi are weighed
 separately." Where one of the last hand's rules made Trained AI's move, whose
 weight did not choose it, the line says "Trained preference: by rule", the
-rule's line its title ("Last hand: every win keeps it first, so no riichi"),
-which a screen reader hears in full; the player's move keeps its weight. The
-tile guide says what the rules do, under "by rule": "In South 4, the last
-hand, Trained AI skips riichi where every win keeps it first, and declines a
-win that would leave it last."
+rule's line its title ("Last hand: every win keeps it first, so no riichi",
+or "Last hand: no win could lift it off last, so no riichi"), which a screen
+reader hears in full; the player's move keeps its weight. The tile guide says
+what the three rules do, under "by rule": "In South 4, the last hand, Trained
+AI skips riichi where every win keeps it first or none could lift it off last,
+and declines a win that would leave it last."
 
 A decision with one legal move, as every discard after a riichi is, was no
 choice. Its line says **Only move** in place of an adviser's answer, whichever
@@ -758,7 +759,9 @@ AI's move, whose weight did not choose it, the decision is flagged only where
 decline-last declined a win and the player took it: declining changed the
 place in 65 of 2610's ruled deals, 64 of them for the better. Any other move
 there is listed under Differed only, a riichi the dama rule threw undeclared
-among them: that rule changed 126 deals, 38 of them for the worse. The
+among them: that rule changed 126 deals, 38 of them for the worse; and a
+riichi silent-last left undeclared, which changed the place in 12 of 3000's
+500,000 measured deals, 4 of them for the worse. The
 **Flagged** filter's title states the rule ("Your move under 5%, Trained AI's
 choice 60% or more, or a last-hand win that leaves you last"), shown as a
 tooltip and read as the button's description, so it is at hand without taking
