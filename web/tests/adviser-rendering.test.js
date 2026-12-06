@@ -185,7 +185,7 @@ test("a move one of the last hand's rules made says so after the next choice, th
   // Both rules: decline's line, then dama's.
   const both = line(await html('AgentWeights.svelte', { analysis: advised({ rules: [DECLINE_RULE, DAMA_RULE] }) }));
   assert.match(both, new RegExp(`title="${DECLINE_LINE} · ${DAMA_LINE}">by rule<`));
-  assert.match(heard(both), /, by rule \(last hand: this win would leave it last · Last hand: every win keeps it first, so no riichi\)$/);
+  assert.match(heard(both), /, by rule \(last hand: this win would leave it last; last hand: every win keeps it first, so no riichi\)$/);
   // No rule, and Club, which no rule plays: no tag.
   assert.doesNotMatch(await html('AgentWeights.svelte', { analysis: advised(null) }), /by rule|visually-hidden/);
   assert.doesNotMatch(await html('AgentWeights.svelte', { analysis: { agent: 'club', kind: 'selection', choice: plain,
@@ -246,6 +246,9 @@ test("the preference line says \"by rule\" in place of the weight of a move one 
   assert.match(silent, new RegExp(`title="${SILENT_LINE}">by rule<`));
   const both = await html('ReviewPreference.svelte', { note: { ...note, played_kind: 'discard', agreed: true, ruled: { rules: [DECLINE_RULE, SILENT_RULE] } } });
   assert.match(both, new RegExp(`title="${DECLINE_LINE} · ${SILENT_LINE}">by rule<`));
+  // Heard, each line begun in lower case and the two apart by a semicolon.
+  assert.equal(heard(both), 'Trained preference, by rule (last hand: this win would leave it last; last hand: no win could lift it off last, '
+    + 'so no riichi)');
   // No rule, the weight as ever.
   assert.equal(seen(await html('ReviewPreference.svelte', { note: { ...note, ruled: null } })),
     'Trained preference: 1.0% · Your move: 97.0% to declare riichi · Discard given riichi: 100.0%');

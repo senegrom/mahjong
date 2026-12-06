@@ -37,13 +37,13 @@ import { averagedAnswers } from './suits.js';
  * move is a riichi, and the lift codes, silent-last's, only where the move
  * is a riichi that dama let stand. The engine answers nought outside South
  * 4, for the dealer and for a seat that does not owe the decision, so
- * nothing changes there. Nothing is asked again once a win is struck: the suit average's
- * gate is read once, on the plain answer, and the move is the best of what
- * the average left, as neural/late_rules.py strikes the win from the values
- * neural/suits.py returned; the averaged weights order the moves as the mean
- * logits do. Codes that no legal move can have would be the engine's fault:
- * the move is refused (RULE_REFUSED) and nothing is played, as Python
- * raises. */
+ * nothing changes there. Nothing is asked again once a win is struck: the
+ * suit average's gate is read once, on the plain answer, and the move is the
+ * best of what the average left, as neural/late_rules.py strikes the win
+ * from the values neural/suits.py returned; the averaged weights order the
+ * moves as the mean logits do. Codes that no legal move can have would be
+ * the engine's fault: the move is refused (RULE_REFUSED) and nothing is
+ * played, as Python raises. */
 
 /** Mortal's moves the rules name besides riichi (MORTAL_REACH, 37, kept in
  * action-weights.js): a win, by self-draw or ron, and the pass. */
@@ -299,15 +299,21 @@ export function ruleDecides(action, engine) {
   return false;
 }
 
+/** The lines of the rules in `ruled.rules`, in the order they act:
+ * decline's, then dama's or silent-last's. */
+const ruleLines = ruled => [DECLINE_RULE, DAMA_RULE, SILENT_RULE].filter(rule => ruled.rules.includes(rule)).map(rule => RULE_WORDS[rule]);
+
 /** The line of a move the rules in `ruled.rules` made (trainedMoves's
  * `ruled`): one rule's, or, where two did, decline's and then dama's or
- * silent-last's. */
+ * silent-last's, apart by a middle dot. */
 export function ruleLine(ruled) {
-  return [DECLINE_RULE, DAMA_RULE, SILENT_RULE].filter(rule => ruled.rules.includes(rule)).map(rule => RULE_WORDS[rule]).join(' · ');
+  return ruleLines(ruled).join(' · ');
 }
 
-/** What a screen reader hears in place of a ruled move's weight. */
+/** What a screen reader hears in place of a ruled move's weight: each rule's
+ * line begun in lower case, as it falls mid-sentence, two apart by a
+ * semicolon rather than a dot read aloud. */
 export function ruleSaid(ruled) {
-  const line = ruleLine(ruled);
-  return `, ${RULE_WORDS.tag} (${line.charAt(0).toLowerCase()}${line.slice(1)})`;
+  const said = ruleLines(ruled).map(line => `${line.charAt(0).toLowerCase()}${line.slice(1)}`).join('; ');
+  return `, ${RULE_WORDS.tag} (${said})`;
 }
