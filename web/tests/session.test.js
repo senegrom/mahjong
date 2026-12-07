@@ -5,7 +5,7 @@ import { DEFAULT_OPPONENT, normalizeOpponents, sameOpponents, standInFor, tableA
 import { heldSafeCount, callTiles, callLabel, partedNote, startupWords, unseenTileCounts, waitIsDownload, waitingNote } from '../src/lib/ui.js';
 import { MANIFEST, NETWORKS, networkFor } from '../src/lib/trained-network.js';
 import { average, swapMoves } from '../src/lib/suits.js';
-import { DAMA, DECLINE, RULE_REFUSED } from '../src/lib/trained-move.js';
+import { DAMA, DECLINE, LIFT, RULE_REFUSED } from '../src/lib/trained-move.js';
 
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
 /** Weights over Mortal's forty-six moves, nought where none is given. */
@@ -18,9 +18,11 @@ class FakeGame {
   constructor(seed, difficulty) {
     this.seed = seed; this.external = difficulty === 'neural'; this.pending = this.external; this.moves = 0; this.applied = 0; this.declared = 0; this.awaitingTile = false; this.freed = false;
     // The moves the opponent's first question opens, which a test may change;
-    // the last hand's codes, nought unless a test sets them, `dama` by tile;
-    // and how often the questions read only when wanted were read.
-    this.open = [0, 37]; this.dama = {}; this.decline = 0; this.reads = { reachRenamed: 0, dama: 0, decline: 0 };
+    // the last hand's codes, nought unless a test sets them, `dama` and
+    // `lift` by tile; and how often the questions read only when wanted were
+    // read.
+    this.open = [0, 37]; this.dama = {}; this.decline = 0; this.lift = {};
+    this.reads = { reachRenamed: 0, dama: 0, decline: 0, lift: 0 };
   }
   view() { assert.ok(!this.freed); return { phase: 'act', hands_played: 0, seats: [{discards: Array(this.moves).fill('1m'), melds: [], riichi: false}], moves: this.moves, pending: this.pending }; }
   choices() { return this.pending ? [] : [{ kind: 'discard', tile: '1m' }]; }
@@ -41,6 +43,7 @@ class FakeGame {
   opponent_mask_after_reach() { assert.ok(!this.freed); const mask = new Uint8Array(46); mask[0] = 1; return mask; }
   opponent_all_last_dama() { this.reads.dama++; assert.ok(!this.freed); return Uint8Array.from({ length: 34 }, (_, tile) => this.dama[tile] ?? 0); }
   opponent_all_last_decline() { this.reads.decline++; assert.ok(!this.freed); return this.decline; }
+  opponent_all_last_lift() { this.reads.lift++; assert.ok(!this.freed); return Uint8Array.from({ length: 34 }, (_, tile) => this.lift[tile] ?? 0); }
   play_opponent_mortal(action) {
     assert.ok(!this.freed);
     assert.ok(this.opponent_mask_mortal()[action], `move ${action} is open`);
@@ -337,7 +340,7 @@ test('a Trained opponent\'s riichi whose tile keeps it first is thrown undeclare
     try {
       assert.equal(restored.stateKey(), match.stateKey());
       assert.deepEqual([restored.engine.declared, restored.engine.applied], [0, 1]);
-      assert.deepEqual(restored.engine.reads, { reachRenamed: 0, dama: 0, decline: 0 }, 'nor are the rules asked');
+      assert.deepEqual(restored.engine.reads, { reachRenamed: 0, dama: 0, decline: 0, lift: 0 }, 'nor are the rules asked');
     } finally { restored.dispose(); }
   } finally { match.dispose(); }
   // Where the codes are nought the riichi stands, and it and its tile are
@@ -350,13 +353,37 @@ test('a Trained opponent\'s riichi whose tile keeps it first is thrown undeclare
   } finally { reach.dispose(); }
 });
 
+test('a Trained opponent\'s riichi whose every win stays last is thrown undeclared by silent-last, and one that could lift declared', async () => {
+  const declare = async (_planes, mask) => sure(mask[37] ? 37 : 0);
+  for (const [lift, commands, declared] of [[LIFT.STAYS_LAST, played(0), 0], [LIFT.COULD_LIFT, played(37, 0), 1]]) {
+    const saves = [];
+    const match = new MatchSession(FakeGame, 1, 'neural', { ai: declare, onSave: save => saves.push(save.commands) });
+    Object.assign(match.engine, { dama: { 0: DAMA.SHORT }, lift: { 0: lift } });
+    try {
+      assert.equal(await match.run(), true, match.failure);
+      assert.deepEqual(match.commands, commands, `lift code ${lift}`);
+      assert.deepEqual([match.engine.declared, match.engine.applied], [declared, 1]);
+      assert.deepEqual(saves, [[], commands], 'saved as the run begins, then once for the move');
+      assert.deepEqual(match.engine.reads, { reachRenamed: 0, dama: 1, decline: 0, lift: 1 });
+    } finally { match.dispose(); }
+  }
+  // Codes no legal riichi has refuse the move, as dama's do.
+  const refused = new MatchSession(FakeGame, 1, 'neural', { ai: declare });
+  Object.assign(refused.engine, { dama: { 0: DAMA.SHORT }, lift: { 0: LIFT.NOT_WAITING } });
+  try {
+    assert.equal(await refused.run(), false);
+    assert.equal(refused.failure, RULE_REFUSED);
+    assert.deepEqual(refused.commands, []);
+  } finally { refused.dispose(); }
+});
+
 test('a Trained opponent passes a ron that would leave it last, though a pon ranks second', async () => {
   const match = new MatchSession(FakeGame, 1, 'neural', { ai: async () => ({ action: 43, weights: weightsOf({ 43: 0.95, 41: 0.04, 45: 0.01 }) }) });
   Object.assign(match.engine, { open: [41, 43, 45], decline: DECLINE.LAST });
   try {
     assert.equal(await match.run(), true, match.failure);
     assert.deepEqual(match.commands, played(45));
-    assert.deepEqual(match.engine.reads, { reachRenamed: 0, dama: 0, decline: 1 });
+    assert.deepEqual(match.engine.reads, { reachRenamed: 0, dama: 0, decline: 1, lift: 0 });
   } finally { match.dispose(); }
 });
 
@@ -401,7 +428,7 @@ test('a save stopped between a riichi and its tile restores, and asks only the t
     restored.engine.dama = { 0: DAMA.KEEPS_FIRST };
     assert.equal(await restored.run(), true, restored.failure);
     assert.deepEqual(asked, [{ planes: [1], mask: Array.from(weightsOf({ 0: 1 })) }]);
-    assert.deepEqual(restored.engine.reads, { reachRenamed: 0, dama: 0, decline: 0 });
+    assert.deepEqual(restored.engine.reads, { reachRenamed: 0, dama: 0, decline: 0, lift: 0 });
     assert.deepEqual(restored.commands, played(37, 0));
     assert.deepEqual([restored.engine.declared, restored.engine.applied], [1, 1]);
   } finally { restored.dispose(); }
@@ -429,7 +456,7 @@ test('a riichi whose tile fails once recorded is left alone: Retry saves it, the
     assert.equal(await match.retry(), true, match.failure);
     assert.deepEqual(saves, [[], played(37), played(37, 0)]);
     assert.deepEqual(asked, [[0], [1], [1]], 'the riichi, its tile previewed, then its tile of the pending reach');
-    assert.deepEqual(match.engine.reads, { reachRenamed: 0, dama: 1, decline: 0 }, 'the codes are read for the first answer only');
+    assert.deepEqual(match.engine.reads, { reachRenamed: 0, dama: 1, decline: 0, lift: 1 }, 'the codes are read for the first answer only');
   } finally { match.dispose(); }
 });
 
@@ -447,7 +474,7 @@ test('a match closed while its opponent\'s riichi tile is asked reads nothing mo
   tile.resolve({ action: 0, weights: weightsOf({ 0: 0.5 }) });
   assert.equal(await run, false);
   assert.equal(match.failure, '');
-  assert.deepEqual(engine.reads, { reachRenamed: 0, dama: 0, decline: 0 });
+  assert.deepEqual(engine.reads, { reachRenamed: 0, dama: 0, decline: 0, lift: 0 });
   assert.deepEqual([engine.declared, engine.applied], [0, 0]);
 });
 

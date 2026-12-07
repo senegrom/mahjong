@@ -7,7 +7,7 @@
  * engine's moves as the review reads its own (weightsByChoice), so that the
  * unedited table's answer can be set beside the review's weights move for
  * move. The reasoning explains the network's own weights, which are Trained
- * AI's move only where neither of the last hand's rules decides the table: an
+ * AI's move only where none of the last hand's rules decides the table: an
  * answer whose best move is a riichi or a win a rule would overrule there
  * (ruleDecides) is answered as refused, and marked `ruled`.
  *

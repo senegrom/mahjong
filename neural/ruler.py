@@ -95,14 +95,30 @@ and self-play order them; see `late_rules`). Networks are measured against
 each other so, never plain: they differ by a few thousandths, and the site
 plays every one of them with the rules. It needs the questions fixed and
 the reach's tile asked with the reach, and takes neither `--all-last-dama`
-nor `--late-rule`, which measure one rule against plain play. No pair is
-checked, since no pair is one network played twice; each challenger's report
+nor `--late-rule decline-last`, which measure one rule against plain play;
+it takes only `--late-rule silent-last`, whose premise the kept rules are
+(see below). Without it no pair is checked, since no pair is one network
+played twice; each challenger's report
 says what its rules did under `all_last` and `late_rule`, and the
 incumbent's is `incumbent_rules`. The incumbent's accounts are one player's
 over its three seats at every table, and a hand is a table's, so the counts
 of what followed a firing in the same hand (`riichi_after_firing`,
 `kept_after_firing`) count a later reach or win at any of its seats, not
 only at the seat that fired.
+
+A rule whose premise is a kept rule is measured as what it adds over the
+kept rules, never against plain play: `--last-hand-rules --late-rule
+silent-last` seats every player with the kept rules, and the first
+challenger alone also leaves undeclared a riichi none of whose wins could
+lift it off last (see `late_rules`). Its premise is decline-last, so
+`--late-rule silent-last` is refused without `--last-hand-rules`, and, as
+for every rule series, `--also` must name the challenger's own checkpoint
+and both arms be asked alike. The first arm says what it did under
+`silent_last`, beside `all_last` and `late_rule` (decline-last's), and the
+pair is checked as a rule series is (`silent_last_check`): the two arms
+are one network with the same kept rules, which fire alike in both until
+silent-last first fires at a table, so every table whose final scores
+differ between the arms must be one silent-last fired at.
 
     python -m neural.ruler challenger.pt incumbent.pt --graphs --games 1000 --seed 9100000
     python -m neural.ruler a.pt incumbent.pt --also b.pt --questions fixed --graphs \\
@@ -115,6 +131,8 @@ only at the seat that fired.
         --graphs --skip-forced --preview-reach --games 1000 --seed 9100000
     python -m neural.ruler a.pt b.pt --last-hand-rules --questions fixed --graphs --skip-forced \\
         --preview-reach --games 1000 --seed 9100000
+    python -m neural.ruler a.pt incumbent.pt --also a.pt --last-hand-rules --late-rule silent-last \\
+        --questions fixed --graphs --skip-forced --preview-reach --games 1000 --seed 9100000
 
 The report is the duel's, with `play` saying how it played and where the
 time went (see `duel.Split`); with `--also`, one entry a challenger under
@@ -123,7 +141,8 @@ challenger that averages over the suits says under `suits` how many rows
 it was asked, how many it asked again, and how many the mean changed; one
 that follows the all-last dama rule says under `all_last` what the rule did
 (see `all_last.Account`), and one that follows a late rule under
-`late_rule` (see `late_rules.Account`).
+`late_rule` (see `late_rules.Account`), and one that stays silent in last
+under `silent_last` besides.
 """
 
 from __future__ import annotations
@@ -370,11 +389,16 @@ def seat(
     which needs the same, that late rule is followed in its place (see
     `late_rules.follow`). With `last_hand_rules`, which needs the same too,
     the player follows both kept rules of the last hand, as the site plays
-    them: decline-last first, and the all-last dama rule around it."""
+    them: decline-last first, and the all-last dama rule around it; and
+    with it, a `late_rule` whose premise they are (`late_rules.PREMISE`,
+    silent-last), around both, which is refused without them."""
     validate_questions(questions, rows, graphs, skip_forced, preview_reach)
-    if last_hand_rules and (all_last_dama or late_rule):
+    if late_rule in late_rules.PREMISE and not last_hand_rules:
+        raise ValueError(f"the {late_rule} rule presupposes {late_rules.PREMISE[late_rule]}: it is seated only with "
+                         "last_hand_rules, around the kept rules of the last hand")
+    if last_hand_rules and (all_last_dama or (late_rule and late_rule not in late_rules.PREMISE)):
         raise ValueError("last_hand_rules plays both kept rules of the last hand: it takes neither the all-last dama "
-                         "rule nor a late rule apart")
+                         "rule nor a late rule apart, only one whose premise they are")
     if last_hand_rules and (questions != "fixed" or not preview_reach):
         raise ValueError("the rules of the last hand need fixed questions and the reach's tile previewed")
     if all_last_dama and late_rule:
@@ -406,7 +430,7 @@ def seat(
     if all_last_dama:
         # Last, so that the rule is the player's outermost question.
         all_last.dama(player, fixed=questions == "fixed")
-    if late_rule:
+    if late_rule and late_rule not in late_rules.PREMISE:
         # Likewise.
         late_rules.follow(player, late_rule, fixed=questions == "fixed")
     if last_hand_rules:
@@ -415,19 +439,26 @@ def seat(
         # the move, and dama must judge that one.
         late_rules.follow(player, "decline-last", fixed=True)
         all_last.dama(player, fixed=True, around_decline=True)
+    if late_rule in late_rules.PREMISE:
+        # Around both, the outermost: where dama fires the best move is no
+        # longer riichi, so the two never fire on one row.
+        late_rules.follow(player, late_rule, fixed=True)
     return player
 
 
 def rules_of(player) -> dict:
     """What the rules of the last hand a player follows did, under the
-    names a challenger's report gives them (`all_last`, `late_rule`):
-    nothing for a player that follows none."""
+    names a challenger's report gives them (`all_last`, `late_rule`,
+    `silent_last`): nothing for a player that follows none."""
     found = {}
     dama, late = all_last.account_of(player), late_rules.account_of(player)
+    silent = late_rules.silent_account_of(player)
     if dama is not None:
         found["all_last"] = dama.report()
     if late is not None:
         found["late_rule"] = late.report()
+    if silent is not None:
+        found["silent_last"] = silent.report()
     return found
 
 
@@ -646,8 +677,11 @@ def dama_check(scores: np.ndarray, layout: Layout, rules: list) -> dict:
     a rule of the last hand did not fire at, the arms being one network, one
     or both of them following the all-last dama rule or one a late rule
     (`rules`, each arm's `all_last.Account`, `late_rules.Account` or None,
-    of one kind). A game changes only by a decision that differs, and the
-    rule's are the only ones that can, so every table whose final scores
+    of one kind), or both the kept rules and one silent-last besides,
+    whose account it is then given. A game changes only by a decision that
+    differs, and the rule's are the only ones that can (the kept rules,
+    followed in both arms, decide alike until silent-last first fires at a
+    table), so every table whose final scores
     differ between the arms must be one at which an arm's rule fired. Not
     the other way: a table the rule fired at may still end with the same
     scores. `differing` counts the deals and seats whose tables differ, and
@@ -702,9 +736,16 @@ def ruler(
     follows a late rule says what it did under `late_rule` (see
     `late_rules.Account`), and the pair's check is `late_rule_check`. An
     incumbent that follows the rules of the last hand (`--last-hand-rules`)
-    says what they did under `incumbent_rules`, and then no pair is
-    checked: the checks hold of one network played twice against a plain
-    incumbent. With `timing`, a dict, the report says how it played and
+    says what they did under `incumbent_rules`, and then neither of those
+    pairs is checked: the checks hold of one network played twice against a
+    plain incumbent. A challenger that stays silent in last says what that
+    did under `silent_last`, and a pair with it is checked under
+    `silent_last_check` only in the seating it is measured in, both arms and
+    the incumbent following the kept rules: the two arms then follow the
+    same kept rules, which fire alike in both until silent-last first fires
+    at a table. Paired with an arm that plays plain, as only a direct caller
+    could pair it, the check would put down to silent-last what the kept
+    rules changed, so it is not made. With `timing`, a dict, the report says how it played and
     where the time went, as `play`, with `how` among it."""
     began = time.perf_counter()
     scores = play(challengers, incumbent, deals, seed, device=device, max_steps=max_steps,
@@ -714,7 +755,8 @@ def ruler(
     arms = [arm_report(scores, layout, arm) for arm in range(layout.arms)]
     rules = [all_last.account_of(player) for player in challengers]
     late = [late_rules.account_of(player) for player in challengers]
-    for arm, player, rule, other in zip(arms, challengers, rules, late):
+    silent = [late_rules.silent_account_of(player) for player in challengers]
+    for arm, player, rule, other, quiet in zip(arms, challengers, rules, late, silent):
         account = suits.averaging(player)
         if account is not None:
             arm["suits"] = account.report()
@@ -722,6 +764,8 @@ def ruler(
             arm["all_last"] = rule.report()
         if other is not None:
             arm["late_rule"] = other.report()
+        if quiet is not None:
+            arm["silent_last"] = quiet.report()
     result = {"training_api_version": TRAINING_API_VERSION, "seed": seed}
     incumbent_rules = rules_of(incumbent)
     if len(arms) == 1:
@@ -735,6 +779,13 @@ def ruler(
                 result["all_last_check"] = dama_check(scores, layout, rules)
             if any(other is not None for other in late) and not incumbent_rules:
                 result["late_rule_check"] = dama_check(scores, layout, late)
+            # Only in the seating silent-last is measured in, every player
+            # following the kept rules: beside a plain arm, the check would
+            # put down to silent-last what decline-last or dama changed.
+            kept = (all(followed is not None for followed in (*rules, *late))
+                    and {"all_last", "late_rule"} <= set(incumbent_rules))
+            if any(quiet is not None for quiet in silent) and kept:
+                result["silent_last_check"] = dama_check(scores, layout, silent)
     if incumbent_rules:
         result["incumbent_rules"] = incumbent_rules
     if timing is not None:
@@ -782,12 +833,14 @@ def main() -> None:
                              "--preview-reach, and --also naming the challenger's own checkpoint")
     parser.add_argument("--late-rule", choices=late_rules.RULES, default=None,
                         help="the late rule of the last hand the first challenger follows, the second, its own "
-                             "checkpoint, playing plain (see neural.late_rules); needs --questions fixed and "
-                             "--preview-reach, and not with --all-last-dama")
+                             "checkpoint, playing without it (see neural.late_rules); needs --questions fixed and "
+                             "--preview-reach, and not with --all-last-dama; silent-last only with "
+                             "--last-hand-rules, around the kept rules every player follows")
     parser.add_argument("--last-hand-rules", action="store_true",
                         help="every player at the table, each challenger and the incumbent, follows both kept rules "
                              "of the last hand as the site plays them: decline-last, then all-last dama; needs "
-                             "--questions fixed and --preview-reach, and neither --all-last-dama nor --late-rule")
+                             "--questions fixed and --preview-reach, and takes neither --all-last-dama nor a "
+                             "--late-rule but silent-last")
     parser.add_argument("--timing", action="store_true",
                         help="report how it played and where the time went, as `play`")
     parser.add_argument(
@@ -823,9 +876,14 @@ def main() -> None:
     if args.late_rule and args.average_suits not in (None, "both"):
         parser.error(f"--late-rule needs both arms asked alike, and --average-suits {args.average_suits} "
                      "averages one of them: average both or neither")
-    if args.last_hand_rules and (args.all_last_dama or args.late_rule):
+    if args.late_rule in late_rules.PREMISE and not args.last_hand_rules:
+        # Its every firing presupposes the premise: measured against plain
+        # play, it would be read as the premise's effect and its own at once.
+        parser.error(f"--late-rule {args.late_rule} presupposes {late_rules.PREMISE[args.late_rule]}: it is measured "
+                     "as what it adds over the kept rules, with --last-hand-rules")
+    if args.last_hand_rules and (args.all_last_dama or (args.late_rule and args.late_rule not in late_rules.PREMISE)):
         parser.error("--last-hand-rules plays both kept rules of the last hand for every player: it takes neither "
-                     "--all-last-dama nor --late-rule, which measure one rule against plain play")
+                     "--all-last-dama nor --late-rule decline-last, which measure one rule against plain play")
     if args.last_hand_rules and (args.questions != "fixed" or not args.preview_reach):
         # As for --all-last-dama.
         parser.error("--last-hand-rules needs --questions fixed and --preview-reach")
@@ -894,6 +952,13 @@ def main() -> None:
         print(f"the {args.late_rule} rule's check failed: at {len(check['violations'])} of the {check['differing']} "
               "deals and seats whose tables ended differently in the two arms, the rule fired at neither table, so "
               "the arms did not play one game wherever it did not fire; the report keeps them as late_rule_check",
+              file=sys.stderr)
+    check = result.get("silent_last_check")
+    if check and check["violations"]:
+        # As for the all-last dama check.
+        print(f"the silent-last rule's check failed: at {len(check['violations'])} of the {check['differing']} "
+              "deals and seats whose tables ended differently in the two arms, the rule fired at neither table, so "
+              "the arms did not play one game wherever it did not fire; the report keeps them as silent_last_check",
               file=sys.stderr)
 
 

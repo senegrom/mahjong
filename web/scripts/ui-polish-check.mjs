@@ -238,7 +238,7 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
    for(const value of ['light','dark']){
     await theme(value);
     const seen=await wordsContrast(p,selector);
-    assert.ok(seen.ratio>=4.5,`${where} in the ${value} theme: "${seen.text}" ${seen.colour} on ${seen.ground}, ${seen.ratio.toFixed(2)}`);
+    assert.ok(seen.ratio>=4.5,`${where} in the ${value} theme: "${seen.text}" ${seen.colour} at ${seen.opacity} on ${seen.ground}, ${seen.ratio.toFixed(2)}`);
    }
    await theme('light');
   };

@@ -649,6 +649,12 @@ the learner's greedy play by both rules to the ruler's wrappers composed in
 this order, the average over the suits off, on the cases it holds the site's
 Trained AI to (`neural/tests/export_rules_fixture.py`).
 
+Self-play plays these two rules only. The site's Trained AI plays a third,
+silent-last, around them (docs/AGENT_MODES.md), which self-play does not
+play, nor does the ruler's `--last-hand-rules` seat it; the ruler measures it
+with `--late-rule silent-last`. So the fixture keeps two references apart:
+the page's, the three wrappers nested, and the learner's, the two alone.
+
 **Why the best other move and not a draw.** It is the ruler's own choice
 (`late_rules.decline_last`), and a move drawn from the moves that remain
 could not be recorded so that the learner reproduces it: the mask is an

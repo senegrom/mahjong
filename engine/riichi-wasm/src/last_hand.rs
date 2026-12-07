@@ -1,8 +1,8 @@
-//! The last hand's two rules as the page asks them (riichi_core::all_last):
+//! The last hand's three rules as the page asks them (riichi_core::all_last):
 //! the codes only, for the seat that owes the decision. The page plays the
 //! rules over Trained AI's answer (web/src/lib/trained-move.js).
 
-use riichi_core::all_last::Dama;
+use riichi_core::all_last::{Dama, Lift};
 use riichi_core::game::{Hand, Phase};
 use riichi_core::tile::KINDS;
 use riichi_core::Wind;
@@ -17,7 +17,7 @@ pub(crate) fn dama_absent() -> Vec<u8> {
 /// player whoever asks. Zeros anywhere else, a claim window included. A
 /// typed-in table can mark the acting seat furiten from a pass, which play
 /// clears at the draw and at a claim, so these codes are read as play leaves
-/// the hand. Only these: decline reads the hand as it stands.
+/// the hand. These and the lift codes: decline reads the hand as it stands.
 pub(crate) fn dama_codes(hand: &Hand, seat: Wind) -> Vec<u8> {
     if hand.phase != Phase::Act || hand.turn != seat {
         return dama_absent();
@@ -32,6 +32,33 @@ pub(crate) fn dama_codes(hand: &Hand, seat: Wind) -> Vec<u8> {
     codes.iter().map(|code| *code as u8).collect()
 }
 
+/// The lift codes of a seat that is not asked: absent for every kind.
+pub(crate) fn lift_absent() -> Vec<u8> {
+    vec![Lift::Absent as u8; KINDS]
+}
+
+/// The lift codes of `seat`, silent-last's, a byte a tile kind, numbered as
+/// `Lift` is. Asked where `dama_codes` is and nowhere else: at `seat`'s own
+/// move, zeros anywhere else, a claim window included. The core declares
+/// the riichi on a copy through `act`, which refreshes furiten from the
+/// discards but leaves a furiten tick standing, so a ticked hand would win
+/// no ron: a typed-in tick, which play clears at the draw and at a claim, is
+/// cleared here as it is for dama, and these codes too are read as play
+/// leaves the hand.
+pub(crate) fn lift_codes(hand: &Hand, seat: Wind) -> Vec<u8> {
+    if hand.phase != Phase::Act || hand.turn != seat {
+        return lift_absent();
+    }
+    let codes = if hand.players[seat.index()].temporary_furiten {
+        let mut played = hand.clone();
+        played.players[seat.index()].temporary_furiten = false;
+        played.all_last_lift()
+    } else {
+        hand.all_last_lift()
+    };
+    codes.iter().map(|code| *code as u8).collect()
+}
+
 /// The decline-last code of `seat`, numbered as `Decline` is: 0 wherever the
 /// core does not ask. Read on the hand as it stands, a furiten tick included:
 /// a passed ron bars the next, so a ticked seat has no ron to decline.
@@ -39,7 +66,7 @@ pub(crate) fn decline_code(hand: &Hand, seat: Wind) -> u8 {
     hand.all_last_decline(seat) as u8
 }
 
-/// The two helpers on the core's own tables. The tables are built as
+/// The three helpers on the core's own tables. The tables are built as
 /// `riichi_core::all_last`'s tests build them, their code copied, since a
 /// crate's tests cannot be imported; `crate::last_hand_tests` asks a game
 /// at the same tables.
@@ -48,7 +75,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::{mortal_mask_of, MORTAL_AGARI};
     use riichi_core::all_last::Decline;
-    use riichi_core::game::Discard;
+    use riichi_core::game::{Action, Discard};
     use riichi_core::rng::Rng;
     use riichi_core::tile::Tile;
     use riichi_core::wall::Wall;
@@ -165,6 +192,57 @@ pub(crate) mod tests {
         )
     }
 
+    /// South 4, North to move on the probe's 23456m 456p 678s 33s with the
+    /// 9p just drawn, on 10,000, South on 10,000 + `gap`, East and West on
+    /// 60,000 (`riichi_core::all_last`'s own `lowly`). Declared with the 9p,
+    /// at the most a ron off South ties the two at a gap of 24,000, and a
+    /// tsumo at 20,000: so North stays last through every win from 24,100
+    /// on, and with the ron barred, furiten, from 20,100 on.
+    pub(crate) fn lowly(gap: i32) -> Hand {
+        position(
+            Wind::South,
+            4,
+            Wind::North,
+            "23456m456p678s33s9p",
+            "9p",
+            [60_000, 10_000 + gap, 60_000, 10_000],
+        )
+    }
+
+    /// `hand` with every copy of `wait` the turn player does not hold in the
+    /// others' ponds (the core's own `gone`).
+    pub(crate) fn gone(mut hand: Hand, wait: &str) -> Hand {
+        let held = hand.current().hand.count(tile(wait));
+        for _ in held..4 {
+            let order = hand.discards_made;
+            hand.players[order as usize % 3].discards.push(Discard {
+                tile: tile(wait),
+                order,
+                drawn: false,
+                riichi: false,
+                claimed: false,
+            });
+            hand.discards_made += 1;
+        }
+        hand
+    }
+
+    /// The core's `a_dead_wait_is_dead`: 234m 678p 345s 57s 88s waits on the
+    /// 6s alone, and every 6s is in the others' ponds. North on 10,000.
+    pub(crate) fn dead() -> Hand {
+        gone(
+            position(
+                Wind::South,
+                4,
+                Wind::North,
+                "234m678p3455788s4z",
+                "4z",
+                [60_000, 60_000, 60_000, 10_000],
+            ),
+            "6s",
+        )
+    }
+
     fn code(codes: &[u8], text: &str) -> u8 {
         codes[tile(text).idx()]
     }
@@ -252,6 +330,114 @@ pub(crate) mod tests {
         assert_eq!(decline_code(&ticked, Wind::North), Decline::Absent as u8);
     }
 
+    /// Asked as dama is, of North, the turn player, alone: at a gap of
+    /// 30,000 the 9p stays last, every other tile it holds leaves it not
+    /// waiting, and the kinds it does not hold are not asked about. Nobody
+    /// else is asked, and nobody in a claim window.
+    #[test]
+    fn lift_is_asked_of_the_turn_seat_alone() {
+        let hand = lowly(30_000);
+        let codes = lift_codes(&hand, Wind::North);
+        let core: Vec<u8> = hand
+            .all_last_lift()
+            .iter()
+            .map(|code| *code as u8)
+            .collect();
+        assert_eq!(codes, core);
+        let held = hand.players[Wind::North.index()].hand;
+        for kind in Tile::all() {
+            let want = if kind == tile("9p") {
+                Lift::StaysLast
+            } else if held.count(kind) > 0 {
+                Lift::NotWaiting
+            } else {
+                Lift::Absent
+            };
+            assert_eq!(codes[kind.idx()], want as u8, "{kind}");
+        }
+        for seat in [Wind::East, Wind::South, Wind::West] {
+            assert_eq!(lift_codes(&hand, seat), lift_absent(), "{seat:?}");
+        }
+        let window = ron(12_100);
+        for seat in Wind::ALL {
+            assert_eq!(lift_codes(&window, seat), lift_absent(), "{seat:?}");
+        }
+    }
+
+    /// The core's codes on its own tables: the 9p could lift North at a gap
+    /// of 24,000, a ron off South tying them, and stays last at 24,100; the
+    /// probe's North, level for first, could be lifted by any win; and a
+    /// wait every copy of which is in sight is dead. The dealer, a hand
+    /// before South 4 and a player too poor to declare are not asked.
+    #[test]
+    fn lift_answers_what_the_core_answers() {
+        for (hand, text, want) in [
+            (lowly(24_000), "9p", Lift::CouldLift),
+            (lowly(24_100), "9p", Lift::StaysLast),
+            (probe(0), "9p", Lift::CouldLift),
+            (dead(), "4z", Lift::Dead),
+        ] {
+            let codes = lift_codes(&hand, Wind::North);
+            let core: Vec<u8> = hand
+                .all_last_lift()
+                .iter()
+                .map(|code| *code as u8)
+                .collect();
+            assert_eq!(codes, core, "{:?}", hand.scores());
+            assert_eq!(code(&codes, text), want as u8, "{:?}", hand.scores());
+        }
+        let dealer = position(
+            Wind::South,
+            4,
+            Wind::East,
+            "23456m456p678s33s9p",
+            "9p",
+            [10_000, 60_000, 60_000, 60_000],
+        );
+        assert!(dealer.legal_actions().contains(&Action::Riichi(tile("9p"))));
+        assert_eq!(lift_codes(&dealer, Wind::East), lift_absent());
+        for (round, kyoku) in [(Wind::East, 4), (Wind::South, 3)] {
+            let mut hand = lowly(30_000);
+            hand.round = round;
+            hand.kyoku = kyoku;
+            assert_eq!(
+                lift_codes(&hand, Wind::North),
+                lift_absent(),
+                "{round:?} {kyoku}"
+            );
+        }
+        let mut poor = lowly(30_000);
+        poor.players[Wind::North.index()].score = 900;
+        assert_eq!(lift_codes(&poor, Wind::North), lift_absent());
+    }
+
+    /// The core declares the riichi on a copy through `act`, which leaves a
+    /// furiten tick standing: at a gap of 20,100, where only a ron off South
+    /// could lift North, the core alone, reading the tick, counts no ron and
+    /// answers that the 9p stays last, and silent-last would leave a reach
+    /// undeclared that play would declare. The helper answers as for the
+    /// table unticked, and leaves the tick as it found it.
+    #[test]
+    fn a_furiten_tick_is_cleared_for_lift() {
+        let plain = lowly(20_100);
+        let mut ticked = plain.clone();
+        ticked.players[Wind::North.index()].temporary_furiten = true;
+        assert_eq!(
+            ticked.all_last_lift()[tile("9p").idx()],
+            Lift::StaysLast,
+            "the core reads the tick"
+        );
+        assert_eq!(
+            lift_codes(&ticked, Wind::North),
+            lift_codes(&plain, Wind::North)
+        );
+        assert_eq!(
+            code(&lift_codes(&ticked, Wind::North), "9p"),
+            Lift::CouldLift as u8
+        );
+        assert!(ticked.players[Wind::North.index()].temporary_furiten);
+    }
+
     /// The core's answers, a byte, for every seat: a self-draw and a ron that
     /// leave North alone in last or not
     /// (`a_self_draw_that_leaves_the_player_alone_in_last`,
@@ -291,7 +477,7 @@ pub(crate) mod tests {
         assert_eq!(decline_code(&both, Wind::North), Decline::Last as u8);
     }
 
-    /// The page and Python read the codes by number (`DAMA` and `DECLINE`
+    /// The page and Python read the codes by number (`DAMA`, `DECLINE` and `LIFT`
     /// in web/src/lib/trained-move.js; neural/all_last.py and
     /// neural/late_rules.py), so the numbers are part of the bindings.
     #[test]
@@ -311,6 +497,17 @@ pub(crate) mod tests {
         assert_eq!(
             [Decline::Absent, Decline::Last, Decline::NotLast].map(|code| code as u8),
             [0, 1, 2]
+        );
+        assert_eq!(
+            [
+                Lift::Absent,
+                Lift::StaysLast,
+                Lift::CouldLift,
+                Lift::Dead,
+                Lift::NotWaiting
+            ]
+            .map(|code| code as u8),
+            [0, 1, 2, 3, 4]
         );
     }
 }
