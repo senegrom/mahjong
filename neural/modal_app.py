@@ -1710,8 +1710,11 @@ def _keep(folder: Path, name: str, text: str) -> None:
 
 #: The late rules of the last hand a ruler's first challenger may follow (see
 #: `neural.late_rules`, whose `RULES` these are; the app's image is not
-#: asked to import it to check a name).
-LATE_RULES = ("decline-last",)
+#: asked to import it to check a name), and those of them measured only
+#: around the kept rules (`last_hand_rules`), by the rule each presupposes
+#: (`neural.late_rules.PREMISE`).
+LATE_RULES = ("decline-last", "silent-last")
+LATE_PREMISE = {"silent-last": "decline-last"}
 
 
 @app.function(
@@ -1770,8 +1773,12 @@ def ruler(
     table, each challenger and the incumbent, follow both kept rules of the
     last hand as the site plays them (decline-last, then all-last dama),
     which needs fixed questions and `preview_reach` and takes neither
-    `all_last_dama` nor `late_rule`; the incumbent's account is the report's
-    `incumbent_rules`, and no pair is checked.
+    `all_last_dama` nor a `late_rule` but one of `LATE_PREMISE`; the
+    incumbent's account is the report's `incumbent_rules`, and no pair is
+    checked but that of such a rule. `late_rule` "silent-last" is taken only
+    with `last_hand_rules`: the first challenger follows it around the kept
+    rules, and the report says under `silent_last_check` what it says under
+    `all_last_check`.
 
     The answer is the report, with the checkpoints named as the volume
     names them. With a `tag` it is also kept on the volume, at
@@ -1808,9 +1815,12 @@ def ruler(
         raise ValueError("late_rule compares a checkpoint with itself: also must name the challenger")
     if late_rule and average_suits not in ("", "both"):
         raise ValueError("late_rule needs both arms asked alike: average_suits must be '' or 'both'")
-    if last_hand_rules and (all_last_dama or late_rule):
+    if late_rule in LATE_PREMISE and not last_hand_rules:
+        raise ValueError(f"late_rule {late_rule} presupposes {LATE_PREMISE[late_rule]}: it is taken only with "
+                         "last_hand_rules")
+    if last_hand_rules and (all_last_dama or (late_rule and late_rule not in LATE_PREMISE)):
         raise ValueError("last_hand_rules plays both kept rules of the last hand for every player: it takes neither "
-                         "all_last_dama nor late_rule")
+                         "all_last_dama nor late_rule decline-last")
     if last_hand_rules and (questions != "fixed" or not preview_reach):
         raise ValueError("last_hand_rules needs fixed questions and preview_reach")
     folder = _ruler_folder(tag) if tag else None

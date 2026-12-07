@@ -269,7 +269,7 @@
       <dd>How strongly it prefers each move, not a chance of winning. Declaring riichi and the discard given riichi are weighed separately.</dd>
 
       <dt>by rule</dt>
-      <dd>In South 4, the last hand, Trained AI skips riichi where every win keeps it first, and declines a win that would leave it last.</dd>
+      <dd>In South 4, the last hand, Trained AI skips riichi where every win keeps it first or none could lift it off last, and declines a win that would leave it last.</dd>
 
       <dt>Flagged</dt>
       <dd>In a review, a decision where your move had under 5% and Trained AI's choice 60% or more, or where you took a last-hand win that leaves you last.</dd>

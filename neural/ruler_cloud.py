@@ -56,8 +56,19 @@ rules of the last hand as the site plays them (decline-last, then all-last
 dama; see `neural.ruler`), since the site plays every network so and the
 networks differ by a few thousandths. Such a series is played only on an
 app named with `--app`, in fixed rows with the reach's tile asked with the
-reach, and never with `--all-last-dama` or `--late-rule`; each report must
-show that every player followed both rules (see `looks.rules_problem`).
+reach, and never with `--all-last-dama` or `--late-rule decline-last`; each
+report must show that every player followed both rules (see
+`looks.rules_problem`). A rule whose premise is a kept rule is measured as
+what it adds over them: `--last-hand-rules --late-rule silent-last --also
+<the challenger>` seats every player with the kept rules and the first
+challenger alone with silent-last too (see `neural.late_rules`), one
+checkpoint asked alike, on an app named with `--app`; `--late-rule
+silent-last` without `--last-hand-rules` is refused. Each report must show
+the kept rules followed as above, the new rule's account in the first arm
+having judged at least one riichi, none in the second, and its check passed
+(see `looks.silent_problem`). Such a series is a pair and so is never read
+`--against` another; registering it takes `--also`, which excludes
+`--against`.
 
 The app's ruler is looked up before anything is registered, and a call
 that failed on an argument the app's code does not take (an app deployed
@@ -73,6 +84,7 @@ say, in place of four looks of five read at Pocock's bound.
         [--questions fixed --graphs --skip-forced --preview-reach] [--run fusion-long]
         [--average-suits first|second|both] [--all-last-dama first|second|both --app <app>]
         [--late-rule decline-last --app <app>]
+        [--last-hand-rules [--late-rule silent-last --also <challenger>] --app <app>]
         [--looks <looks> --per-look <seeds> --bound <z>]
     python -m neural.ruler_cloud looks <tag> --local <folder> [--against <tag>]
     python -m neural.ruler_cloud keep <tag> <call file> --local <folder>
@@ -186,8 +198,10 @@ RESPAWNS = 2
 #: A call's failure (as `reason` words it) when the app's ruler does not
 #: take an argument the series gives every call: the app was deployed from
 #: a checkout without it, and every call there fails alike, so the seed is
-#: never spawned again.
-UNTAKEN = re.compile(r"TypeError: .*unexpected keyword argument '?(\w+)'?")
+#: never spawned again. So too when it takes the argument but refuses its
+#: value as one it does not know: an app deployed before silent-last refuses
+#: `late_rule` "silent-last" (`modal_app.ruler`'s "late_rule must be one of").
+UNTAKEN = re.compile(r"TypeError: .*unexpected keyword argument '?(\w+)'?|ValueError: (late_rule) must be one of")
 #: What `modal_app.ruler` is told for every seed of a series.
 CALLED = ("challenger", "incumbent", "games", "questions", "rows", "graphs", "skip_forced", "preview_reach", "run")
 #: The players, the asking and the comparison a series keeps from its first
@@ -504,8 +518,9 @@ def require_ruler(modal, app: str) -> None:
 def refuse_failed_check(series: Series, settings: dict | None = None,
                         reports: dict[int, dict] | None = None) -> None:
     """Stops if a report the series keeps, or one of `reports`, fails the
-    all-last dama rule's check (see `looks.dama_problem`) or a late rule's
-    (see `looks.late_problem`), by what the series was registered to play
+    all-last dama rule's check (see `looks.dama_problem`), a late rule's
+    (see `looks.late_problem`), the kept rules' (`looks.rules_problem`) or
+    silent-last's (`looks.silent_problem`), by what the series was registered to play
     (`settings`, or its own): it is then not one network played twice but
     where the rule fired, which no other seed, and no seed spawned again,
     can mend, and none of its looks is read. The report stays kept, so a
@@ -562,7 +577,8 @@ def settle(modal, series: Series, settings: dict, seeds: list[int], heard: Heard
             untaken = UNTAKEN.search(what)
             if untaken:
                 raise SystemExit(f"{series.tag}: seed {seed}'s call failed on an argument {app_of(settings)}'s code "
-                                 f"does not take, {untaken.group(1)} ({what}): every call there fails alike, so none "
+                                 f"does not take, {next(name for name in untaken.groups() if name)} ({what}): every "
+                                 "call there fails alike, so none "
                                  "is spawned again. Deploy the app from a checkout that takes it and register the "
                                  "series under a new tag: run again, this one stops at the same failed calls, none of "
                                  "which played")
@@ -756,6 +772,10 @@ def asking_problem(settings: dict) -> str | None:
         return (f"--all-last-dama is played only on an app deployed from a checkout that holds it, never on "
                 f"{APP}, which keeps the live code: deploy one under another name and name it with --app")
     late = settings.get("late_rule")
+    if late in looks.PREMISE and not settings.get("last_hand_rules"):
+        # As `neural.ruler` refuses it.
+        return (f"--late-rule {late} presupposes {looks.PREMISE[late]}: it is measured as what it adds over the "
+                "kept rules, with --last-hand-rules")
     if late and rule:
         return "--late-rule and --all-last-dama are two rules of the last hand: a series plays one"
     if late and (settings["questions"] != "fixed" or not settings["preview_reach"]):
@@ -769,9 +789,10 @@ def asking_problem(settings: dict) -> str | None:
     if late and app_of(settings) == APP:
         return (f"--late-rule is played only on an app deployed from a checkout that holds it, never on {APP}, "
                 "which keeps the live code: deploy one under another name and name it with --app")
-    if settings.get("last_hand_rules") and (rule or late):
+    if settings.get("last_hand_rules") and (rule or (late and late not in looks.PREMISE)):
         return ("--last-hand-rules plays both kept rules of the last hand for every player: it takes neither "
-                "--all-last-dama nor --late-rule, which measure one rule against plain play")
+                f"--all-last-dama nor --late-rule {late or 'decline-last'}, which measure one rule against plain "
+                "play")
     if settings.get("last_hand_rules") and (settings["questions"] != "fixed" or not settings["preview_reach"]):
         # As for --all-last-dama.
         return "--last-hand-rules needs --questions fixed and --preview-reach"
@@ -1171,12 +1192,13 @@ def main() -> None:
                            "them first through every win; played only on an app named with --app")
     play.add_argument("--late-rule", choices=tuple(looks.LATE), default="",
                       help="the late rule of the last hand the first challenger follows, the second, its own "
-                           "checkpoint, playing plain (see neural.late_rules); played only on an app named with "
-                           "--app")
+                           "checkpoint, playing without it (see neural.late_rules); played only on an app named "
+                           "with --app; silent-last only with --last-hand-rules")
     play.add_argument("--last-hand-rules", action="store_true",
                       help="every player at the table, each challenger and the incumbent, follows both kept rules "
                            "of the last hand as the site plays them: decline-last, then all-last dama; played only "
-                           "on an app named with --app, with --questions fixed and --preview-reach")
+                           "on an app named with --app, with --questions fixed and --preview-reach, and with no "
+                           "--late-rule but silent-last")
     play.add_argument("--app", default=APP,
                       help=f"the deployed app whose ruler the calls are spawned on; {APP}, the live app, unless "
                            "another is named, which the series then keeps")

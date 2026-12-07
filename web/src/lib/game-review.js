@@ -205,8 +205,10 @@ class Replay {
  * only where decline-last declined a win and the player took it, a departure
  * as near certain as a flag means: declining changed the place in 65 of
  * 2610's ruled deals, 64 of them for the better, where throwing a riichi's
- * tile undeclared changed 126, 38 for the worse (docs/RULER.md). Null where
- * there was no choice, or nothing to compare. */
+ * tile undeclared changed 126, 38 for the worse (docs/RULER.md). A riichi
+ * silent-last left undeclared is not flagged either: leaving it so changed
+ * the place in 12 of 3000's 500,000 measured deals, 4 of them for the worse
+ * (docs/RULER.md). Null where there was no choice, or nothing to compare. */
 export function judgement(row) {
   if (row.agreed || row.forced) return null;
   if (row.ruled?.rules.includes(DECLINE_RULE) && ['tsumo', 'ron'].includes(row.played_kind)) return { stage: 'rule', flagged: true };

@@ -9,7 +9,7 @@ import { fromWaiting } from '../src/lib/ui.js';
 import { Asking, BATCH, GPU_BATCH, FILTERS, FILTER_LABELS, FILTER_TITLES, FLAG_PLAYED_BELOW, FLAG_PREFERRED_FROM, MatchReview, SLOW_MS, agreement, batchFor,
   decisionInBrief, decisionKey, differed, filterCounts, filterSaid, flaggedCount, handEntry, handName, hiddenAt, judgement, landing, listedIn,
   moveToken, moveWeight, neighbour, noneSaid, playlist, revealing, scanMatch, seatNotes, stepSaid, tableSaid } from '../src/lib/game-review.js';
-import { DAMA_RULE, DECLINE_RULE } from '../src/lib/trained-move.js';
+import { DAMA_RULE, DECLINE_RULE, SILENT_RULE } from '../src/lib/trained-move.js';
 
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
 
@@ -568,16 +568,23 @@ test('a win that decline-last declined and the player took is flagged, and count
   const tsumo = row('tsumo'), ron = row('ron', { advised_kind: 'pass', advised_tile: null, advised: 'passes' });
   // Declined, then thrown undeclared: the riichi a declined self-draw left.
   const both = row('tsumo', { advised_kind: 'discard', advised_tile: '9p', ruled: { rules: [DECLINE_RULE, DAMA_RULE] } });
-  for (const taken of [tsumo, ron, both]) assert.deepEqual(judgement(taken), { stage: 'rule', flagged: true }, taken.advised);
+  // Declined, then left undeclared by silent-last.
+  const silent = row('tsumo', { advised_kind: 'discard', advised_tile: '9p', ruled: { rules: [DECLINE_RULE, SILENT_RULE] } });
+  for (const taken of [tsumo, ron, both, silent]) assert.deepEqual(judgement(taken), { stage: 'rule', flagged: true }, taken.advised);
   // A riichi the dama rule threw undeclared, and a call where the ron was
   // passed, are listed under Differed only; a pass, the rule's move, agreed.
   const declared = row('riichi', { played_tile: '9p', advised_tile: '9p', ruled: { rules: [DAMA_RULE] } });
   const called = row('pon', { advised_kind: 'pass', advised_tile: null, advised: 'passes' });
-  for (const other of [declared, called]) assert.deepEqual(judgement(other), { stage: 'rule', flagged: false }, other.played_kind);
+  // A riichi silent-last left undeclared, declared by the player: not
+  // flagged either, as leaving it so changed 12 places in 500,000 deals.
+  const reached = row('riichi', { played_tile: '9p', advised_tile: '9p', ruled: { rules: [SILENT_RULE] } });
+  for (const other of [declared, called, reached]) assert.deepEqual(judgement(other), { stage: 'rule', flagged: false }, other.played_kind);
   assert.equal(judgement(row('pass', { advised_kind: 'pass', advised_tile: null, agreed: true })), null);
-  const decisions = [tsumo, ron, both, declared, called].map(decision => ({ ...decision, judgement: judgement(decision) }));
-  assert.deepEqual(filterCounts(decisions), { flagged: 3, differed: 5, every: 5 });
-  assert.deepEqual(decisions.map(decision => listedIn(decision, 'flagged')), [true, true, true, false, false]);
+  // A saved row of before silent-last, its `ruled` the rules alone, reads alike.
+  assert.deepEqual(judgement({ ...declared, ruled: { rules: [DAMA_RULE] } }), judgement({ ...declared, ruled: { rules: [DAMA_RULE], dama: null, lift: null } }));
+  const decisions = [tsumo, ron, both, silent, declared, called, reached].map(decision => ({ ...decision, judgement: judgement(decision) }));
+  assert.deepEqual(filterCounts(decisions), { flagged: 4, differed: 7, every: 7 });
+  assert.deepEqual(decisions.map(decision => listedIn(decision, 'flagged')), [true, true, true, true, false, false, false]);
   // The step's line says so, after the rule's line.
   const hand = { name: 'South 4', frames: [{ view: turn, choices, played: { kind: 'tsumo', tile: null }, lines: [] }] };
   assert.equal(stepSaid({ hand, step: 0, decision: decisions[0] }), 'South 4, decision 1 of 1. Your turn, 30 tiles left. You: wins by self-draw, '
