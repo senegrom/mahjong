@@ -70,28 +70,37 @@ export async function openPanel(page, summary) {
  * pixel behind each piece of text's box, in one screenshot of the screen with
  * no words drawn (for light words, the lightest pixel). The first is brought
  * onto the middle of the screen, and every one on the screen with it is read,
- * once nothing of it or around it is still easing into a new style. Answers
- * the worst one's ratio, colour, opacity (its own times every ancestor's),
- * the pixel behind it that gives that ratio, and its words. */
+ * once nothing of it or around it is still easing into a new style, which
+ * fails the reading if it lasts ten seconds. Answers the worst one's ratio,
+ * colour, opacity (its own times every ancestor's), the pixel behind it that
+ * gives that ratio, and its words. */
 export async function wordsContrast(page, selector) {
   // Each piece of text in them, its own box: a tile drawn among the words
   // is no part of what is behind them.
-  const words = await page.$$eval(selector, async elements => {
+  const { words, stillEasing } = await page.$$eval(selector, async elements => {
     elements[0]?.scrollIntoView({ block: 'center', inline: 'nearest' });
     // Under reduced motion every change of style eases over a hundredth of a
     // millisecond (app.css), and for some frames after it an element still
     // reads as it was: a line of the review's rail, dim until Trained AI's
     // answer reached it, was read at its dimness, 0.6, and its gold word at
-    // 3.11 to 1 (in CI, in three runs, at both tries of each). So the words
-    // are read in the very task that finds no transition running on them, in
-    // them or on what holds them; after ten seconds, whatever still runs.
+    // 3.11 to 1 (in CI, in three runs, at both tries of each); a colour
+    // would read as the other theme's just after a change of theme. So the
+    // words are read in the very task that finds no transition running on
+    // them, in them or on what holds them. A CSS animation is no transition:
+    // one that never ends would be waited for in vain.
     const easing = () => elements.some(element => {
-      const around = [element, ...element.querySelectorAll('*')];
-      for (let up = element.parentElement; up; up = up.parentElement) around.push(up);
-      return around.some(node => node.getAnimations().some(animation => animation instanceof CSSTransition));
+      const running = element.getAnimations({ subtree: true });
+      for (let up = element.parentElement; up; up = up.parentElement) running.push(...up.getAnimations());
+      return running.some(animation => animation instanceof CSSTransition);
     });
+    // A frame at a time, or a twentieth of a second where no frame comes, so
+    // that the ten seconds waited at most do end.
     const until = performance.now() + 10000;
-    while (easing() && performance.now() < until) await new Promise(requestAnimationFrame);
+    let stillEasing = easing();
+    while (stillEasing && performance.now() < until) {
+      await new Promise(done => { requestAnimationFrame(done); setTimeout(done, 50); });
+      stillEasing = easing();
+    }
     const found = [];
     for (const element of elements) {
       const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
@@ -116,8 +125,9 @@ export async function wordsContrast(page, selector) {
         }
       }
     }
-    return found.filter(({ box }) => box[2] - box[0] >= 2 && box[3] - box[1] >= 2 && box[1] >= 0 && box[3] <= innerHeight * devicePixelRatio);
+    return { stillEasing, words: found.filter(({ box }) => box[2] - box[0] >= 2 && box[3] - box[1] >= 2 && box[1] >= 0 && box[3] <= innerHeight * devicePixelRatio) };
   });
+  assert.ok(!stillEasing, `the words matching ${selector}, or what holds them, were still easing into a new style after ten seconds`);
   assert.ok(words.length, `no words match ${selector} on the screen`);
   // The words go at once, with no transition: under reduced motion every
   // change of style eases over a hundredth of a millisecond (app.css), a
