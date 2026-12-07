@@ -698,6 +698,13 @@ impl PhysicalAnalysis {
         super::last_hand::dama_codes(&self.hand, self.seat)
     }
 
+    /// This seat's lift codes, a byte a tile kind (`last_hand::lift_codes`):
+    /// zeros but at the seat's own move, and read as play would leave a
+    /// furiten tick there, cleared.
+    pub fn agent_all_last_lift(&self) -> Vec<u8> {
+        super::last_hand::lift_codes(&self.hand, self.seat)
+    }
+
     /// This seat's decline-last code (`last_hand::decline_code`), a furiten
     /// tick read as it stands.
     pub fn agent_all_last_decline(&self) -> u8 {

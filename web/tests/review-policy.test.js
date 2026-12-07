@@ -5,7 +5,7 @@ import init, { Game } from '../src/wasm/riichi.js';
 import { MatchSession } from '../src/lib/session.js';
 import { reviewWithStrong } from '../src/lib/review-policy.js';
 import { MOVES, average, swapMoves } from '../src/lib/suits.js';
-import { DECLINE, DECLINE_RULE, MORTAL_AGARI, MORTAL_PASS } from '../src/lib/trained-move.js';
+import { DECLINE, DECLINE_RULE, LIFT, MORTAL_AGARI, MORTAL_PASS, SILENT_RULE } from '../src/lib/trained-move.js';
 
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
 
@@ -275,9 +275,9 @@ function wonHand(seed) {
 
 test('the review reads the last hand\'s codes only where Trained AI\'s move is a riichi or a win, each once', async () => {
   for (const seed of [31, 51]) {
-    const match = wonHand(seed), engine = match.engine, reads = { dama: [], decline: [] };
+    const match = wonHand(seed), engine = match.engine, reads = { dama: [], decline: [], lift: [] };
     try {
-      for (const [code, method] of [['dama', 'review_all_last_dama'], ['decline', 'review_all_last_decline']]) {
+      for (const [code, method] of [['dama', 'review_all_last_dama'], ['decline', 'review_all_last_decline'], ['lift', 'review_all_last_lift']]) {
         const read = engine[method];
         engine[method] = index => { reads[code].push(index); return read.call(engine, index); };
       }
@@ -291,8 +291,10 @@ test('the review reads the last hand\'s codes only where Trained AI\'s move is a
       const reaches = notes.flatMap((_, index) => (masks[index][MORTAL_REACH] ? [index] : []));
       const wins = notes.flatMap((_, index) => (!masks[index][MORTAL_REACH] && masks[index][MORTAL_AGARI] ? [index] : []));
       assert.ok(reaches.length && wins.length, `seed ${seed}: a riichi and a win are open`);
-      assert.deepEqual(reads, { dama: reaches, decline: wins }, `seed ${seed}`);
-      assert.ok(results.every(row => row.ruled === null), 'in East 1 neither rule decides');
+      // The lift codes where dama let the reach stand, which in East 1 is
+      // every reach.
+      assert.deepEqual(reads, { dama: reaches, decline: wins, lift: reaches }, `seed ${seed}`);
+      assert.ok(results.every(row => row.ruled === null), 'in East 1 no rule decides');
     } finally { match.dispose(); }
   }
 });
@@ -320,4 +322,30 @@ test('a recorded win that would leave the player last is reviewed as the rule pl
       assert.deepEqual(row.ruled, { rules: [DECLINE_RULE] });
     } finally { match.dispose(); }
   }
+});
+
+test('a recorded riichi whose every win would stay last is reviewed as silent-last plays it: its tile thrown undeclared', async () => {
+  const match = wonHand(31), engine = match.engine;
+  try {
+    const notes = engine.review(), index = notes.findIndex((_, at) => engine.review_mask_mortal(at)[MORTAL_REACH]);
+    assert.ok(index >= 0, 'a riichi is open');
+    // Made-up codes, set on the instance: the reach's first open tile stays
+    // last. The engine could give none of them here, in East 1, nor lift
+    // codes with no dama codes beside them; the test holds only how the
+    // review reads a move silent-last made. Real codes through the review's
+    // binding are the wasm crate's tests'
+    // (a_tile_that_stays_last_is_reviewed_as_it_was_answered).
+    const tile = open(engine.review_mask_after_reach(index))[0];
+    engine.review_all_last_lift = at => Uint8Array.from({ length: 34 }, (_, kind) => (at === index && kind === tile ? LIFT.STAYS_LAST : 0));
+    // Sure of the riichi, and of the first open move everywhere else.
+    const results = await reviewWithStrong(engine, notes, async (planes, asked) => {
+      const action = asked[MORTAL_REACH] ? MORTAL_REACH : open(asked)[0];
+      return { action, weights: Array.from(asked, (_, move) => Number(move === action)) };
+    });
+    const row = results[index];
+    const choice = engine.review_choices(index).find(entry => entry.index === engine.review_action_from_mortal(index, tile, false));
+    assert.deepEqual([row.advised_kind, row.advised_tile, row.advised], ['discard', choice.tile, choice.label]);
+    assert.deepEqual(row.ruled, { rules: [SILENT_RULE] });
+    assert.ok(results.every((other, at) => at === index || other.ruled === null), 'no other decision is ruled');
+  } finally { match.dispose(); }
 });

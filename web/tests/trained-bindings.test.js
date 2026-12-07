@@ -8,14 +8,15 @@ await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', 
 
 // What the page reads from the engine for the last hand's rules: Mortal's
 // planes, 1012 over the 34 tile kinds; its 46 moves; and the codes, a byte a
-// tile kind for dama and one number for decline. The rules themselves, the
+// tile kind for dama and for lift, and one number for decline. The rules themselves, the
 // preview's equality with the pending reach and the codes in South 4 are the
 // native tests' (engine/riichi-wasm/src/last_hand.rs and lib.rs).
 const PLANES = 1012 * 34, MOVES = 46, KINDS = 34;
 
-/** Dama codes as the page reads them, which outside South 4 are all zero. */
-function noDama(codes, at) {
-  assert.ok(codes instanceof Uint8Array, `${at}: dama codes are a Uint8Array`);
+/** Dama or lift codes as the page reads them, which outside South 4 are all
+ * zero. */
+function noCodes(codes, at) {
+  assert.ok(codes instanceof Uint8Array, `${at}: the codes are a Uint8Array`);
   assert.deepEqual([...codes], new Array(KINDS).fill(0), at);
 }
 
@@ -45,7 +46,8 @@ test('the last hand\'s bindings answer the page in the types it reads', () => {
     const reach = engine.opponent_mask_after_reach();
     assert.ok(reach instanceof Uint8Array, 'a previewed reach\'s mask is a Uint8Array');
     assert.equal(reach.length, MOVES);
-    noDama(engine.opponent_all_last_dama(), 'the opponent');
+    noCodes(engine.opponent_all_last_dama(), 'the opponent');
+    noCodes(engine.opponent_all_last_lift(), "the opponent's lift");
     noDecline(engine.opponent_all_last_decline(), 'the opponent');
 
     // The opponents pass where they may, and otherwise play their first open
@@ -58,22 +60,25 @@ test('the last hand\'s bindings answer the page in the types it reads', () => {
     }
     const choice = match.choices.find(c => c.kind === 'discard') ?? match.choices.find(c => c.kind === 'pass');
     assert.ok(choice, 'the person playing decides');
-    noDama(engine.agent_all_last_dama(), 'the followed seat');
+    noCodes(engine.agent_all_last_dama(), 'the followed seat');
+    noCodes(engine.agent_all_last_lift(), "the followed seat's lift");
     noDecline(engine.agent_all_last_decline(), 'the followed seat');
     match.apply({ type: 'choose', kind: choice.kind, tile: choice.tile ?? null });
 
     const recorded = engine.review().length;
     assert.ok(recorded > 0, 'a decision is recorded');
     for (let index = 0; index < recorded; index++) {
-      noDama(engine.review_all_last_dama(index), `decision ${index + 1}`);
+      noCodes(engine.review_all_last_dama(index), `decision ${index + 1}`);
+      noCodes(engine.review_all_last_lift(index), `decision ${index + 1}'s lift`);
       noDecline(engine.review_all_last_decline(index), `decision ${index + 1}`);
     }
-    for (const method of ['review_all_last_dama', 'review_all_last_decline']) {
+    for (const method of ['review_all_last_dama', 'review_all_last_decline', 'review_all_last_lift']) {
       assert.throws(() => engine[method](recorded), /No recorded decision at this index/, method);
     }
     const analysis = new PhysicalAnalysis(engine.review_position(0));
     try {
-      noDama(analysis.agent_all_last_dama(), 'a typed-in table');
+      noCodes(analysis.agent_all_last_dama(), 'a typed-in table');
+      noCodes(analysis.agent_all_last_lift(), "a typed-in table's lift");
       noDecline(analysis.agent_all_last_decline(), 'a typed-in table');
     } finally {
       analysis.free();
