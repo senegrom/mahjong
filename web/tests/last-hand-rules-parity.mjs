@@ -1,8 +1,9 @@
-// The last hand's rules as the page plays them (src/lib/trained-move.js), held
-// to the Python wrappers they are written from. Each case of
+// The last hand's three rules as the page plays them (src/lib/trained-move.js),
+// held to the Python wrappers they are written from. Each case of
 // neural/tests/export_rules_fixture.py was played there by
-// neural/late_rules.py's decline-last around neural/suits.py's average, and
-// neural/all_last.py's dama around that, through zoo.choose_in_mortal_space
+// neural/late_rules.py's decline-last around neural/suits.py's average,
+// neural/all_last.py's dama around that, and neural/late_rules.py's
+// silent-last outermost, as the ruler nests them, through zoo.choose_in_mortal_space
 // with the reach's tile previewed, greedy, with skip_forced off, as the page's
 // opponents, adviser and hand's notes ask, and on, as the game's review asks.
 // No wasm and no network: a question is answered with the logits Python was
@@ -33,7 +34,8 @@ import { reviewWithStrong } from '../src/lib/review-policy.js';
 import { MatchSession } from '../src/lib/session.js';
 import { GATE, MOVES, swapMoves } from '../src/lib/suits.js';
 import {
-  DAMA, DAMA_RULE, DECLINE, DECLINE_RULE, MORTAL_AGARI, MORTAL_PASS, RULE_REFUSED, agentTable, trainedMove, trainedMoves,
+  DAMA, DAMA_RULE, DECLINE, DECLINE_RULE, LIFT, MORTAL_AGARI, MORTAL_PASS, RULE_REFUSED, SILENT_RULE, agentTable, trainedMove,
+  trainedMoves,
 } from '../src/lib/trained-move.js';
 import { loadModule } from './fixtures/load-module.js';
 
@@ -47,10 +49,11 @@ const settingName = skipForced => `skip_forced ${skipForced ? 'on' : 'off'}`;
 // The page numbers and names what Python does.
 assert.deepEqual(DAMA, fixture.codes.dama);
 assert.deepEqual(DECLINE, fixture.codes.decline);
+assert.deepEqual(LIFT, fixture.codes.lift);
 assert.equal(GATE, fixture.gate);
 assert.deepEqual(MOVES, fixture.moves);
 assert.deepEqual([MORTAL_REACH, MORTAL_AGARI, MORTAL_PASS], [fixture.mortal.reach, fixture.mortal.agari, fixture.mortal.pass]);
-assert.deepEqual([DAMA_RULE, DECLINE_RULE], [fixture.rules.dama, fixture.rules.decline]);
+assert.deepEqual([DAMA_RULE, DECLINE_RULE, SILENT_RULE], [fixture.rules.dama, fixture.rules.decline, fixture.rules.silent]);
 
 /** Each question a case can be asked: its logits, in its own game's move
  * order, and the mask it must be asked with. */
@@ -73,6 +76,7 @@ function tableOf(at) {
       renamed: () => ({ at, question: 'preview renamed' }) }),
     dama: () => Uint8Array.from(item.dama),
     decline: () => item.decline,
+    lift: () => Uint8Array.from(item.lift),
   };
 }
 
@@ -117,15 +121,19 @@ function counted(skipForced) {
   for (const item of cases) {
     const { rules, moves, refused, asks } = item.expected[Number(skipForced)];
     const claim = Boolean(item.mask[MORTAL_PASS]), declined = rules.includes(DECLINE_RULE);
-    const reached = refused === DAMA_RULE || rules.includes(DAMA_RULE) || moves?.[0] === MORTAL_REACH;
+    const reached = [DAMA_RULE, SILENT_RULE].includes(refused) || rules.includes(DAMA_RULE) || rules.includes(SILENT_RULE)
+      || moves?.[0] === MORTAL_REACH;
     counts['dama fired'] += rules.includes(DAMA_RULE);
     counts['decline in a claim window'] += declined && claim;
     counts['decline at a turn'] += declined && !claim;
     counts['decline at a turn, the win above 0.999'] += declined && !claim
       && Math.max(...policyWeights(item.logits, item.mask).weights) > 0.999;
     counts['decline, then dama'] += rules.join() === [DECLINE_RULE, DAMA_RULE].join();
+    counts['silent-last fired'] += rules.includes(SILENT_RULE);
+    counts['decline, then silent-last'] += rules.join() === [DECLINE_RULE, SILENT_RULE].join();
     counts['a reach with one tile'] += reached && item.after_mask.filter(Boolean).length === 1;
     counts.refused += Boolean(refused);
+    counts['refused by silent-last'] += refused === SILENT_RULE;
     counts['renamed game asked'] += asks.includes('first renamed') || asks.includes('preview renamed');
   }
   return counts;
@@ -171,7 +179,8 @@ for (const skipForced of SETTINGS) {
 /** A Game, as a match makes one, whose one Trained opponent owes case `at`:
  * its first question, the reach's preview and the codes, as the engine asks
  * them; once a riichi is played, the reach waits for its tile, and asks the
- * preview's question with no code, as the engine's pending reach does. */
+ * preview's question with no dama or lift code, as the engine's pending
+ * reach does. */
 const opponentGame = at => class {
   constructor() { this.item = cases[at]; this.reached = false; this.played = false; }
   view() { return { reached: this.reached, played: this.played }; }
@@ -187,6 +196,7 @@ const opponentGame = at => class {
   opponent_mask_after_reach() { return Uint8Array.from(this.item.after_mask); }
   opponent_all_last_dama() { return Uint8Array.from(this.reached ? new Uint8Array(34) : this.item.dama); }
   opponent_all_last_decline() { return this.reached ? 0 : this.item.decline; }
+  opponent_all_last_lift() { return Uint8Array.from(this.reached ? new Uint8Array(34) : this.item.lift); }
   play_opponent_mortal(action) {
     assert.ok(!this.played, `${this.item.name}: a move after the decision`);
     if (action === MORTAL_REACH && !this.reached) this.reached = true;
@@ -246,6 +256,7 @@ function adviserEngine(at) {
     agent_observation_after_reach_renamed: () => ({ at, question: 'preview renamed' }),
     agent_all_last_dama: () => Uint8Array.from(item.dama),
     agent_all_last_decline: () => item.decline,
+    agent_all_last_lift: () => Uint8Array.from(item.lift),
     agent_action_from_mortal: (action, afterReach) => (afterReach ? item.riichi : item.meaning)[action] ?? -1,
     mortal_action_of: index => MORTAL_OF.get(index) ?? -1,
   };
@@ -280,7 +291,7 @@ function reviewEngine(group) {
   };
   return Object.assign(Object.fromEntries(['choices', 'observation_mortal', 'mask_mortal', 'observation_mortal_renamed',
     'observation_after_reach', 'mask_after_reach', 'observation_after_reach_renamed', 'all_last_dama', 'all_last_decline',
-    'action_from_mortal'].map(name => [`review_${name}`, asked(name)])), { mortal_action_of: index => MORTAL_OF.get(index) ?? -1 });
+    'all_last_lift', 'action_from_mortal'].map(name => [`review_${name}`, asked(name)])), { mortal_action_of: index => MORTAL_OF.get(index) ?? -1 });
 }
 /** Case `at` recorded as a decision the player made: its first choice. */
 function noteOf(at) {

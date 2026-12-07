@@ -33,3 +33,21 @@ export function ron(west) {
   position.players[2].discards.push({ tile: '1m', order: 0, drawn: false, riichi: false, claimed: false });
   return position;
 }
+
+/** North on the probe's hand, 23456m 456p 678s 33s with the 9p drawn, on the
+ * points `scores` by seat. Declared with the 9p, the hand waits on 1m, 4m and
+ * 7m, and at the most a win is a haneman, or a baiman for a 4m or 7m
+ * self-draw. On STAYS_LAST every win of that reach leaves North alone in
+ * last, so silent-last throws the 9p undeclared; on COULD_LIFT a ron off
+ * West lifts North past it, and the reach stands. Neither keeps North
+ * first, so dama lets the reach stand at both. */
+export const northOn = scores => southFour({ hand: '23456m456p678s33s9p', drawn: '9p', scores });
+export const STAYS_LAST = Object.freeze([33000, 33000, 33000, 1000]);
+export const COULD_LIFT = Object.freeze([30000, 36000, 20000, 14000]);
+
+/** riichi_core::all_last's `lowly`: North on the probe's hand on 10,000,
+ * South on 10,000 + `gap`, East and West on 60,000. At the most a ron off
+ * South ties the two at a gap of 24,000 and a self-draw at 20,000, so at
+ * 20,100 only that ron could lift North, which a furiten tick, read as it
+ * stands, would bar. */
+export const lowly = gap => northOn([60000, 10000 + gap, 60000, 10000]);

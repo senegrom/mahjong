@@ -16,7 +16,16 @@ it is asked changes a game only where it fired, as its check finds; and the
 arena's own codes, played through the ruler, judge and fire the rule at a
 deal found ahead of time. The command plays a rule only on one checkpoint
 against itself, asked alike, never with the all-last dama rule, and seats it
-when run as a module."""
+when run as a module.
+
+silent-last asks the arena only about the games of a first question whose
+best move is riichi, throws the reach's own tile undeclared where the
+engine says every win of that riichi leaves the player alone in last, and
+keeps and counts every other reach; it is followed only by a player that
+follows decline-last, as the outermost of the three rules of the last hand,
+which are then asked decline first, dama around it and silent-last around
+both, and never fire twice on one row. The arena's lift codes agree with its
+dama codes and legal moves."""
 
 import contextlib
 import io
@@ -36,6 +45,10 @@ import riichi_py
 import torch
 
 from neural import all_last, duel, late_rules, ruler, suits, zoo
+from neural.tests.test_all_last import LEGAL as REACH_LEGAL
+from neural.tests.test_all_last import PREVIEWS as REACH_PREVIEWS
+from neural.tests.test_all_last import ROWS as REACH_ROWS
+from neural.tests.test_all_last import WHO as REACH_WHO
 from neural.tests.test_all_last import Answers, Told, legal_row, steer_reaches
 from neural.tests.test_bfloat16_players import checkpoints
 from neural.tests.test_ruler import SEED, Taught, steer, taught
@@ -217,6 +230,196 @@ class DeclineTests(unittest.TestCase):
                 SimpleNamespace(), [DECLINE_WHO[0]], False, zoo.translatable(DECLINE_LEGAL[[0]]))
 
 
+class LastHandCodes(LateCodes):
+    """An arena as the rules of the last hand read it together: the decline
+    codes by row, and the dama and lift codes by game, a code a tile, as the
+    engine hands them over; how many hands each game has finished. Every
+    question it is asked is written down, and every game it is asked about
+    must be a plain integer, as the arena takes them."""
+
+    def __init__(self, decline=None, dama=None, lift=None, hands=None) -> None:
+        super().__init__(decline, hands)
+        self.dama = dama or {}
+        self.lift = lift or {}
+
+    def by_game(self, name: str, codes: dict, games) -> bytes:
+        for game in games:
+            assert type(game) is int, game
+        self.asked.append((name, list(games)))
+        rows = np.zeros((len(games), KINDS), dtype=np.uint8)
+        for row, game in enumerate(games):
+            for tile, code in codes.get(game, {}).items():
+                rows[row, tile] = code
+        return rows.tobytes()
+
+    def all_last_dama(self, games):
+        return self.by_game("dama", self.dama, games)
+
+    def all_last_lift(self, games):
+        return self.by_game("lift", self.lift, games)
+
+    def hands_done(self):
+        games = [game for game, _player in self.decline] + [*self.dama, *self.lift, *self.hands]
+        return [self.hands.get(game, 0) for game in range(1 + max([0, *games]))]
+
+
+#: The lift codes for the five decisions of `test_all_last` (`REACH_WHO`).
+#: Game 0: riichi best, its preview throwing the 5, whose riichi stays last,
+#: though the 9's could lift. Game 1: riichi best, its preview throwing the
+#: 9, whose riichi could lift, though the 5's stays last. Game 2: a discard
+#: best. Game 3: riichi best, not the last hand. Game 4: riichi best with
+#: the 20 alone, left unasked, whose riichi stays last.
+LIFTS = {
+    0: {3: late_rules.LIFT_NOT_WAITING, 5: late_rules.STAYS_LAST, 9: late_rules.COULD_LIFT,
+        20: late_rules.LIFT_NOT_WAITING},
+    1: {3: late_rules.LIFT_NOT_WAITING, 5: late_rules.STAYS_LAST, 9: late_rules.COULD_LIFT,
+        20: late_rules.LIFT_NOT_WAITING},
+    2: {3: late_rules.STAYS_LAST, 5: late_rules.LIFT_NOT_WAITING},
+    4: {3: late_rules.LIFT_NOT_WAITING, 20: late_rules.STAYS_LAST},
+}
+
+
+class SilentTests(unittest.TestCase):
+    """silent-last's question alone, on `test_all_last`'s five decisions."""
+
+    def asked(self, account, arena, fresh: bool = False):
+        return ask_through("silent-last", account, Answers(REACH_ROWS, REACH_PREVIEWS), arena, REACH_WHO,
+                           REACH_LEGAL, fresh=fresh, preview=[0, 1, 3])
+
+    def test_it_fires_only_where_the_reach_tile_stays_last(self):
+        account = late_rules.Account("silent-last")
+        arena = LastHandCodes(lift=LIFTS, hands={0: 7, 4: 7})
+        got, plain = self.asked(account, arena)
+        # Asked once, about the games whose best move is riichi.
+        self.assertEqual(arena.asked, [("lift", [0, 1, 3, 4])])
+        # Game 0 throws the 5, the reach's tile, not the 9 the network rates
+        # above it; game 4 the 20; nothing else is left open there.
+        np.testing.assert_array_equal(got[0], only(5))
+        np.testing.assert_array_equal(got[4], only(20))
+        for row in (1, 2, 3, 5, 6, 7):
+            np.testing.assert_array_equal(got[row], plain[row])
+        self.assertEqual(account.report(), {"rule": "silent-last", "judged": 3, "fired": 2, "tables": [0, 4],
+                                            "hands": 2, "kept": {"could_lift": 1, "dead": 0},
+                                            "kept_after_firing": 0})
+
+    def test_the_discard_is_played_and_nobody_is_told_a_reach(self):
+        """Through the very choice every player of Mortal's moves makes,
+        with every switch: where the rule fires, the reach's tile without
+        the declaration; elsewhere the plain choice, a reach included."""
+        for codes, want in (
+            (LIFTS, [zoo.DISCARD + 5, zoo.RIICHI_DISCARD + 9, zoo.DISCARD + 3, zoo.RIICHI_DISCARD + 5,
+                     zoo.DISCARD + 20]),
+            ({}, [zoo.RIICHI_DISCARD + 5, zoo.RIICHI_DISCARD + 9, zoo.DISCARD + 3, zoo.RIICHI_DISCARD + 5,
+                  zoo.RIICHI_DISCARD + 20]),
+        ):
+            account = late_rules.Account("silent-last")
+            views = Told(LastHandCodes(lift=codes))
+            ask = late_rules.silent_last(Answers(REACH_ROWS, REACH_PREVIEWS), account)
+            rows = np.array([game for game, _ in REACH_WHO])
+            players = np.array([player for _, player in REACH_WHO])
+            with self.subTest(codes=bool(codes)):
+                choice = zoo.choose_in_mortal_space(
+                    lambda who, fresh, allowed, ahead=(): ask(views, who, fresh, allowed, ahead),
+                    views, rows, players, REACH_LEGAL, skip_forced=True, preview_reach=True)
+                self.assertEqual(choice.tolist(), want)
+                self.assertEqual(views.told, [])
+                self.assertEqual(account.fired, 2 if codes else 0)
+
+    def test_a_question_asked_afresh_or_without_a_reach_best_is_left_alone(self):
+        account = late_rules.Account("silent-last")
+        arena = LastHandCodes(lift=LIFTS)
+        got, plain = self.asked(account, arena, fresh=True)
+        np.testing.assert_array_equal(got, plain)
+        got, plain = ask_through("silent-last", account, Answers(REACH_ROWS, {}), arena, [REACH_WHO[2]],
+                                 REACH_LEGAL[[2]])
+        np.testing.assert_array_equal(got, plain)
+        self.assertEqual((arena.asked, account.judged), ([], 0))
+
+    def test_the_account_adds_up_over_hands(self):
+        """A reach declared later in a hand the rule fired in is counted;
+        one in the hand after it is not. Every reach the rule judged is
+        fired or kept, for its reason."""
+        account = late_rules.Account("silent-last")
+        arena = LastHandCodes(lift={0: {20: late_rules.STAYS_LAST}}, hands={0: 5})
+        ask = late_rules.silent_last(Answers({(0, 1): moves(reach=5.0)}, {}), account)
+        allowed = zoo.translatable(legal_row([3, 20], [20])[None])
+        for code, hand in ((late_rules.STAYS_LAST, 5), (late_rules.COULD_LIFT, 5), (late_rules.LIFT_DEAD, 5),
+                           (late_rules.COULD_LIFT, 6), (late_rules.STAYS_LAST, 6)):
+            arena.lift[0][20] = code
+            arena.hands[0] = hand
+            ask(Told(arena), [(0, 1)], False, allowed.copy())
+        report = account.report()
+        self.assertEqual(report, {"rule": "silent-last", "judged": 5, "fired": 2, "tables": [0], "hands": 2,
+                                  "kept": {"could_lift": 2, "dead": 1}, "kept_after_firing": 2})
+        self.assertEqual(report["judged"], report["fired"] + sum(report["kept"].values()))
+
+    def test_codes_that_contradict_the_legal_moves_are_refused(self):
+        for codes, why in (
+            # The reach's tile with no riichi code, or a riichi that is not legal.
+            ({0: {5: late_rules.LIFT_NOT_WAITING}}, "which no legal riichi has"),
+            ({0: {9: late_rules.STAYS_LAST}}, "which no legal riichi has"),
+            # Unpreviewed, a reach must name its one tile.
+            ({4: {3: late_rules.COULD_LIFT, 20: late_rules.STAYS_LAST}}, "not one: the silent-last rule"),
+        ):
+            row = 0 if 0 in codes else 4
+            with self.subTest(codes=codes), self.assertRaisesRegex(RuntimeError, why):
+                ask_through("silent-last", late_rules.Account("silent-last"), Answers(REACH_ROWS, REACH_PREVIEWS),
+                            LastHandCodes(lift=codes), [REACH_WHO[row]], REACH_LEGAL[[row]],
+                            preview=[0] if row == 0 else [])
+        with self.assertRaisesRegex(RuntimeError, "outermost"):
+            late_rules.silent_last(Answers(REACH_ROWS, {}), late_rules.Account("silent-last"))(
+                SimpleNamespace(), [REACH_WHO[4]], False, zoo.translatable(REACH_LEGAL[[4]]))
+
+
+#: Three decisions for the three rules together, each a turn in South 4 with
+#: riichi open on the 5 or the 9. Game 0: the self-draw best, which leaves the
+#: player last, and riichi next, its preview throwing the 5, short of first
+#: by the dama code and staying last by the lift code. Game 1: riichi best,
+#: its preview throwing the 9, which keeps first. Game 2: riichi best, its
+#: preview throwing the 9, short of first and able to lift.
+TOGETHER_WHO = [(0, 1), (1, 2), (2, 3)]
+TOGETHER_LEGAL = np.stack([
+    turn_row([3, 5, 9], [5, 9], tsumo=True),
+    turn_row([3, 5, 9], [5, 9]),
+    turn_row([3, 5, 9], [5, 9]),
+])
+TOGETHER_ROWS = {
+    (0, 1): moves(agari=5.0, reach=4.0, d9=3.0, d5=1.0),
+    (1, 2): moves(reach=5.0, d9=4.0),
+    (2, 3): moves(reach=5.0, d3=1.0),
+}
+TOGETHER_PREVIEWS = {(0, 1): moves(d5=3.0, d9=1.0), (1, 2): moves(d9=3.0, d5=1.0), (2, 3): moves(d9=3.0, d5=1.0)}
+
+
+class TogetherTests(unittest.TestCase):
+    def test_silent_last_is_asked_around_dama_around_decline(self):
+        """Decline first strikes game 0's self-draw, which leaves riichi
+        best; dama, asked of games 0 to 2, fires at game 1, so silent-last
+        is asked only of games 0 and 2, and fires at game 0. The two never
+        fire on one row."""
+        decline, dama, silent = (late_rules.Account("decline-last"), all_last.Account(),
+                                 late_rules.Account("silent-last"))
+        answers = Answers(TOGETHER_ROWS, TOGETHER_PREVIEWS)
+        ask = late_rules.silent_last(all_last.ruled(late_rules.decline_last(answers, decline), dama), silent)
+        arena = LastHandCodes(
+            decline={(0, 1): late_rules.LAST},
+            dama={game: {3: all_last.NOT_WAITING, 5: all_last.SHORT, 9: all_last.SHORT} for game in (0, 2)}
+            | {1: {3: all_last.NOT_WAITING, 5: all_last.SHORT, 9: all_last.KEEPS_FIRST}},
+            lift={game: {3: late_rules.LIFT_NOT_WAITING, 5: late_rules.STAYS_LAST, 9: late_rules.COULD_LIFT}
+                  for game in range(3)})
+        allowed = zoo.translatable(TOGETHER_LEGAL)
+        ahead = np.zeros((3, zoo.MORTAL_ACTIONS), dtype=bool)
+        ahead[:, :KINDS] = TOGETHER_LEGAL[:, zoo.RIICHI_DISCARD:zoo.TSUMO]
+        got, _own = ask(Told(arena), TOGETHER_WHO, False, np.concatenate([allowed, ahead]), TOGETHER_WHO)
+        self.assertEqual(arena.asked, [("decline", [(0, 1)]), ("dama", [0, 1, 2]), ("lift", [0, 2])])
+        np.testing.assert_array_equal(got[0], only(5))
+        np.testing.assert_array_equal(got[1], only(9))
+        self.assertEqual(got[2].argmax(), zoo.MORTAL_RIICHI)
+        self.assertEqual((decline.fired, dama.fired, silent.fired), (1, 1, 1))
+        self.assertEqual(silent.report()["kept"], {"could_lift": 1, "dead": 0})
+        self.assertEqual(silent.tables & dama.tables, set())
+
+
 class AccountTests(unittest.TestCase):
     def test_each_rule_keeps_its_own_reasons_and_no_other_rule_is_known(self):
         for rule, kept in late_rules.KEPT.items():
@@ -226,6 +429,8 @@ class AccountTests(unittest.TestCase):
             late_rules.Account("all-last-dama")
         self.assertEqual(late_rules.RULES, tuple(late_rules.WRAPPERS))
         self.assertEqual(late_rules.RULES, tuple(late_rules.KEPT))
+        self.assertEqual(late_rules.ALONE, ("decline-last",))
+        self.assertEqual(late_rules.PREMISE, {"silent-last": "decline-last"})
 
 
 class SeatingTests(unittest.TestCase):
@@ -241,7 +446,7 @@ class SeatingTests(unittest.TestCase):
     def test_only_a_player_asked_in_fixed_rows_with_the_reach_previewed_follows_one(self):
         fixed = {"questions": "fixed", "rows": 4, "preview_reach": True}
         wrapped = {"decline-last": "decline_a_win_that_leaves_it_last"}
-        for rule in late_rules.RULES:
+        for rule in late_rules.ALONE:
             for name in ("fused", "reheaded", "mortal"):
                 with self.subTest(rule=rule, player=name):
                     player = ruler.seat(self.paths[name], "cpu", **fixed, late_rule=rule)
@@ -280,6 +485,45 @@ class SeatingTests(unittest.TestCase):
             with self.subTest(engine=engine), patch.object(late_rules, "riichi_py", engine), \
                     self.assertRaisesRegex(RuntimeError, "Rebuild"):
                 late_rules.follow(ruler.seat(self.paths["fused"], "cpu", **fixed), "decline-last", fixed=True)
+
+    def test_silent_last_is_followed_only_around_decline_last(self):
+        """Around decline-last and the all-last dama rule, as the kept rules
+        seat them, or around decline-last alone; never without it, twice, or
+        inside another rule; and only by an engine that answers the lift
+        codes."""
+        fixed = {"questions": "fixed", "rows": 4, "preview_reach": True}
+        for name in ("fused", "reheaded", "mortal"):
+            with self.subTest(player=name):
+                player = ruler.seat(self.paths[name], "cpu", **fixed, last_hand_rules=True)
+                late_rules.follow(player, "silent-last", fixed=True)
+                self.assertEqual(player._ask.__name__, "stay_silent_where_riichi_cannot_lift")
+                self.assertEqual(late_rules.silent_account_of(player), late_rules.Account("silent-last"))
+                self.assertEqual(late_rules.account_of(player).rule, "decline-last")
+                self.assertIsNotNone(all_last.account_of(player))
+                for rule in late_rules.RULES:
+                    with self.assertRaisesRegex(ValueError, "already stays silent in last"):
+                        late_rules.follow(player, rule, fixed=True)
+                with self.assertRaisesRegex(ValueError, "already stays silent in last"):
+                    all_last.dama(player, fixed=True, around_decline=True)
+        declining = ruler.seat(self.paths["fused"], "cpu", **fixed, late_rule="decline-last")
+        late_rules.follow(declining, "silent-last", fixed=True)
+        self.assertIsNone(all_last.account_of(declining))
+        self.assertEqual(declining._ask.__name__, "stay_silent_where_riichi_cannot_lift")
+        for player in (ruler.seat(self.paths["fused"], "cpu", **fixed),
+                       ruler.seat(self.paths["fused"], "cpu", **fixed, all_last_dama=True)):
+            with self.assertRaisesRegex(ValueError, "presupposes decline-last"):
+                late_rules.follow(player, "silent-last", fixed=True)
+        with self.assertRaisesRegex(ValueError, "questions fixed"):
+            late_rules.follow(ruler.seat(self.paths["fused"], "cpu", **fixed, late_rule="decline-last"),
+                              "silent-last")
+        # An engine before the lift codes, which the decline codes alone do
+        # not need.
+        player = ruler.seat(self.paths["fused"], "cpu", **fixed, late_rule="decline-last")
+        with patch.object(late_rules, "riichi_py", SimpleNamespace(ALL_LAST_API_VERSION=3)), \
+                self.assertRaisesRegex(RuntimeError, "all_last_lift"):
+            late_rules.follow(player, "silent-last", fixed=True)
+        with patch.object(late_rules, "riichi_py", SimpleNamespace(ALL_LAST_API_VERSION=3)):
+            late_rules.follow(ruler.seat(self.paths["fused"], "cpu", **fixed), "decline-last", fixed=True)
 
 
 class BindingTests(unittest.TestCase):
@@ -328,6 +572,49 @@ class BindingTests(unittest.TestCase):
                 win = legal[game, zoo.TSUMO] or legal[game, zoo.RON]
                 self.assertEqual(bool(decline[at]), bool(south_four and not dealer and win), (game, hand, decline[at]))
                 asked += int(decline[at] != 0)
+            taught = np.frombuffer(arena.teacher(), dtype=np.uint8).astype(np.int64)
+            taught[taught == 0xFF] = 0
+            arena.step(taught.tolist())
+        self.assertGreater(asked, 5)
+
+    def test_the_engine_answers_the_lift_codes(self):
+        """`riichi_py.Arena.all_last_lift`, 34 bytes a game."""
+        self.assertGreaterEqual(riichi_py.ALL_LAST_API_VERSION, 4)
+        arena = riichi_py.Arena(games=3, seed=SEED)
+        codes = arena.all_last_lift([2, 0, 0])
+        self.assertIsInstance(codes, bytes)
+        self.assertEqual(codes, bytes(3 * KINDS))
+        self.assertEqual(arena.all_last_lift([]), b"")
+        with self.assertRaisesRegex(ValueError, "no game 3"):
+            arena.all_last_lift([0, 3])
+
+    def test_the_lift_codes_agree_with_the_dama_codes_and_the_legal_moves(self):
+        """Games the heuristic player plays at every seat, asked at every
+        step: the lift codes given exactly where the dama codes are, a tile
+        whose riichi is legal coded 1 to 3, dead where its dama code is,
+        and every other tile as its dama code has it. The engine's Club
+        test plays each code through the real flow (see
+        `club_games_agree_with_the_real_flow` in all_last.rs)."""
+        games = 32
+        arena = riichi_py.Arena(games=games, seed=SEED + 107)
+        asked = 0
+        while not arena.all_finished():
+            legal = np.frombuffer(arena.legal_mask(), dtype=np.uint8).reshape(games, riichi_py.ACTIONS).astype(bool)
+            everyone = list(range(games))
+            dama = np.frombuffer(arena.all_last_dama(everyone), dtype=np.uint8).reshape(games, KINDS)
+            lift = np.frombuffer(arena.all_last_lift(everyone), dtype=np.uint8).reshape(games, KINDS)
+            for game in range(games):
+                riichi = legal[game, zoo.RIICHI_DISCARD:zoo.TSUMO]
+                self.assertEqual(lift[game].any(), dama[game].any(), game)
+                if not dama[game].any():
+                    continue
+                asked += 1
+                np.testing.assert_array_equal(riichi, (lift[game] >= late_rules.STAYS_LAST)
+                                              & (lift[game] <= late_rules.LIFT_DEAD))
+                np.testing.assert_array_equal(lift[game] == late_rules.LIFT_DEAD, dama[game] == all_last.DEAD)
+                np.testing.assert_array_equal(lift[game] == late_rules.LIFT_NOT_WAITING,
+                                              dama[game] == all_last.NOT_WAITING)
+                np.testing.assert_array_equal(lift[game] == 0, dama[game] == 0)
             taught = np.frombuffer(arena.teacher(), dtype=np.uint8).astype(np.int64)
             taught[taught == 0xFF] = 0
             arena.step(taught.tolist())
@@ -457,7 +744,7 @@ class RulerTests(unittest.TestCase):
         return got, views.arena.events
 
     def test_a_rule_that_never_fires_plays_the_plain_arms_games(self):
-        for rule in late_rules.RULES:
+        for rule in late_rules.ALONE:
             with self.subTest(rule=rule):
                 got, _events = self.paired(rule, fires=False)
                 ruled, plain = got["arms"]
@@ -477,7 +764,7 @@ class RulerTests(unittest.TestCase):
         """And where it fired first, it played its move where the plain arm
         played the network's: a pass or another move where the plain arm
         won."""
-        for rule in late_rules.RULES:
+        for rule in late_rules.ALONE:
             with self.subTest(rule=rule):
                 got, events = self.paired(rule, fires=True)
                 account = got["arms"][0]["late_rule"]
@@ -564,7 +851,7 @@ class CheckTests(unittest.TestCase):
     def test_the_first_challenger_follows_the_rule_and_a_failed_check_is_kept(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.chdir(folder):
             Path("a.pt").write_bytes(b"one network")
-            for rule in late_rules.RULES:
+            for rule in late_rules.ALONE:
                 with self.subTest(rule=rule):
                     out, said, code, seated = self.run_main({"differing": 3, "violations": []}, rule=rule)
                     self.assertEqual((said, code), ("", None))
@@ -624,7 +911,7 @@ class CommandTests(unittest.TestCase):
         fused, mortal = self.paths["fused"], self.paths["mortal"]
         copy = fused.with_name("2-fused.pt")
         shutil.copyfile(fused, copy)
-        for rule in late_rules.RULES:
+        for rule in late_rules.ALONE:
             out = io.StringIO()
             argv = ["ruler", str(fused), str(mortal), "--also", str(copy), "--questions", "fixed", "--rows", "4",
                     "--preview-reach", "--skip-forced", "--games", "1", "--seed", str(SEED), "--device", "cpu",
