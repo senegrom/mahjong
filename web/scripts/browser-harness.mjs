@@ -69,14 +69,29 @@ export async function openPanel(page, summary) {
  * colour as drawn, with their own opacity and every ancestor's, against each
  * pixel behind each piece of text's box, in one screenshot of the screen with
  * no words drawn (for light words, the lightest pixel). The first is brought
- * onto the middle of the screen, and every one on the screen with it is read.
- * Answers the worst one's ratio, colour, the pixel behind it that gives that
- * ratio, and its words. */
+ * onto the middle of the screen, and every one on the screen with it is read,
+ * once nothing of it or around it is still easing into a new style. Answers
+ * the worst one's ratio, colour, opacity (its own times every ancestor's),
+ * the pixel behind it that gives that ratio, and its words. */
 export async function wordsContrast(page, selector) {
   // Each piece of text in them, its own box: a tile drawn among the words
   // is no part of what is behind them.
-  const words = await page.$$eval(selector, elements => {
+  const words = await page.$$eval(selector, async elements => {
     elements[0]?.scrollIntoView({ block: 'center', inline: 'nearest' });
+    // Under reduced motion every change of style eases over a hundredth of a
+    // millisecond (app.css), and for some frames after it an element still
+    // reads as it was: a line of the review's rail, dim until Trained AI's
+    // answer reached it, was read at its dimness, 0.6, and its gold word at
+    // 3.11 to 1 (in CI, in three runs, at both tries of each). So the words
+    // are read in the very task that finds no transition running on them, in
+    // them or on what holds them; after ten seconds, whatever still runs.
+    const easing = () => elements.some(element => {
+      const around = [element, ...element.querySelectorAll('*')];
+      for (let up = element.parentElement; up; up = up.parentElement) around.push(up);
+      return around.some(node => node.getAnimations().some(animation => animation instanceof CSSTransition));
+    });
+    const until = performance.now() + 10000;
+    while (easing() && performance.now() < until) await new Promise(requestAnimationFrame);
     const found = [];
     for (const element of elements) {
       const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
@@ -139,7 +154,7 @@ export async function wordsContrast(page, selector) {
         const behind = [pixels[at], pixels[at + 1], pixels[at + 2]];
         const drawn = parts.slice(0, 3).map((v, i) => v * alpha + behind[i] * (1 - alpha));
         const x = light(drawn), y = light(behind), ratio = (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
-        if (!worst || ratio < worst.ratio) worst = { ratio, ground: `rgb(${behind.join(', ')})`, colour, text };
+        if (!worst || ratio < worst.ratio) worst = { ratio, ground: `rgb(${behind.join(', ')})`, colour, opacity: Math.round(opacity * 1000) / 1000, text };
       }
     }
     return worst;
