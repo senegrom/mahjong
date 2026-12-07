@@ -119,7 +119,7 @@ try {
     for (const theme of ['light', 'dark']) {
       await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }]);
       const seen = await wordsContrast(page, '.guide-prompt .eyebrow');
-      assert.ok(seen.ratio >= 4.5, `the prompt's eyebrow in the ${theme} theme: ${seen.colour} on ${seen.ground}, ${seen.ratio.toFixed(2)}`);
+      assert.ok(seen.ratio >= 4.5, `the prompt's eyebrow in the ${theme} theme: ${seen.colour} at ${seen.opacity} on ${seen.ground}, ${seen.ratio.toFixed(2)}`);
     }
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
     await page.setViewport({ width: 1100, height: 900, deviceScaleFactor: 1 });

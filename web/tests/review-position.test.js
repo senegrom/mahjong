@@ -180,11 +180,14 @@ test('a written position gives the last hand\'s codes the review gives, and the 
     eachDecision(Game, played, ({ hand, index, engine, position }) => {
       const at = `${game}, ${hand.name}, decision ${index + 1}`;
       const dama = Array.from(engine.review_all_last_dama(index)), decline = engine.review_all_last_decline(index);
+      const lift = Array.from(engine.review_all_last_lift(index));
       const analysis = new PhysicalAnalysis(position);
       try {
         assert.deepEqual(Array.from(analysis.agent_all_last_dama()), dama, at);
         assert.equal(analysis.agent_all_last_decline(), decline, at);
+        assert.deepEqual(Array.from(analysis.agent_all_last_lift()), lift, at);
       } finally { analysis.free(); }
+      assert.equal(lift.some(Boolean), dama.some(Boolean), `${at}: lift is asked where dama is`);
       if (!dama.some(Boolean) && !decline) return;
       coded.get(game).push(at);
       if (dama.includes(DAMA.KEEPS_FIRST)) kinds.add('keeps first');

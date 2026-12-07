@@ -307,7 +307,7 @@ forward pass, and a review's batch of renamed positions is never larger
 than the batch before it, so the memory ceilings hold. The worker parity
 job checks the page's mean against `neural.suits` on a small export.
 
-The last hand's two rules live in the page too (`src/lib/trained-move.js`),
+The last hand's three rules live in the page too (`src/lib/trained-move.js`),
 not in the worker: they read the engine's codes and play over the network's
 answers, asking nothing more but the tile of a riichi that a declined
 self-draw leaves. A Trained opponent's riichi tile is now asked of a preview

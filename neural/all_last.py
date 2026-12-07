@@ -115,18 +115,23 @@ def account_of(player) -> Account | None:
     return getattr(player, "all_last", None)
 
 
-def reach_tile(row: int, code: np.ndarray, values: np.ndarray, allowed: np.ndarray, preview: int | None) -> int:
+def reach_tile(row: int, code: np.ndarray, values: np.ndarray, allowed: np.ndarray, preview: int | None,
+               riichi: tuple[int, int] = (KEEPS_FIRST, DEAD), rule: str = "all-last dama") -> int:
     """The tile the reach of `row` would throw, as `zoo.choose_in_mortal_space`
     picks it: the best of the legal riichi tiles in the reach's own answer,
     row `preview` of the question, or, where the reach went unpreviewed
     because only one tile keeps it ready, that tile, the one tile whose
-    code says its riichi is legal."""
+    code says its riichi is legal. `riichi` is the lowest and highest code
+    a legal riichi tile has among the engine's codes `code`, the dama
+    codes' 1 to 4 unless told (the lift codes', for `late_rules`' silent-last,
+    are 1 to 3), and `rule` names the rule in a refusal."""
     if preview is not None:
         return int(np.where(allowed[preview, :KINDS], values[preview, :KINDS], -np.inf).argmax())
-    ready = np.flatnonzero((code >= KEEPS_FIRST) & (code <= DEAD))
+    low, high = riichi
+    ready = np.flatnonzero((code >= low) & (code <= high))
     if len(ready) != 1:
         raise RuntimeError(f"row {row}'s reach was not previewed, and its codes name {len(ready)} riichi tiles, "
-                           "not one: the all-last dama rule needs the reach's tile asked with the reach "
+                           f"not one: the {rule} rule needs the reach's tile asked with the reach "
                            "(preview_reach)")
     return int(ready[0])
 
@@ -209,6 +214,11 @@ def dama(player, fixed: bool = False, around_decline: bool = False):
     if not isinstance(player, (combined.Combined, zoo.MortalSpacePlayer, zoo.MortalPlayer)):
         raise ValueError(f"{type(player).__name__} answers nothing in Mortal's moves: only a joined player, a Mortal "
                          "or one of ours in Mortal's moves can leave a riichi undeclared")
+    if getattr(player, "silent_last", None) is not None:
+        # silent-last is the outermost question of the last hand's rules;
+        # looked up by its name, as `late` is below.
+        raise ValueError("the player already stays silent in last, which is asked around the all-last dama rule: "
+                         "follow the all-last dama rule first")
     if account_of(player) is not None:
         raise ValueError("the player already leaves the last hand's riichi undeclared")
     # Looked up by its name, as `late_rules.account_of` looks it up:
