@@ -258,7 +258,7 @@ try {
     for (const theme of ['light', 'dark']) {
       await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }]);
       const seen = await wordsContrast(page, '.physical-play .failure');
-      assert.ok(seen.ratio >= 4.5, `the refusal in the ${theme} theme: ${seen.colour} on ${seen.ground}, ${seen.ratio.toFixed(2)}`);
+      assert.ok(seen.ratio >= 4.5, `the refusal in the ${theme} theme: ${seen.colour} at ${seen.opacity} on ${seen.ground}, ${seen.ratio.toFixed(2)}`);
     }
     assert.deepEqual(errors, []);
   });
@@ -276,7 +276,7 @@ try {
       for (const [selector, words] of [['.recommendation > span:not(.worth)', 'the next choice'], ['.recommendation > .worth', 'the estimate'],
         ['.weight-row.best .choice-label', 'the chosen row'], ['.weight-row.best .selected-label', 'its label'], ['.tile-entry summary', 'a palette’s summary']]) {
         const seen = await wordsContrast(page, selector);
-        assert.ok(seen.ratio >= 4.5, `${words} in the ${theme} theme: "${seen.text}" ${seen.colour} on ${seen.ground}, ${seen.ratio.toFixed(2)}`);
+        assert.ok(seen.ratio >= 4.5, `${words} in the ${theme} theme: "${seen.text}" ${seen.colour} at ${seen.opacity} on ${seen.ground}, ${seen.ratio.toFixed(2)}`);
       }
     }
     assert.deepEqual(errors, []);

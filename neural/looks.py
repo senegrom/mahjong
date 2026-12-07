@@ -43,7 +43,11 @@ the rule's check (`dama_problem`), and one with a late rule and without it
 (`late_problem`); a folder with one that fails is refused. A series whose
 every player followed both kept rules of the last hand (`neural.ruler
 --last-hand-rules`) is read only while every report shows that each
-challenger and the incumbent did (`rules_problem`).
+challenger and the incumbent did (`rules_problem`); and one whose first
+challenger also stayed silent in last (`--late-rule silent-last`) only
+while every report passes that rule's check too (`silent_problem`), its
+first arm named "staying silent in last" and read against the second deal
+by deal, as for the other rule series.
 
     python -m neural.looks results/<tag>
     python -m neural.looks results/g910-vs-mortal --against results/g810-vs-mortal
@@ -77,7 +81,11 @@ RULED = " with all-last dama"
 #: last hand (see `neural.late_rules`), by the rule. A rule not named here,
 #: such as either of the two measured and dropped, whose series are kept, is
 #: named by its own name (see `late_named`).
-LATE = {"decline-last": " declining last-place wins"}
+LATE = {"decline-last": " declining last-place wins", "silent-last": " staying silent in last"}
+#: The late rules measured only around the kept rules of the last hand, by
+#: the rule each presupposes (`neural.late_rules.PREMISE`, said again here
+#: for the Modal client, which cannot import that module).
+PREMISE = {"silent-last": "decline-last"}
 #: What follows the name of a player that followed both kept rules of the
 #: last hand, decline-last and all-last dama (`neural.ruler
 #: --last-hand-rules`), as the site plays every network.
@@ -85,7 +93,8 @@ RULES = " with the rules"
 #: What every report of a late rule's series must show its account did at
 #: least once, by the rule: the decline finds something to change in any
 #: call of a thousand deals, so it must have fired. A rule not named here is
-#: held to having judged one.
+#: held to having judged one. silent-last's series is not read here: its
+#: floor, having judged one, is `silent_problem`'s.
 LATE_FLOOR = {"decline-last": "fired"}
 
 
@@ -411,9 +420,11 @@ def ruled(report: dict) -> str:
     riichi undeclared where its tile kept it first through every win (its
     report says so under `all_last`, see `neural.all_last`), or followed a
     late rule (under `late_rule`, see `neural.late_rules`), or both, as
-    the site plays them, so one checkpoint played both ways reads as two."""
+    the site plays them, and stayed silent in last around both besides
+    (under `silent_last`), so one checkpoint played both ways reads as
+    two."""
     if "all_last" in report and "late_rule" in report:
-        return RULES
+        return (late_named("silent-last") if "silent_last" in report else "") + RULES
     if "all_last" in report:
         return RULED
     if "late_rule" in report:
@@ -528,6 +539,48 @@ def rules_problem(report: dict) -> str | None:
     return None
 
 
+def silent_problem(report: dict, following: bool | None = None) -> str | None:
+    """Why a call's report fails silent-last's check, if it does (see
+    `neural.late_rules` and `neural.ruler.dama_check`): `following` says
+    whether its first challenger was to stay silent in last, or, None,
+    whether a challenger's report says one did. The first challenger must
+    say what the rule did, under that rule's name, and have judged at least
+    one riichi (it may find none to leave silent in a call, so firing is no
+    floor), the second and the incumbent must say nothing of it, and every
+    table whose game the two arms ended
+    differently must be one it fired at: both arms follow the kept rules,
+    which decide alike until silent-last first fires at a table. A report
+    with no challenger that stays silent, and none meant to, has nothing to
+    fail."""
+    arms = report.get("arms") or [report]
+    said = any("silent_last" in arm for arm in arms)
+    if following is None:
+        following = said
+    if not following:
+        return "no challenger was to stay silent in last, and the report has an account of it" if said else None
+    if len(arms) != 2:
+        return "silent-last is checked only in a paired call of one checkpoint with it and without it"
+    first, second = arms
+    if "silent_last" in (report.get("incumbent_rules") or {}):
+        return "the incumbent was to play without silent-last, and its account has it"
+    account = first.get("silent_last")
+    if account is None:
+        return "the first challenger was to stay silent in last, and its report says nothing of it"
+    if account.get("rule") != "silent-last":
+        return f"the first challenger was to stay silent in last, and its account names {account.get('rule')}"
+    if not account.get("judged"):
+        return "the first challenger's silent-last rule judged nothing"
+    if "silent_last" in second:
+        return "the second challenger was to play without silent-last, and its report has an account of it"
+    check = report.get("silent_last_check")
+    if check is None:
+        return "it says nothing of silent-last's check"
+    if check.get("violations"):
+        return (f"at {len(check['violations'])} of the {check.get('differing')} deals and seats whose tables ended "
+                "differently in the two arms, silent-last fired at neither table")
+    return None
+
+
 def moved_problem(reports: dict[int, dict]) -> str | None:
     """Why a series' reports did not all play the same networks, if they
     did not: each report says which generation each checkpoint it named
@@ -556,19 +609,25 @@ def failed_check(reports: dict[int, dict], registered: dict | None = None) -> st
     such a report is not one network played twice but where the rule fired,
     so no look of it is read. A series registered to play the rules of the
     last hand at every seat (`last_hand_rules`), or a report whose incumbent
-    followed them, is held to `rules_problem` instead."""
+    followed them, is held to `rules_problem` instead, and, registered with
+    silent-last as its late rule or, never registered, with a report that
+    says a challenger stayed silent, to `silent_problem` too."""
     moved = moved_problem(reports)
     if moved:
         return moved
-    following = late = None
+    following = late = silent = None
     if registered:
         following = [registered.get("all_last_dama") in (which, "both") for which in ("first", "second")]
         late = [registered.get("late_rule") or "", ""]
+        silent = registered.get("late_rule") == "silent-last"
     for seed in sorted(reports):
         if (registered or {}).get("last_hand_rules") or (not registered and "incumbent_rules" in reports[seed]):
             problem = rules_problem(reports[seed])
             if problem:
                 return f"seed {seed}'s report fails the rules' check: {problem}"
+            problem = silent_problem(reports[seed], silent)
+            if problem:
+                return f"seed {seed}'s report fails silent-last's check: {problem}"
             continue
         problem = dama_problem(reports[seed], following)
         if problem:

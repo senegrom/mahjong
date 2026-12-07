@@ -451,15 +451,16 @@ says it in its title, shown as a tooltip: "How strongly Trained AI prefers each
 move, not a chance of winning", and, where the line has a riichi, that
 declaring riichi and the discard given riichi are weighed as separate
 decisions, not as one move. A tooltip shows only under a mouse, so the tile
-guide in the settings says both, for a keyboard or a finger too, under
-"Trained AI's percentages": "How strongly it prefers each move, not a chance
-of winning. Declaring riichi and the discard given riichi are weighed
-separately." Where one of the last hand's rules made Trained AI's move, whose
-weight did not choose it, the line says "Trained preference: by rule", the
-rule's line its title ("Last hand: every win keeps it first, so no riichi"),
-which a screen reader hears in full; the player's move keeps its weight. The
-tile guide says what the rules do, under "by rule": "In South 4, the last
-hand, Trained AI skips riichi where every win keeps it first, and declines a
+guide in the settings says both, for a keyboard or a finger too, under "Trained
+AI's percentages": "How strongly it prefers each move, not a chance of winning.
+Declaring riichi and the discard given riichi are weighed separately." Where
+one of the last hand's rules made Trained AI's move, whose weight did not
+choose it, the line says "Trained preference: by rule", the rule's line its
+title ("Last hand: every win keeps it first, so no riichi", or "Last hand: no
+win could lift it off last, so no riichi"), which a screen reader hears in
+full; the player's move keeps its weight. The tile guide says what the three
+rules do, under "by rule": "In South 4, the last hand, Trained AI skips riichi
+where every win keeps it first or none could lift it off last, and declines a
 win that would leave it last."
 
 A decision with one legal move, as every discard after a riichi is, was no
@@ -755,19 +756,20 @@ same, and the reasoning says nothing of its decisions.
 of Trained AI's weight while its own choice had 60% or more, so a network that
 is not decisive flags nothing. Where one of the last hand's rules made Trained
 AI's move, whose weight did not choose it, the decision is flagged only where
-decline-last declined a win and the player took it: declining changed the
-place in 65 of 2610's ruled deals, 64 of them for the better. Any other move
-there is listed under Differed only, a riichi the dama rule threw undeclared
-among them: that rule changed 126 deals, 38 of them for the worse. The
-**Flagged** filter's title states the rule ("Your move under 5%, Trained AI's
-choice 60% or more, or a last-hand win that leaves you last"), shown as a
-tooltip and read as the button's description, so it is at hand without taking
-a paragraph of the screen. A tooltip shows only under a mouse, so the tile
-guide in the settings says it too, for a finger or a keyboard, under
-"Flagged": "In a review, a decision where your move had under 5% and Trained
-AI's choice 60% or more, or where you took a last-hand win that leaves you
-last." Riichi is judged in two stages, as the weights are
-shown everywhere: when the player and the network both declared, the tiles are
+decline-last declined a win and the player took it: declining changed the place
+in 65 of 2610's ruled deals, 64 of them for the better. Any other move there is
+listed under Differed only, a riichi the dama rule threw undeclared among them:
+that rule changed 126 deals, 38 of them for the worse; and a riichi silent-last
+left undeclared, which changed the place in 12 of 3000's 500,000 measured
+deals, 4 of them for the worse. The **Flagged** filter's title states the rule
+("Your move under 5%, Trained AI's choice 60% or more, or a last-hand win that
+leaves you last"), shown as a tooltip and read as the button's description, so
+it is at hand without taking a paragraph of the screen. A tooltip shows only
+under a mouse, so the tile guide in the settings says it too, for a finger or a
+keyboard, under "Flagged": "In a review, a decision where your move had under
+5% and Trained AI's choice 60% or more, or where you took a last-hand win that
+leaves you last." Riichi is judged in two stages, as the weights are shown
+everywhere: when the player and the network both declared, the tiles are
 compared by the discard weights given riichi; otherwise the move itself is
 compared, the declaration carrying its declaration weight. Flagged decisions
 are not ranked: every list is in the order played, hand by hand, so none is

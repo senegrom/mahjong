@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { render } from 'svelte/server';
 import { MANIFEST, NETWORKS } from '../src/lib/model-manifest.js';
 import { playNetwork } from '../src/lib/trained-network.js';
-import { DAMA_RULE, DECLINE_RULE } from '../src/lib/trained-move.js';
+import { DAMA_RULE, DECLINE_RULE, SILENT_RULE } from '../src/lib/trained-move.js';
 import { readBeliefs } from '../src/lib/beliefs.js';
 import { componentLoader, moduleUrl, svelteModule } from './fixtures/load-component.js';
 import { text } from './fixtures/markup-text.js';
@@ -33,6 +33,7 @@ const seen = markup => text(markup.replace(/<span class="visually-hidden[^"]*">[
 const heard = markup => text(markup.replace(/<span aria-hidden="true">(?:[^<]|<(span|strong)[^>]*>[^<]*<\/\1>)*<\/span>/g, ''), { joined: true });
 /** The last hand's lines, as the rules' titles and notes give them. */
 const DAMA_LINE = 'Last hand: every win keeps it first, so no riichi', DECLINE_LINE = 'Last hand: this win would leave it last';
+const SILENT_LINE = 'Last hand: no win could lift it off last, so no riichi';
 
 test('riichi is rendered once, with separate conditional meters and the actual selected tile', async () => {
   const body = await html('AgentWeights.svelte', { analysis: analysis(), onchoose() {} });
@@ -184,7 +185,7 @@ test("a move one of the last hand's rules made says so after the next choice, th
   // Both rules: decline's line, then dama's.
   const both = line(await html('AgentWeights.svelte', { analysis: advised({ rules: [DECLINE_RULE, DAMA_RULE] }) }));
   assert.match(both, new RegExp(`title="${DECLINE_LINE} · ${DAMA_LINE}">by rule<`));
-  assert.match(heard(both), /, by rule \(last hand: this win would leave it last · Last hand: every win keeps it first, so no riichi\)$/);
+  assert.match(heard(both), /, by rule \(last hand: this win would leave it last; last hand: every win keeps it first, so no riichi\)$/);
   // No rule, and Club, which no rule plays: no tag.
   assert.doesNotMatch(await html('AgentWeights.svelte', { analysis: advised(null) }), /by rule|visually-hidden/);
   assert.doesNotMatch(await html('AgentWeights.svelte', { analysis: { agent: 'club', kind: 'selection', choice: plain,
@@ -233,10 +234,21 @@ test("the preference line says \"by rule\" in place of the weight of a move one 
     + '· Discard given riichi: 100.0%');
   assert.match(body, new RegExp(`<strong class="rule[^"]*" title="${DAMA_LINE}">by rule</strong>`));
   assert.doesNotMatch(body, /1\.0%/, "the rule's move is not weighed");
-  // Agreed, the line says the rule alone; both rules give both lines.
+  // Agreed, the line says the rule alone; two rules give both lines.
   const agreed = await html('ReviewPreference.svelte', { note: { ...note, played_kind: 'discard', agreed: true, ruled: { rules: [DECLINE_RULE, DAMA_RULE] } } });
   assert.equal(seen(agreed), 'Trained preference: by rule');
   assert.match(agreed, new RegExp(`title="${DECLINE_LINE} · ${DAMA_LINE}">by rule<`));
+  // Silent-last's line, alone and after decline's.
+  const silent = await html('ReviewPreference.svelte', { note: { ...note, ruled: { rules: [SILENT_RULE] } } });
+  assert.equal(seen(silent), 'Trained preference: by rule · Your move: 97.0% to declare riichi · Discard given riichi: 100.0%');
+  assert.equal(heard(silent), 'Trained preference, by rule (last hand: no win could lift it off last, so no riichi) · Your move: 97.0% to declare riichi '
+    + '· Discard given riichi: 100.0%');
+  assert.match(silent, new RegExp(`title="${SILENT_LINE}">by rule<`));
+  const both = await html('ReviewPreference.svelte', { note: { ...note, played_kind: 'discard', agreed: true, ruled: { rules: [DECLINE_RULE, SILENT_RULE] } } });
+  assert.match(both, new RegExp(`title="${DECLINE_LINE} · ${SILENT_LINE}">by rule<`));
+  // Heard, each line begun in lower case and the two apart by a semicolon.
+  assert.equal(heard(both), 'Trained preference, by rule (last hand: this win would leave it last; last hand: no win could lift it off last, '
+    + 'so no riichi)');
   // No rule, the weight as ever.
   assert.equal(seen(await html('ReviewPreference.svelte', { note: { ...note, ruled: null } })),
     'Trained preference: 1.0% · Your move: 97.0% to declare riichi · Discard given riichi: 100.0%');

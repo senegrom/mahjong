@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 const scripts = [
   ['component-check.mjs', 43], ['agent-defaults-check.mjs', 14], ['cleanup-check.mjs', 17],
   ['webapp-reliability-check.mjs', 10], ['trained-default-check.mjs', 11], ['network-picker-check.mjs', 63],
-  ['guided-game-check.mjs', 26], ['adviser-riichi-check.mjs', 7], ['last-hand-rules-check.mjs', 6], ['adviser-review-check.mjs', 16],
+  ['guided-game-check.mjs', 26], ['adviser-riichi-check.mjs', 7], ['last-hand-rules-check.mjs', 12], ['adviser-review-check.mjs', 16],
   ['agent-watch-check.mjs', 85], ['ui-regression.mjs', 84], ['tile-effects-check.mjs', 8],
   ['full-review-check.mjs', 308], ['game-review-check.mjs', 735], ['discard-readiness-check.mjs', 32],
   ['mixed-opponents-check.mjs', 27], ['ui-polish-check.mjs', 41], ['trained-model-check.mjs', 12],
