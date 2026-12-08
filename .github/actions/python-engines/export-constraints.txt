@@ -4,8 +4,8 @@
 # is newer than Modal's own client accepts, and in the container the image's
 # packages come before the client's.
 flatbuffers==25.12.19
-ml_dtypes==0.6.0
+ml_dtypes==0.7.0
 onnx==1.23.2
-onnxruntime==1.31.1
-packaging==26.3
+onnxruntime==1.32.0
+packaging==26.4
 protobuf==7.36.2
