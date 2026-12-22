@@ -20,7 +20,7 @@
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "eslint": "10.17.0",
     "globals": "17.15.0",
-    "puppeteer-core": "^25.18.1",
+    "puppeteer-core": "^26.3.0",
     "svelte": "^5.60.2",
     "svelte-check": "4.8.1",
     "typescript": "6.0.3",
