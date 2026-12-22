@@ -488,6 +488,16 @@ weighted information cut 0.0005 ± 0.0005 and N(oracle) / N(own)
 0.999 ± 0.0035; duplicates **stop**, the twin ceiling 10.1% game by game,
 under the 20% registered.
 
+**What the kill says, and what it does not** (added on a re-reading in
+December 2026). This critic, taught on part of one round, could not use the
+oracle's planes. That is not evidence that they hold nothing. Every fit read
+its check deals best after its first or second epoch. With fewer than ten
+tiles left, where the planes show every draw still to come, the oracle's plain
+residual was only 0.2% under the control's. The gate asked that the control
+do no harm and that the fits had stopped improving; there was no positive
+control to show that the tower can learn to read the planes at all. A new run
+of this test needs one first.
+
 ## Replay validation and completed learning rounds
 
 Sparse planes require native int64 offsets, uint16 columns, native floating
