@@ -196,6 +196,10 @@ struct Thrown {
     claimed: bool,
 }
 
+/// The live wall once the last seat has drawn on its first turn: 69 tiles
+/// after the dealer's draw, less three.
+const FIRST_TURNS_WALL: usize = 66;
+
 fn tile(value: &str) -> Result<Tile, String> {
     value.parse().map_err(|_| format!("Invalid tile: {value}"))
 }
@@ -250,7 +254,9 @@ impl Position {
         hand.drawn = self.drawn.as_deref().map(tile).transpose()?;
         hand.just_claimed = self.just_claimed.as_deref().map(tile).transpose()?;
         hand.after_quad = self.after_quad;
-        hand.first_turns_unbroken = self.first_turns;
+        // A table typed in mid-hand may still have the flag of a new one. Taken
+        // at its word, a hand with no yaku won by a blessing.
+        hand.first_turns_unbroken = self.first_turns && self.wall >= FIRST_TURNS_WALL;
         hand.pending_discard = self
             .pending
             .as_deref()
@@ -1357,6 +1363,39 @@ mod tests {
             hand.legal_actions(),
             [riichi_core::game::Action::Discard(tile("9p").unwrap())]
         );
+    }
+
+    /// South may answer East's 7 bamboo, which completes a hand without a
+    /// yaku, before its own first discard. With the first turns unbroken the
+    /// win is Blessing of Man (EMA section 4.2.4); North's first draw leaves
+    /// 66 tiles, and under that no first turn is left, whatever the table's
+    /// flag still says.
+    #[test]
+    fn a_table_past_the_first_turns_has_no_blessings() {
+        let answering = |wall: usize| {
+            let mut position = acting();
+            position.seat = 1;
+            position.phase = "call".into();
+            position.wall = wall;
+            position.first_turns = true;
+            position.drawn = None;
+            position.pending = Some("7s".into());
+            position.players[0] = seat("");
+            position.players[0].discards.push(thrown("7s", 0, false));
+            position.players[1] = seat("1m 2m 3m 7m 8m 9m 3s 4s 5s 6s 8s 2z 2z");
+            position
+        };
+        let offers_ron = |position: &Position| {
+            let (hand, seat) = position.build().expect("a valid response");
+            choices(&hand, seat)
+                .iter()
+                .any(|choice| choice.kind == "ron")
+        };
+        assert!(offers_ron(&answering(69)));
+        assert!(offers_ron(&answering(FIRST_TURNS_WALL)));
+        for wall in [FIRST_TURNS_WALL - 1, 30, 1] {
+            assert!(!offers_ron(&answering(wall)), "{wall} tiles left");
+        }
     }
 
     #[test]

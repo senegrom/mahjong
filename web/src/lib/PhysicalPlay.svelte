@@ -2,7 +2,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { isTrained } from './agents.js';
   import { TableAdviser } from './table-adviser.js';
-  import { emptyPosition, missingNumber, nextOrder, recordDraw, recordDiscard, recordChoice, withoutStaleDraw } from './physical-position.js';
+  import { emptyPosition, firstTurnsLeft, missingNumber, nextOrder, recordDraw, recordDiscard, recordChoice, withoutStaleDraw } from './physical-position.js';
   import { sameMove } from './action-weights.js';
   import { PhysicalStore } from './physical-store.js';
   import { TILE_TYPES, WINDS, tileWords } from './tiles.js';
@@ -217,7 +217,7 @@
         {#if !position.drawn}<label>Tile just claimed<select value={position.just_claimed ?? ''} onchange={event => edit(p => { p.just_claimed = event.currentTarget.value || null; })}><option value="">Choose tile</option>{#each TILE_TYPES as tile (tile)}<option value={tile}>{tileWords(tile)}</option>{/each}</select></label>{/if}
       {/if}
     </div>
-    <div class="flags"><label><input type="checkbox" checked={position.first_turns} onchange={event => edit(p => { p.first_turns = event.currentTarget.checked; })} /> First turns unbroken</label><label><input type="checkbox" checked={position.after_quad} onchange={event => edit(p => { p.after_quad = event.currentTarget.checked; })} /> Replacement draw after kan</label></div>
+    <div class="flags"><label><input type="checkbox" checked={position.first_turns && firstTurnsLeft(position)} disabled={!firstTurnsLeft(position)} onchange={event => edit(p => { p.first_turns = event.currentTarget.checked; })} /> First turns unbroken</label><label><input type="checkbox" checked={position.after_quad} onchange={event => edit(p => { p.after_quad = event.currentTarget.checked; })} /> Replacement draw after kan</label></div>
     <TileEntry label="Dora indicators · one plus one per completed kan" tiles={position.indicators} limit={5} onchange={tiles => edit(p => { p.indicators = tiles; })} />
   </details>
   <details class="record-event" open>

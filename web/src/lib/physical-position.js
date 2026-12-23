@@ -188,6 +188,11 @@ export function remove(hand, tile) {
   hand.splice(index, 1);
 }
 
+/** Whether a first turn can still be left: North's first draw leaves 66
+ * tiles. Under that the engine takes the first turns as broken, whatever the
+ * table's flag says, and so does the page. */
+export const firstTurnsLeft = position => !(Number.isInteger(position.wall) && position.wall < 66);
+
 /** Whether the draw is the dealer's first, which the 69 tiles a new table
  * counts are already without: nobody has discarded or declared a kan. A
  * guided game starts from 70, and counts it. */
@@ -239,7 +244,7 @@ export function recordDiscard(position, seat, tile, riichi = false) {
     if (!Number.isInteger(p.wall) || p.wall <= 0) throw new Error('The live wall is empty or its count is missing');
     p.wall--;
   }
-  const double = p.first_turns && player.discards.length === 0;
+  const double = p.first_turns && firstTurnsLeft(p) && player.discards.length === 0;
   const order = nextOrder(p);
   player.discards.push({ tile, order, drawn: p.turn === seat && p.drawn === tile, riichi, claimed: false });
   // The bet may take the points below zero: the player borrows it (EMA 4.1.4).

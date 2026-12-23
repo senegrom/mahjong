@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { parse } from 'svelte/compiler';
-import { emptyPosition, withoutStaleDraw } from '../src/lib/physical-position.js';
+import { emptyPosition, firstTurnsLeft, withoutStaleDraw } from '../src/lib/physical-position.js';
 import { pressedMove } from '../src/lib/action-weights.js';
 
 function component(path) {
@@ -55,6 +55,22 @@ test('changing the analysed seat uses the new wind and clears the previous turn 
   assert.equal(state.position.seat, 1);
   assert.equal(state.position.turn, 3, 'changing the respondent preserves the discard source');
   assert.equal(state.position.pending, '5z');
+});
+
+test('First turns unbroken shows unticked and cannot be ticked once no first turn is left', () => {
+  const label = find(physical.ast.fragment, node => node.type === 'RegularElement' && node.name === 'label'
+    && node.fragment.nodes.some(child => child.data?.trim() === 'First turns unbroken'));
+  const box = find(label, node => node.name === 'input');
+  const shown = (name, position) => {
+    const { expression } = box.attributes.find(a => a.name === name).value;
+    return vm.runInContext(physical.source.slice(expression.start, expression.end), vm.createContext({ position, firstTurnsLeft }));
+  };
+  const state = wall => ['checked', 'disabled'].map(name => shown(name, { ...emptyPosition(), wall }));
+  for (const wall of [69, 66]) assert.deepEqual(state(wall), [true, false], `${wall} tiles left`);
+  for (const wall of [65, 30, 0]) assert.deepEqual(state(wall), [false, true], `${wall} tiles left`);
+  // A count being typed is no count yet, and a table broken early stays unticked.
+  assert.deepEqual(state(null), [true, false]);
+  assert.equal(shown('checked', { ...emptyPosition(), first_turns: false }), false);
 });
 
 test('selecting a draw replaces the old call context and clearing it stores null', () => {

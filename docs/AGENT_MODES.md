@@ -231,9 +231,12 @@ you leave it.
 
 Set the current round, scores, sticks, wall count, dora indicators, melds, and
 discards. Scores are after paid riichi declarations. Discard order starts at
-zero across the whole table; retain claimed discards and mark their claim.
-For chii enter the lowest tile and Left as the source. Concealed kan uses Self.
-Each completed kan needs its additional indicator.
+zero across the whole table; retain claimed discards and mark their claim. For
+chii enter the lowest tile and Left as the source. Concealed kan uses Self.
+Each completed kan needs its additional indicator. **First turns unbroken** is
+what a double riichi and the blessings ask for: with under 66 tiles left no
+first turn is, so the box shows unticked and cannot be ticked, and the engine
+takes them as broken.
 
 For a draw decision identify the tile already included in hand. After a set
 call identify the tile just claimed. For a response identify the discarding
