@@ -4,7 +4,7 @@
   import ReviewPreference from './ReviewPreference.svelte';
   import { tileWords } from './tiles.js';
   import { analyzePolicy } from './policy.js';
-  import { agreement } from './game-review.js';
+  import { agreement, dangerWords } from './game-review.js';
   import { reviewWithStrong } from './review-policy.js';
   import { fromWaiting, land, pressedByKeyboard, reviewFallbackNote, waitingNote } from './ui.js';
   import { trainedName } from './trained-network.js';
@@ -276,12 +276,8 @@
                 {#if note.danger_played !== 'quiet' || note.danger_advised !== 'quiet'}
                   <tr>
                     <th scope="row">Against the riichi</th>
-                    <td class:worse={note.danger_played === 'live'}>
-                      {note.danger_played === 'live' ? 'could deal in' : 'could not deal in'}
-                    </td>
-                    <td>
-                      {note.danger_advised === 'live' ? 'could deal in' : 'could not deal in'}
-                    </td>
+                    <td class:worse={note.danger_played === 'live'}>{dangerWords(note.danger_played)}</td>
+                    <td>{dangerWords(note.danger_advised)}</td>
                   </tr>
                 {/if}
                 {#if note.dora_played || note.dora_advised}

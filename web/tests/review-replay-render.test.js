@@ -16,6 +16,8 @@ import { componentLoader } from './fixtures/load-component.js';
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
 const component = componentLoader();
 const DecisionReplay = await component('DecisionReplay.svelte');
+// The hand's notes, whose policy worker a server render never asks.
+const Review = await componentLoader({ 'policy.js': 'data:text/javascript,export const analyzePolicy = () => {};' })('Review.svelte');
 const ReviewStepBar = await component('ReviewStepBar.svelte');
 const ReviewIndex = await component('ReviewIndex.svelte');
 
@@ -362,6 +364,29 @@ test("Trained AI's view gives each move as its tile or word, tagged as the hand 
     }
   }
   assert.ok(tables > 0, 'some decision compares what each move leaves');
+});
+
+/** The cells of a table's row, by the row's name: null where it has none. */
+const cellsOf = (html, name) => (html.match(/<tr[^>]*>(?:(?!<\/tr>)[^])*<\/tr>/g) ?? []).filter(row => text(/<th[^>]*>([^<]*)/.exec(row)?.[1] ?? '') === name)
+  .map(row => [...row.matchAll(/<td[^>]*>([^]*?)<\/td>/g)].map(([, cell]) => text(cell)))[0] ?? null;
+
+test("a quad is given a dash against a riichi, since it can be robbed, and both reviews' tables say every exposure alike", () => {
+  const at = everyDecision.find(({ frame, decision }) => frame.view.phase === 'act' && decision.measures?.length >= 2
+    && decision.played_kind === 'discard' && decision.advised_kind === 'discard');
+  assert.ok(at, 'a turn whose two discards the review measured');
+  const words = { live: 'could deal in', safe: 'could not deal in', quiet: '—' };
+  for (const [played, advised] of [['quiet', 'live'], ['quiet', 'safe'], ['live', 'safe'], ['safe', 'live']]) {
+    const measures = [[at.decision.played_tile, played], [at.decision.advised_tile, advised]]
+      .map(([tile, danger]) => ({ kind: 'discard', tile, shanten: 1, acceptance: 9, danger, dora: 0 }));
+    const entry = { ...at.entry, decisions: at.entry.decisions.map((each, step) => (step === at.step ? { ...each, measures } : each)) };
+    const game = render(DecisionReplay, { props: { hand: entry, step: at.step } }).body;
+    // As the engine notes a quad added to a triplet under a riichi.
+    const note = { played: 'extends a triplet of 8 characters', played_kind: 'extended-kan', played_tile: '8m', advised: 'discards the 8 characters',
+      advised_tile: '8m', agreed: false, shanten_played: 0, shanten_advised: 0, acceptance_played: 3, acceptance_advised: 3,
+      danger_played: played, danger_advised: advised, dora_played: 0, dora_advised: 0, reason: 'a trade of speed against value or safety' };
+    const notes = render(Review, { props: { notes: [note], adviser: 'club' } }).body;
+    for (const html of [game, notes]) assert.deepEqual(cellsOf(html, 'Against the riichi'), [words[played], words[advised]], `${played}, ${advised}`);
+  }
 });
 
 test("where one of the last hand's rules made Trained AI's move, its view says so in the rule's line, and no column of What each move leaves repeats another's tile", () => {

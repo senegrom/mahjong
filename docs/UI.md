@@ -1009,7 +1009,8 @@ hand's rules do. For a turn, "What each move leaves", folded until it is
 opened, sets out what each of the two moves leaves, a column each ("You",
 "Trained AI") where the review measured it, counted as the hand review counts
 it: the hand left, the unseen tiles that improve it, whether the tile could
-deal into a declared riichi, and its worth as dora (the engine's
+deal into a declared riichi (a dash for a quad, which can be robbed; the hand
+review says it in the same words), and its worth as dora (the engine's
 `review_measure`). A move that throws the tile of a column before it, a
 riichi beside the plain discard of its tile, has no column, since its numbers
 would be the same, and the table, needing two, is then not shown. It stays

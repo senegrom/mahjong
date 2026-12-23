@@ -73,6 +73,12 @@ export const SLOW_MS = 500;
  * game has a name of its own. */
 export const handName = view => `${SEAT_NAMES[view.round] ?? view.round} ${view.kyoku}${view.counters ? ` · ${view.counters} honba` : ''}`;
 
+const DANGER_WORDS = Object.freeze({ live: 'could deal in', safe: 'could not deal in' });
+/** How a move stood against a riichi, as the hand's notes and the game's
+ * review both say it. A move that throws no tile is not read against the
+ * riichi: a quad has a dash, since it can be robbed. */
+export const dangerWords = danger => DANGER_WORDS[danger] ?? '—';
+
 /** A match's hands, scanned as far as the match is saved, and on from there
  * each time it is saved later (`on`), on one session of the match played from
  * its first deal: the table at each of the player's decisions, every

@@ -5,7 +5,7 @@
   import MatchTable from './app/MatchTable.svelte';
   import PlayerHand from './app/PlayerHand.svelte';
   import { groupPolicyChoices, sameMove } from './action-weights.js';
-  import { decisionInBrief, decisionKey, moveToken, seatNotes } from './game-review.js';
+  import { dangerWords, decisionInBrief, decisionKey, moveToken, seatNotes } from './game-review.js';
   import { TAG_SAID, callLabel, callTiles, fromWaiting, percent, pressedByKeyboard, quadOnOffer } from './ui.js';
   import { SEAT_NAMES as NAMES } from './tiles.js';
   import { ruleLine } from './trained-move.js';
@@ -251,8 +251,7 @@
               <tr><th scope="row">Hand left</th>{#each compared as entry (entry.title)}<td>{fromWaiting(entry.measure.shanten)}</td>{/each}</tr>
               <tr><th scope="row">Tiles that improve it</th>{#each compared as entry (entry.title)}<td>{entry.measure.acceptance}</td>{/each}</tr>
               {#if compared.some(entry => entry.measure.danger !== 'quiet')}
-                <!-- A move that discards nothing, a win or a quad, is not read against the riichi. -->
-                <tr><th scope="row">Against the riichi</th>{#each compared as entry (entry.title)}<td class:worse={entry.measure.danger === 'live'}>{{ live: 'could deal in', safe: 'could not deal in' }[entry.measure.danger] ?? '—'}</td>{/each}</tr>
+                <tr><th scope="row">Against the riichi</th>{#each compared as entry (entry.title)}<td class:worse={entry.measure.danger === 'live'}>{dangerWords(entry.measure.danger)}</td>{/each}</tr>
               {/if}
               {#if compared.some(entry => entry.measure.dora)}
                 <tr><th scope="row">Worth as dora</th>{#each compared as entry (entry.title)}<td>{entry.measure.dora ? `${entry.measure.dora} han` : 'nothing'}</td>{/each}</tr>
