@@ -525,7 +525,9 @@ Club's reason and, for a turn, a table of what each of the two moves left.
 Where Club would have won, or would have declared riichi on the very tile the
 player threw, the reason says that and nothing else ("the adviser would take
 the available win", "the adviser would declare riichi"), with no table: a win
-leaves no hand to compare, and the same tile leaves the same one.
+leaves no hand to compare, and the same tile leaves the same one. A tile that
+nothing Club counts tells from its own, between which it draws lots, counts as
+matched and is said to be "as good as the adviser's move".
 
 A decision with one legal move, as every discard after a riichi is, was no
 choice. Its line says **Only move** in place of an adviser's answer, whichever
@@ -1171,11 +1173,10 @@ third of it. **Previous** and **Next** go to the decision the filter keeps
 before or after the one on show, across hands, from wherever the one on show
 is, the filter's or not; they are named for the filter ("Next flagged
 decision", "Next decision where Trained AI differed", "Next decision") and
-disabled only at the two ends of the game so far. Until a hand is reviewed, as
+disabled where the filter keeps nothing further on. Of a hand not reviewed, as
 none ever is without the network, no decision is known to be flagged or to
-differ, so they go through every one, whatever the filter, and are named so;
-from then on they keep to the filter, the decision on show staying where the
-player left it. While the hand on show is
+differ, so from one of those, and until any hand is reviewed, they go through
+every one, whatever the filter, and are named so. While the hand on show is
 being reviewed, the flagged and the differing decisions hold nothing of it yet,
 so Next waits for its answers rather than passing over them: it is said to be
 disabled and drawn so, but keeps focus (`aria-disabled`), so that a player who

@@ -184,10 +184,12 @@
      reveal takes the button away and as the next decision kept back brings
      it again: where the line has a row of its own, a bar that changed height
      would move the table beneath it, and at the top of the page no scroll
-     could put the table back. With nothing kept back there is no button, and
-     the line takes no more room than its moves. */
+     could put the table back. For the same it then has that row at every
+     width, or the button alone would bring it (in Windows' fonts, 1,100
+     pixels wide). With nothing kept back there is no button, and the line
+     takes no more room than its moves. */
   .moves { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: .9rem; font-variant-numeric: tabular-nums; }
-  .moves.hiding { min-height: 44px; }
+  .moves.hiding { min-height: 44px; flex-basis: 100%; }
   .on, .part, .token { display: inline-flex; align-items: center; gap: 4px; }
   .dot { opacity: .7; }
   /* "by rule", its dotted line saying that its title says more. */

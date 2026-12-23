@@ -47,6 +47,13 @@ export function searchWhereOnly(question, facts, ...edits) {
   return whatWouldChangeItsMind({ ...question, facts, ask: standInAsk(question, facts, answers) });
 }
 
+/** What the search finds for `question` where Trained AI, stood in for,
+ * throws the player's tile on no table, and `edit` alone brings it nearer. */
+export function searchNearest(question, facts, edit) {
+  const answers = new Map([[JSON.stringify(applyEdits(question.position, edit)), standIn(question.played.tile, question.preferred.tile, 0.45, 0.55)]]);
+  return whatWouldChangeItsMind({ ...question, facts, ask: standInAsk(question, facts, answers) });
+}
+
 /** The words in brackets in which a panel's line says what its change did, or
  * null where it says nothing of it. */
 export const saidOfChange = line => line.match(/\(([^()]*)\): [^()]*$/)?.[1] ?? null;

@@ -7,7 +7,7 @@ import { MARGIN_FLOOR, PASS, applyEdits, changesMeet, explainWhy, firstHandGives
   singleEdits, tablesAtMost, tablesFirstAsked, visibleCounts, whatWouldChangeItsMind } from '../src/lib/review-insight.js';
 import { RULE_DECIDES, trainedAsk } from '../src/lib/review-insight-policy.js';
 import { WEIGHT_BOUND, agreement } from '../src/lib/webgpu.js';
-import { saidLines, saidOfChange, searchWhereOnly, standInAsk, standInQuestion } from './fixtures/insight-panel.js';
+import { saidLines, saidOfChange, searchNearest, searchWhereOnly, standInAsk, standInQuestion } from './fixtures/insight-panel.js';
 import { planesDigest, recordedAsk, recordedQuestions } from './fixtures/recorded-insight.js';
 import { mirroringNetwork } from './fixtures/renamed-planes.js';
 import { clubAdvisedGame, eachDecision, reviewCheckGame } from './fixtures/review-check-game.js';
@@ -673,6 +673,17 @@ test('after a pair that names the score or the round, that one is not said to ha
     const { said } = await searchWhereOnly(asking, facts, ...pair);
     assert.equal(said.lead, 'No single change does it. Two together:');
     for (const { words } of pair) assert.ok(said.detail.includes(words), `${words}: ${said.detail}`);
+    assert.equal(said.still, still, said.detail);
+  }
+});
+
+test('nor is the score or the round, where it is the nearest change', async () => {
+  const asking = questionAt(reviewCheck, 'East 3 #5', ['3z', '7m']), singles = singleEdits(asking.position, asking);
+  for (const [words, still] of [['you had had 8,000 points more', 'Not moved by the round.'], ['this had been South 4', 'Not moved by the score (±16,000).'],
+    ['the dora indicator', 'Not moved by the score (±16,000) or the round.']]) {
+    const edit = singles.find(each => each.words.startsWith(words)), { said } = await searchNearest(asking, facts, edit);
+    assert.match(said.lead, /^Nothing asked makes it throw /);
+    assert.ok(said.detail.startsWith(`Nearest: if ${edit.words}`), said.detail);
     assert.equal(said.still, still, said.detail);
   }
 });

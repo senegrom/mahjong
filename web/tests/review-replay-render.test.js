@@ -427,6 +427,10 @@ test("where one of the last hand's rules made Trained AI's move, its view says s
   assert.doesNotMatch(thrown, /Both declared riichi/);
   // One column left, the player's, so no table.
   assert.doesNotMatch(thrown, /What each move leaves/);
+  // Nor beside a win passed up, which leaves no hand.
+  const won = view(ruled({ kind: 'tsumo', tile: null, label: 'wins by self-draw' }, { ruled: null, judgement: { stage: 'move', flagged: true }, played_kind: 'discard',
+    measures: [{ kind: 'discard', tile, ...numbers }, { kind: 'tsumo', tile: null, ...numbers, shanten: -1, acceptance: 0 }] }));
+  assert.doesNotMatch(won, /What each move leaves/);
   // Another tile has a column of its own.
   const heads = markup => [...(/<details class="numbers[^"]*"[^>]*>([^]*?)<\/details>/.exec(markup)?.[1] ?? '')
     .matchAll(/<th scope="col"[^>]*>([^<]*)/g)].map(match => match[1]).filter(Boolean);

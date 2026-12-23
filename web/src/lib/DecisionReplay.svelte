@@ -164,14 +164,15 @@
   // a move that throws the tile of a column before it, a riichi beside the
   // plain discard of its tile, as where a rule threw undeclared the tile the
   // player declared riichi on: the review measures the tile thrown, so the
-  // column would repeat the other's numbers.
+  // column would repeat the other's numbers. Nor does a win: it leaves no
+  // hand to compare.
   const thrown = move => (['discard', 'riichi'].includes(move.kind) ? move.tile : null);
   let compared = $derived(!shown ? [] : [
     { move: played, title: 'You' },
     ...(now && !sameMove(now, played) && !sameMove(now, advised) ? [{ move: now, title: 'Now' }] : []),
     ...(!sameMove(advised, played) ? [{ move: advised, title: 'Trained AI' }] : []),
   ].map(entry => ({ ...entry, measure: shown.measures?.find(measure => sameMove(measure, entry.move)) ?? null }))
-    .filter(entry => entry.measure)
+    .filter(entry => entry.measure && entry.move.kind !== 'tsumo')
     .filter((entry, at, kept) => !thrown(entry.move) || !kept.slice(0, at).some(other => thrown(other.move) === thrown(entry.move))));
 
   function marked(choice) {

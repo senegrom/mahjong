@@ -65,9 +65,15 @@ test('a self-draw win passed up is explained as a missed ron is, and a riichi le
       assert.doesNotMatch(html, /<table|Hand left/, note.advised);
     }
   }
-  // Two different tiles are weighed by the numbers as before.
-  const other = differing.find(note => !won.includes(note) && !silent.includes(note));
-  assert.match(review([other]), /<table/);
+  // Nothing else differs, though Club, asked again, drew another of two tiles
+  // that nothing it counts tells apart: that one is as good, and matched.
+  assert.equal(differing.length, won.length + silent.length);
+  const even = notes.filter(note => note.agreed && note.played !== note.advised);
+  assert.ok(even.length, 'two tiles as good');
+  for (const note of even) {
+    assert.equal(note.reason, "as good as the adviser's move");
+    assert.match(review([note]).replace(/\s+/g, ' '), /1 of 1 decision matched Club\./);
+  }
 });
 
 test('turn action reviews retain their readiness and improvement comparisons', () => {

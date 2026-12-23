@@ -135,11 +135,6 @@
   // answers.
   let counts = $derived({ ...filterCounts(decisions), every: total });
   let figure = $derived(agreement(decisions));
-  // What Previous and Next step through: what the filter keeps, once a hand
-  // is reviewed. Until then no decision is known to be flagged or to differ,
-  // and without the network none ever is, so they go through every one.
-  let stepping = $derived(decisions.length ? filter : 'every');
-  let list = $derived(playlist(status.hands, stepping));
   let reviewing = $derived(status.hands.find(hand => hand.status === 'reviewing') ?? null);
   let reviewed = $derived(status.hands.filter(hand => hand.status === 'done').length);
   let download = $derived(waitingNote(workerNote, offline, { held }));
@@ -150,6 +145,12 @@
   let at = $derived(valid(place) ? place : landing(status.hands, filter));
   let shown = $derived(at ? status.hands[at.hand] : null);
   let current = $derived(shown?.decisions?.[at.step] ?? null);
+  // What Previous and Next step through: what the filter keeps. Of a hand not
+  // reviewed no decision is known to be flagged or to differ, and without the
+  // network none ever is, so from one of those, and while no hand is
+  // reviewed, they go through every one.
+  let stepping = $derived(decisions.length && shown?.status !== 'waiting' ? filter : 'every');
+  let list = $derived(playlist(status.hands, stepping));
   // Where the review lands is kept as the player's place, so that nothing but
   // the player moves it on: not the hands reviewed later, nor another filter.
   $effect(() => {

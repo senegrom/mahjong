@@ -196,7 +196,7 @@ test("the filter's buttons say in a word what each keeps, with how many, every d
   // What a choice of filter keeps is said from a line in the page from the start.
   assert.match(opening, /<p class="visually-hidden[^"]*" role="status" data-filter-said=""><\/p>/);
   for (const [filter, label, name] of [['differed', 'Differed (2)', 'decision where Trained AI differed'], ['every', 'All (7)', 'decision']]) {
-    const html = page({ review: reviewed, filter });
+    const html = page({ review: reviewed, filter, place: { hand: 0, step: 0 } });
     assert.equal(listSaid(html), `Hands · ${label}`);
     assert.equal(steps(html).previous.label, `Previous ${name}`);
     assert.equal(steps(html).next.label, `Next ${name}`);
@@ -229,9 +229,14 @@ test('a hand not reviewed yet says so, and every decision is stepped through it 
   assert.deepEqual(steps(page({ review: reviewing, place: { hand: 1, step: 0 } })).next,
     { label: 'Next flagged decision', disabled: false, waiting: true });
   assert.deepEqual(steps(page({ review: reviewing, place: { hand: 1, step: 0 }, filter: 'every' })).next, { label: 'Next decision', disabled: false });
-  // A hand waiting, not under review: Next goes on past it.
-  const waiting = review({ hands: [done(0), hand(1), done(2)] });
-  assert.deepEqual(steps(page({ review: waiting, place: { hand: 1, step: 0 } })).next, { label: 'Next flagged decision', disabled: false });
+  // A hand waiting, not under review, as one whose review was stopped or
+  // failed: each of its decisions is stepped to, whatever the filter, and
+  // from the hands reviewed the filter's.
+  const waiting = review({ hands: [done(0), hand(1), hand(2)] }), at = place => steps(page({ review: waiting, place }));
+  for (const [place, previous, next] of [[{ hand: 1, step: 0 }, false, false], [{ hand: 1, step: 1 }, false, false], [{ hand: 2, step: 1 }, false, true]]) {
+    assert.deepEqual(at(place), { previous: { label: 'Previous decision', disabled: previous }, next: { label: 'Next decision', disabled: next } });
+  }
+  assert.equal(at({ hand: 0, step: 0 }).next.label, 'Next flagged decision');
 });
 
 test('until a hand is reviewed, Previous and Next go through every decision whatever the filter, with its buttons, counts and list as they are, and then keep to the filter from where the player is', () => {

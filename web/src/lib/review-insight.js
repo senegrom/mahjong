@@ -771,11 +771,12 @@ function searchSaid({ changes, pairs, thresholds, A, P, F0, unseen }) {
     } else {
       said.lead = `Nothing asked makes it throw ${your(P)}.`;
       said.detail = near ? `Nearest: if ${near.words}: ${weightsAfter(near, A, P)}.` : '';
+      named = near?.family.split('+') ?? [];
     }
   }
   // A family one of whose changes a last-hand rule would decide is not said
   // to move nothing: there Trained AI's move is not the network's. Nor is one
-  // the pair just named, which with its other half did.
+  // just named: the pair's, which with its other half did, or the nearest's.
   const tried = changes.filter(change => !change.refused);
   const still = ['scores', 'round'].filter(family => !named.includes(family) && tried.some(change => change.family === family)
     && !tried.some(change => change.family === family && change.flips) && !changes.some(change => change.family === family && change.ruled));
