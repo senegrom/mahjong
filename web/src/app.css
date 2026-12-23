@@ -101,6 +101,41 @@ button {
 button, select, summary, label { -webkit-tap-highlight-color: transparent; }
 button { touch-action: manipulation; }
 
+/* Every menu is drawn by the page, its chevron too: Safari's engine lays a
+   light box of its own over a menu it draws, on which the page's ivory words
+   could not be read. Said over each screen's own background and padding. */
+select {
+  appearance: none;
+  padding-right: 32px !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23f7f2e4' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round' opacity='.75'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 10px center !important;
+  background-size: 14px !important;
+}
+
+/* An iPhone zooms the page in at a field whose words are under 16 pixels,
+   and leaves it zoomed. */
+@media (pointer: coarse) {
+  select, textarea, input:not([type='checkbox'], [type='radio']) { font-size: max(16px, 1em) !important; }
+}
+
+/* Where the game's bar stays at the top of the screen (AppSettings), a
+   control that focus brings into view from above stops below the bar, not
+   behind it. A screen's own distance, where it sets one, stands. */
+@media (max-width: 760.98px), (min-width: 640px) and (max-height: 500.98px) and (orientation: landscape) {
+  :where(main) :where(button, select, input, textarea, summary, [tabindex]) { scroll-margin-top: 64px; }
+}
+
+/* Windows' high contrast draws no background and no shadow of the page's: a
+   white dragon, which is all frame, was nothing at all, a tile had no ring or
+   edge, and of the modes and the lists none looked chosen. Menus are the
+   browser's own there, whose chevron has the theme's colour. */
+@media (forced-colors: active) {
+  select { appearance: auto; background-image: none !important; }
+  .tile, .back, .stick, .swatch { forced-color-adjust: none; }
+  [aria-pressed='true']:not(.tile) { outline: 3px solid Highlight; outline-offset: -3px; }
+}
+
 /* Heard by screen readers, never seen, and taking no room. A live region is
    listened to only once it is in the accessibility tree, which display: none
    would take it out of, so one that must wait empty for its words is hidden

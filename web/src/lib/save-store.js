@@ -50,8 +50,7 @@ export class MatchStore {
     this.onWarning('This browser cannot safely save shared matches. You can play in this window, but keep it open to avoid losing progress.');
   }
 
-  conflict() {
-    const message = 'Another window is playing or has saved a newer match. Reload the latest match here before continuing.';
+  conflict(message = 'Another window has saved a newer match. Reload the latest match here before continuing.') {
     this.onConflict(message);
     throw new SaveConflict(message);
   }
@@ -78,7 +77,10 @@ export class MatchStore {
       let entered = false;
       try {
         return await this.locks.request(LOCK, { mode: 'exclusive', ifAvailable: true }, async (lock) => {
-          if (!lock) this.conflict();
+          // Another window holds the lock for as long as its own move takes,
+          // which may be the network's whole download: reloading here before
+          // it is done only meets the lock again.
+          if (!lock) this.conflict('Another window is playing this match. Close it, or wait until its move is done, then reload here.');
           entered = true;
           this.assertCurrent();
           this.writing = true;

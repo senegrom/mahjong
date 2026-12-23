@@ -110,6 +110,41 @@ test('riichi, calls, an offered discard and a selection are said by regions alre
   for (const markup of [call, selection]) assert.doesNotMatch(markup, /aria-live/);
 });
 
+test('a furiten hand is marked beside the player for as long as it is one, and said once to a screen reader', async () => {
+  const view = extra => ({ phase: 'act', round: 'east', kyoku: 1, wall: 40, counters: 0, riichi_sticks: 0, dora_indicators: ['1z'], dora_types: [],
+    dora: [], safe: [], shanten: 0, waits: ['2p'], waits_left: [2], furiten: true, pending_discard: null, pending_from: null, outcome: null,
+    seats: [seat('east', 0, { hand: ['1m'], drawn: '3m', turn: true, riichi: true }), seat('south', 1), seat('west', 2), seat('north', 3)], ...extra });
+  const hand = (extra = {}, props = {}) => html('app/PlayerHand.svelte', { view: view(extra), engine: null, closed: false, hints: true, busy: false, blocked: false,
+    discardChoices: [], confirmDiscards: false, picked: null, selected: null, canDiscard: () => true, selectTile() {}, syncHandFocus() {}, ...props });
+  const marked = markup => /<span class="furiten[^"]*" title="[^"]+">([^<]*)<\/span>/.exec(markup)?.[1] ?? null;
+  const said = markup => /<span class="visually-hidden[^"]*" role="status">([^<]*)<\/span>/.exec(markup)?.[1] ?? null;
+  const furiten = await hand();
+  assert.deepEqual([marked(furiten), said(furiten)], ['Furiten · no ron', 'You are furiten: no win on a discard.']);
+  assert.ok(furiten.indexOf('class="furiten') < furiten.indexOf('class="hand '), 'in the header, beside Riichi');
+  // Not furiten, or over: no mark, and the line for a screen reader waits empty.
+  for (const extra of [{ furiten: false }, { phase: 'over' }]) {
+    const quiet = await hand(extra);
+    assert.deepEqual([marked(quiet), said(quiet)], [null, '']);
+  }
+  assert.equal(marked(await hand({}, { hints: false })), null, 'with the hints off nothing marks it');
+  // A review steps through many hands: it marks them and announces none.
+  const reviewed = await hand({}, { listed: true });
+  assert.deepEqual([marked(reviewed), said(reviewed)], ['Furiten · no ron', null]);
+});
+
+test('a hand some discard leaves waiting says how to see the waits only where that throws no tile', async () => {
+  const view = { phase: 'act', round: 'east', kyoku: 1, wall: 40, counters: 0, riichi_sticks: 0, dora_indicators: ['1z'], dora_types: [],
+    dora: [], safe: [], shanten: 0, waits: [], waits_left: [], furiten: false, pending_discard: null, pending_from: null, outcome: null,
+    seats: [seat('east', 0, { hand: ['1m'], drawn: '3m', turn: true }), seat('south', 1), seat('west', 2), seat('north', 3)] };
+  const hint = async props => text(/<span class="hint[^"]*">([^]*?)<\/span>/.exec(await html('app/PlayerHand.svelte', { view, engine: null, closed: false,
+    hints: true, busy: false, blocked: false, discardChoices: [], confirmDiscards: false, picked: null, selected: null, canDiscard: () => true,
+    selectTile() {}, syncHandFocus() {}, ...props }))[1]);
+  assert.equal(await hint({ confirmDiscards: true }), 'Select a discard to see its waits');
+  assert.equal(await hint({ confirmDiscards: true, keys: true }), 'Select a discard to see its waits');
+  assert.equal(await hint({ keys: true }), "Ready hand: the arrow keys show each discard's waits");
+  assert.equal(await hint({}), 'Ready hand', 'a press throws the tile, and no key previews it');
+});
+
 test("the turn's prompt says its sentence alone, in a live region, and the hand's description, which is none, names the keys", async () => {
   // The hand takes focus as the turn comes (App) and the tile guide gives the
   // keys, so the prompt shows its sentence alone. A screen reader hears the
@@ -134,6 +169,9 @@ test("the turn's prompt says its sentence alone, in a live region, and the hand'
   assert.deepEqual(prompt(await choices({ confirmDiscards: true })), ['Your turn. Select a tile, then confirm the discard.', '']);
   const [attributes, keys] = help(turn);
   assert.equal(keys, 'Focus your hand to use arrows and Enter.');
+  // A call that another player's beat is said before what comes next.
+  assert.deepEqual(prompt(await choices({ overtaken: "West's pon came first." })), ["West's pon came first. Your turn. Choose a tile to discard.", '']);
+  assert.deepEqual(prompt(await choices({ overtaken: "West's pon came first.", busy: true, thinking: true })), ['Trained opponents are thinking…', '']);
   assert.match(attributes, /class="visually-hidden[^"]*"/);
   assert.doesNotMatch(attributes, /role=|aria-live/, 'the description is no live region');
   const hand = await html('app/PlayerHand.svelte', { view, engine: null, closed: false, hints: false, busy: false, blocked: false,
@@ -499,6 +537,27 @@ const shown = [
   { seat: 'west', hand: ['1s', '1s', '1s', '5m', '6m', '7m', '9m', '9m', '7p', '8p'], waits: ['6p', '9p'],
     melds: [{ kind: 'pon', tiles: ['5z', '5z', '5z'], from: 'left', claimed_tile: '5z' }] },
 ];
+
+test('the result says who paid, where the bets of a last draw go, and on a phone always has a way to the table', async () => {
+  const line = (markup, name) => text(new RegExp(`<p class="${name}[^"]*">([^]*?)</p>`).exec(markup)?.[1] ?? 'no line');
+  const win = won('south', 'discard', { total: 8000 }, { payment: '8000 from the discarder', bets: 1000 }), paid = [{ payers: [{ seat: 'east', points: 8000 }], liable: null }];
+  const result = await sheet(ended([win], 'South wins'), { winPayers: paid });
+  assert.equal(line(result, 'payment'), '8,000 from you, and 1,000 in bets from the table');
+  assert.equal(line(await sheet(ended([win], 'South wins'), { winPayers: paid, playerLabel: 'Followed agent' }), 'payment'), '8,000 from East, and 1,000 in bets from the table');
+  assert.match(text(result), /5 han · 30 minipoints/, 'a space on either side of the dot');
+  const draw = ended([], 'Exhaustive draw');
+  assert.equal(line(await sheet(draw, { bets: 2 }), 'bets'), '2 riichi bets stay on the table for the next winner.');
+  for (const props of [{ lastHand: true }, { finalHand: true }]) {
+    assert.equal(line(await sheet(draw, { bets: 2, ...props }), 'bets'), '2 riichi bets go to the winner of the game.');
+    assert.equal(line(await sheet(draw, { bets: 1, ...props }), 'bets'), '1 riichi bet goes to the winner of the game.');
+  }
+  // The button that opens the hand's review puts the sheet aside with it.
+  // Once it has gone, and in Watch, which has none, another only does that.
+  const aside = markup => (markup.match(/<button class="quiet aside[^"]*">View table<\/button>/g) ?? []).length;
+  assert.equal(aside(await sheet(draw, { onreview() {} })), 0);
+  assert.equal(aside(await sheet(draw, { onreview() {}, reviewed: true })), 1);
+  assert.equal(aside(await sheet(draw)), 1);
+});
 
 test('at an exhaustive draw the result lays every waiting hand open, by whose it is and what it was waiting on', async () => {
   const hands = markup => [...markup.matchAll(/<article class="open-hand[^"]*" data-open-hand="(\w+)">([^]*?)<\/article>/g)].map(([, seat, inner]) => {

@@ -3,7 +3,7 @@
 
   import { OPPONENT_LABELS, opponentName } from './opponents.js';
   import { playedNetwork } from './trained-network.js';
-  import { calledSet, seatAnnouncement } from './ui.js';
+  import { calledSet, points, seatAnnouncement } from './ui.js';
   import { SEAT_NAMES as NAMES } from './tiles.js';
   import Discards from './Discards.svelte';
   import Melds from './Melds.svelte';
@@ -72,7 +72,7 @@
   // often miss one inserted along with its words, so the same news is said
   // by a region that is always here, naming the seat it is about.
   let spoken = $derived(seatAnnouncement(NAMES[seat.seat], seat.riichi, called));
-  const shortScore = score => `${(score / 1000).toFixed(1)}k`;
+  const shortScore = score => `${score < 0 ? '−' : ''}${(Math.abs(score) / 1000).toFixed(1)}k`;
   // Face-up tiles are a list named for the seat and the player in it, as a
   // screen reader moves from hand to hand: "South's tiles, Right (Club)", and
   // ", face down" after it while they are turned over.
@@ -85,8 +85,8 @@
     <span class="wind">{NAMES[seat.seat]}</span>
     {#if position}<span class="position">{position}</span>{/if}
     {#if dealer}<span class="dealer-badge">Dealer</span>{/if}
-    <span class="score score-full">{seat.score.toLocaleString()}</span>
-    <span class="score score-short" title={seat.score.toLocaleString()}>{shortScore(seat.score)}</span>
+    <span class="score score-full">{points(seat.score)}</span>
+    <span class="score score-short" title={points(seat.score)}>{shortScore(seat.score)}</span>
     {#if OPPONENT_LABELS[seat.controller]}
       <!-- On a phone the version pushed a seat's header onto a third line: the
         badge says Trained alone there, the page's header shows the version, and

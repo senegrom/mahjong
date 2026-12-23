@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { TurnChoicesProps } from './types';
   import Tile from '../Tile.svelte';
-  import { RELOAD_TO_CONTINUE, callLabel, callTiles, partedNote, quadOnOffer, repeatedClick } from '../ui.js';
+  import { RELOAD_TO_CONTINUE, callLabel, callTiles, partedNote, pressedByKeyboard, quadOnOffer, repeatedClick } from '../ui.js';
   import { tileWords, SEAT_NAMES as NAMES } from '../tiles.js';
 
   // All actions return to App's guarded match session. The controls do not
@@ -9,7 +9,7 @@
   let {
     view, shownDora, busy, thinking, failure, saveConflict, loadNote,
     pendingOpponent, myTurn, confirmDiscards, shortcuts, touch,
-    selectedTile, callChoices, choose, discard, oncancel, onclub = null,
+    selectedTile, callChoices, choose, discard, oncancel, onclub = null, overtaken = '',
   }: TurnChoicesProps = $props();
   // The discard a call is offered on, and the tile chosen while its discard
   // waits to be confirmed. Each has a panel that comes and goes with it.
@@ -34,8 +34,10 @@
     : failure ? 'Choose a recovery option above to continue.'
     : busy ? (!thinking ? 'Playing the turn…'
       : waiting.words || (pendingOpponent ? `${pendingOpponent.position} Trained opponent is thinking…` : 'Trained opponents are thinking…'))
-    : myTurn ? (confirmDiscards ? 'Your turn. Select a tile, then confirm the discard.' : 'Your turn. Choose a tile to discard.')
-    : callChoices.length ? 'Choose a call, or pass.' : 'Waiting for the others…');
+    // A call of the player's that another beat is said here, before what
+    // comes next: nothing else on the table tells them why they have no set.
+    : `${overtaken ? `${overtaken} ` : ''}${myTurn ? (confirmDiscards ? 'Your turn. Select a tile, then confirm the discard.' : 'Your turn. Choose a tile to discard.')
+      : callChoices.length ? 'Choose a call, or pass.' : 'Waiting for the others…'}`);
   // The hand takes focus as the turn comes (App) and the tile guide gives the
   // keys, so only a screen reader is told them, wherever they work: with the
   // shortcuts on, on the player's turn, and not on a touch screen.
@@ -88,7 +90,7 @@
     <div class="call-options" data-moves>
       {#each callChoices as choice, index (index)}
         <button class="app-control" class:primary={choice.kind === 'ron' || choice.kind === 'tsumo'} class:win-call={choice.kind === 'ron' || choice.kind === 'tsumo'} data-choice={choice.kind}
-          aria-label={callLabel(choice, robbing)} disabled={busy || Boolean(failure || saveConflict)} onclick={event => press(event, () => choose(choice))}>
+          aria-label={callLabel(choice, robbing)} disabled={busy || Boolean(failure || saveConflict)} onclick={event => press(event, () => choose(choice, pressedByKeyboard(event)))}>
           <span class="call-label">{callLabel(choice, robbing)}</span>
           <span class="call-word">{callLabel(choice, robbing).split(' — ')[0]}</span>
           {#if callTiles(choice, view.pending_discard).length}
@@ -109,6 +111,11 @@
   .calls { display: contents; }
   .call-options { display: flex; flex-wrap: wrap; gap: 8px; }
   .call-options button { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; text-align: left; }
+  /* Brought into view (App), the last button stops clear of the screen's
+     edge, where an iPhone's home bar lies. Held sideways there is no room. */
+  @media (orientation: portrait) {
+    .call-options button { scroll-margin-bottom: max(10px, env(safe-area-inset-bottom)); }
+  }
   .call-label { min-width: 0; overflow-wrap: anywhere; }
   /* The call's word alone, such as Chii, which its name begins with, shown
      in place of the name where there is room for no more (below). */

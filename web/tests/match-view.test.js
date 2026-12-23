@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import init, { Game } from '../src/wasm/riichi.js';
 import { MatchSession } from '../src/lib/session.js';
-import { callLabel, openHands, percent, quadOnOffer, shapeWords, signed, winValue } from '../src/lib/ui.js';
+import { callLabel, endsGame, openHands, overtaken, paymentWords, percent, points, quadOnOffer, shapeWords, signed, unseenTileCounts, waitsLeft, winValue } from '../src/lib/ui.js';
+import { TILE_TYPES } from '../src/lib/tiles.js';
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
 
 test('a win is headlined by what it is worth: a ron by its total, a self-draw by its shares', () => {
@@ -15,6 +16,98 @@ test('a win is headlined by what it is worth: a ron by its total, a self-draw by
   assert.equal(winValue(win('discard', 8000, 0, 0)), '8,000');
   // A counter adds 100 to every share of a self-draw.
   assert.equal(winValue(win('self-draw', 2300, 1100, 600)), '600 / 1,100');
+});
+
+test('a payment is worded by who paid it: shares, the discarder, and whoever is liable for the hand they fed', () => {
+  const win = (by, total, fromDealer = 0, fromEachOther = 0) => ({ by, payments: { total, from_dealer: fromDealer, from_each_other: fromEachOther } });
+  const names = { east: 'East', south: 'you', west: 'West', north: 'North' }, nameOf = seat => names[seat];
+  const paid = (payers, liable = null) => ({ payers: Object.entries(payers).map(([seat, share]) => ({ seat, points: share })), liable });
+  assert.equal(paymentWords(win('self-draw', 6000, 0, 2000), paid({ south: 2000, west: 2000, north: 2000 }), nameOf), '2,000 from each');
+  assert.equal(paymentWords(win('self-draw', 8000, 4000, 2000), paid({ east: 4000, south: 2000, north: 2000 }), nameOf), '4,000 from the dealer and 2,000 from the others');
+  assert.equal(paymentWords(win('discard', 8000), paid({ west: 8000 }), nameOf), '8,000 from West');
+  assert.equal(paymentWords(win('discard', 1300), paid({ south: 1300 }), nameOf), '1,300 from you');
+  // Big Three Dragons: one player had fed the third dragon set. A self-draw
+  // is theirs alone to pay, and its headline is the whole; a ron they share
+  // with the discarder, who is named first.
+  const alone = win('self-draw', 48000, 0, 16000), west = paid({ west: 48000 }, 'west');
+  assert.equal(paymentWords(alone, west, nameOf), '48,000 from West (liable)');
+  assert.equal(winValue(alone, west), '48,000');
+  assert.equal(winValue(alone, paid({ south: 16000, west: 16000, north: 16000 })), '16,000 all');
+  assert.equal(paymentWords(win('discard', 48000), paid({ south: 24000, north: 24000 }, 'south'), nameOf), '24,000 from North and 24,000 from you (liable)');
+});
+
+test('points are written one way in every browser: commas, and the true minus for a debt', () => {
+  assert.equal(points(30000), '30,000');
+  assert.equal(points(0), '0');
+  assert.equal(points(-8800), '−8,800');
+  // The browser's own language would write "30.000" in German.
+  assert.equal(points(1234567), '1,234,567');
+  assert.equal((30000).toLocaleString('de'), '30.000', 'the control: this is what a German browser made of it');
+});
+
+test('the game ends at South 4 unless the dealer deals again', () => {
+  const at = (round, kyoku, outcome, phase = 'over') => ({ round, kyoku, phase, outcome });
+  const draw = (...tenpai) => ({ kind: 'draw', wins: [], tenpai }), win = (...seats) => ({ kind: 'win', wins: seats.map(seat => ({ seat })), tenpai: [] });
+  assert.equal(endsGame(at('south', 4, draw('west'))), true);
+  assert.equal(endsGame(at('south', 4, draw())), true);
+  assert.equal(endsGame(at('south', 4, draw('east', 'west'))), false, 'the dealer waits, and deals again');
+  assert.equal(endsGame(at('south', 4, win('south', 'north'))), true);
+  assert.equal(endsGame(at('south', 4, win('south', 'east'))), false, 'the dealer is among the winners');
+  assert.equal(endsGame(at('south', 3, draw())), false);
+  assert.equal(endsGame(at('east', 4, draw())), false);
+  assert.equal(endsGame(at('south', 4, null, 'act')), false, 'not while it is played');
+});
+
+test('a call that another beat is said by whose it was', () => {
+  const table = (mine, west, phase = 'act') => ({ phase, pending_discard: '7m', seats: [
+    { seat: 'south', melds: mine }, { seat: 'west', melds: west }, { seat: 'north', melds: [] }, { seat: 'east', melds: [] }] });
+  const set = (kind, tile) => ({ kind, tiles: [], claimed_tile: tile }), old = set('pon', '1z');
+  const before = table([], [old], 'call');
+  assert.equal(overtaken(before, table([], [old, set('pon', '7m')])), "West's pon came first.");
+  assert.equal(overtaken(before, table([], [old, set('claimed-kan', '7m'), set('chii', '2s')])), "West's kan came first.");
+  assert.equal(overtaken(before, table([set('chii', '7m')], [old])), '', 'the call was made');
+  assert.equal(overtaken(before, table([], [old, set('pon', '7m')], 'over')), '', 'the result says what happened');
+  assert.equal(overtaken(before, table([], [old, set('pon', '9s')])), '', 'a set made of another tile later');
+  // A quad of the player's own turn claims no tile, and nor does another's.
+  assert.equal(overtaken({ ...before, pending_discard: null }, table([], [old, set('concealed-kan', null)])), '');
+});
+
+test('after a hand is over every tile in sight is counted once, the one it was won on among them', () => {
+  let rons = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const match = new MatchSession(Game, seed, 'club');
+    try {
+      match.advance(false);
+      for (let step = 0; step < 700 && !match.over; step++) {
+        const view = match.view, mine = view.seats[0];
+        if (view.phase === 'over') {
+          const counts = unseenTileCounts(view), win = view.outcome.wins[0], won = view.outcome.wins.length > 0 && win.by === 'discard';
+          const robbed = /robs/.test(view.outcome.line);
+          for (const tile of TILE_TYPES) {
+            let seen = mine.hand.filter(held => held === tile).length + view.dora_indicators.filter(held => held === tile).length;
+            for (const seat of view.seats) {
+              seen += seat.discards.filter(discard => discard.tile === tile && !discard.claimed).length;
+              for (const meld of seat.melds) seen += meld.tiles.filter(held => held === tile).length;
+            }
+            if (won && !robbed && win.winning_tile === tile) seen += 1;
+            assert.equal(counts.get(tile), Math.max(0, 4 - seen), `seed ${seed}: ${tile}`);
+          }
+          assert.deepEqual(waitsLeft(view, counts), view.waits.map(tile => counts.get(tile)));
+          if (won && !robbed) rons++;
+          // Who paid, by the engine: as much as the win is worth.
+          assert.deepEqual(match.winPayers.map(paid => paid.payers.reduce((sum, payer) => sum + payer.points, 0)), view.outcome.wins.map(entry => entry.payments.total));
+          match.apply({ type: 'next' });
+        } else {
+          assert.deepEqual(match.winPayers, []);
+          assert.deepEqual(waitsLeft(view, unseenTileCounts(view)), view.waits_left, 'while it is played the engine counts');
+          const choices = match.choices, choice = choices.find(c => c.kind === 'pass') ?? choices.find(c => c.kind === 'discard' && c.tile === mine.drawn) ?? choices.find(c => c.kind === 'discard') ?? choices[0];
+          match.apply({ type: 'choose', kind: choice.kind, tile: choice.tile ?? null });
+        }
+        match.advance(false);
+      }
+    } finally { match.dispose(); }
+  }
+  assert.ok(rons > 5, `${rons} wins on a discard`);
 });
 
 test('the result sheet, the standings and the advisers share one way of writing their figures', () => {

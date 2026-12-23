@@ -1,4 +1,4 @@
-import { TILE_TYPES, runTiles, sequenceWords, tileWords } from './tiles.js';
+import { SEAT_NAMES, TILE_TYPES, runTiles, sequenceWords, tileWords } from './tiles.js';
 import { playedNetwork } from './trained-network.js';
 
 /** What the page says while it starts, which waits for two things at once:
@@ -121,16 +121,49 @@ export function quadOnOffer(view) {
     && meld.tiles.includes(view.pending_discard))?.kind ?? null;
 }
 
+/** Points as every screen writes them: "30,000", and a debt with the true
+ * minus sign (U+2212), "−8,800". Grouped as English groups them, whatever the
+ * browser's own language: the page is in English, and a German browser wrote
+ * "30.000" for the player beside "30.0k" for an opponent. */
+export function points(value) {
+  return `${value < 0 ? '−' : ''}${Math.abs(value).toLocaleString('en')}`;
+}
+
 /** What a win is worth, as a table announces it, written from the engine's
  * numbers rather than read out of its sentence: a win by discard as its
  * total, a dealer's self-draw as what each of the others pays ("4,000 all"),
  * and anyone else's as each non-dealer's share and then the dealer's
  * ("2,000 / 4,000"). A self-draw's first payment alone is only a part of the
- * hand. Counters are in every figure; riichi bets are not. */
-export function winValue(win) {
+ * hand. Counters are in every figure; riichi bets are not. `paid` is who paid
+ * it (the engine's win_payers): one player who is liable for a self-draw pays
+ * it whole, so it is its total then. */
+export function winValue(win, paid = null) {
   const { total, from_dealer: dealer, from_each_other: each } = win.payments;
-  if (win.by !== 'self-draw') return total.toLocaleString();
-  return dealer ? `${each.toLocaleString()} / ${dealer.toLocaleString()}` : `${each.toLocaleString()} all`;
+  if (win.by !== 'self-draw' || paid?.liable) return points(total);
+  return dealer ? `${points(each)} / ${points(dealer)}` : `${points(each)} all`;
+}
+
+/** Who paid a win and how much, as the result says it under the yaku: "2,000
+ * from each", "4,000 from the dealer and 2,000 from the others", "8,000 from
+ * West". A player who paid because they had fed the winner's Big Three
+ * Dragons or Big Four Winds is said to be liable (EMA section 3.3.7). `paid`
+ * is the engine's win_payers for the win, and `nameOf` names a seat. */
+export function paymentWords(win, paid, nameOf) {
+  if (win.by === 'self-draw' && !paid.liable) {
+    const { from_dealer: dealer, from_each_other: each } = win.payments;
+    return dealer ? `${points(dealer)} from the dealer and ${points(each)} from the others` : `${points(each)} from each`;
+  }
+  // The discarder first, then whoever shares the payment with them.
+  const payers = [...paid.payers].sort((a, b) => Number(a.seat === paid.liable) - Number(b.seat === paid.liable));
+  return payers.map(({ seat, points: share }) => `${points(share)} from ${nameOf(seat)}${seat === paid.liable ? ' (liable)' : ''}`).join(' and ');
+}
+
+/** Whether the hand whose result `view` shows is the game's last: South 4,
+ * unless the dealer deals again, by a win or by waiting at a draw. */
+export function endsGame(view) {
+  if (view?.phase !== 'over' || !view.outcome || view.round !== 'south' || view.kyoku !== 4) return false;
+  const { kind, wins, tenpai } = view.outcome;
+  return !(kind === 'draw' ? tenpai.includes('east') : wins.some(win => win.seat === 'east'));
 }
 
 /** A change of points as a score sheet writes it: "+8,000", "−2,000" with the
@@ -139,7 +172,7 @@ export function winValue(win) {
  * review's list of hands all write a change this one way. */
 export function signed(value) {
   if (value === 0) return '0';
-  return `${value > 0 ? '+' : '−'}${Math.abs(value).toLocaleString()}`;
+  return `${value > 0 ? '+' : ''}${points(value)}`;
 }
 
 /** A weight or a chance from 0 to 1 as a percentage to one decimal place.
@@ -162,7 +195,9 @@ export function fromWaiting(shanten) {
  * before them for a discard it looks past: Play the tile the player picked
  * ("After discarding 7 characters: "), Watch the agent's recommendation
  * ("After the recommended discard: "). Play says a ready hand by its waits
- * instead, and so never asks for "Ready hand". */
+ * once a discard is picked; until then its hand of fourteen is a "Ready
+ * hand", with the way to see the waits where a press would not throw a tile
+ * (PlayerHand). */
 export function shapeWords(shanten) {
   if (shanten < 0) return 'Complete tile shape';
   if (shanten === 0) return 'Ready hand';
@@ -406,12 +441,21 @@ export function analyzeDiscards(engine, choices = []) {
   return hints;
 }
 
+/** The discard the hand was won on, as `view` shows it once it is over: it
+ * lies in the discarder's row marked as claimed, though no set holds it. Null
+ * for any other end; a robbed quad's tile is in the quad. */
+const wonOn = view => {
+  const win = view?.outcome?.wins?.[0];
+  const from = win?.by === 'discard' ? view.seats.find(seat => seat.seat === win.from) : null, last = from?.discards?.at(-1);
+  return last?.claimed && last.tile === win.winning_tile ? last : null;
+};
+
 /** Copies of every tile kind nobody can currently see from the human seat.
  * This is the same public information used for wait width: own concealed
  * tiles, unclaimed discards, all called sets and the exposed dora indicators.
  */
 export function unseenTileCounts(view) {
-  const left = new Map(TILE_TYPES.map(tile => [tile, 4]));
+  const left = new Map(TILE_TYPES.map(tile => [tile, 4])), won = wonOn(view);
   const see = tile => {
     if (!left.has(tile)) return;
     left.set(tile, Math.max(0, left.get(tile) - 1));
@@ -421,11 +465,30 @@ export function unseenTileCounts(view) {
       for (const tile of seat.hand ?? []) see(tile);
       if (seat.drawn) see(seat.drawn);
     }
-    for (const discard of seat.discards ?? []) if (!discard.claimed) see(discard.tile);
+    for (const discard of seat.discards ?? []) if (!discard.claimed || discard === won) see(discard.tile);
     for (const meld of seat.melds ?? []) for (const tile of meld.tiles ?? []) see(tile);
   }
   for (const tile of view?.dora_indicators ?? []) see(tile);
   return left;
+}
+
+/** How many of each of the hand's waits nobody can see, in their order: the
+ * engine's count while the hand is played, and the page's own once it is
+ * over, since the engine's counts a tile won on as unseen. */
+export function waitsLeft(view, counts) {
+  return view?.phase === 'over' && counts.size ? view.waits.map(tile => counts.get(tile) ?? 0) : view?.waits_left ?? [];
+}
+
+/** What the player is told where another player's call beat theirs to a
+ * discard, such as "West's pon came first.", and otherwise ''. `before` is the
+ * view the player called at, and `view` the one play came to. */
+export function overtaken(before, view) {
+  if (!before.pending_discard || view.phase === 'over' || view.seats[0].melds.length > before.seats[0].melds.length) return '';
+  for (const [index, seat] of view.seats.entries()) {
+    const set = index && seat.melds[before.seats[index].melds.length];
+    if (set && set.claimed_tile === before.pending_discard) return `${SEAT_NAMES[seat.seat]}'s ${CALL_WORDS[set.kind].toLowerCase()} came first.`;
+  }
+  return '';
 }
 
 // What each kind of set is called when it is made. A quad is a Kan however

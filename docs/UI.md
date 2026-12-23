@@ -59,6 +59,16 @@ How the table is laid out follows the window, its height as well as its width.
   opened section stays where it was pressed, rather than going to the foot of
   the list.
 
+While the bar stays at the top of the screen, on a phone and in a window zoomed
+to a phone's width, a control that focus brings into view from above stops 64
+pixels down, below it (`app.css`); a screen that sets a distance of its own
+keeps it. A phone's fields have words of 16 pixels at the least, since an
+iPhone zooms the page in at a smaller one. Every menu is drawn by the page, its
+chevron too: Safari's engine lays a light box of its own over one it draws, on
+which the page's ivory words could not be read. In Windows' high contrast the
+tiles keep their own colours, rings and frames, without which a white dragon
+was not there at all, and a pressed mode or filter is outlined.
+
 A window need not be a whole number of pixels wide: at a browser zoom of 125
 per cent, 951 of the screen's pixels are 760.8. The bounds of a phone's width
 and a phone's height held sideways end at 760.98 and 500.98 pixels, in the
@@ -218,6 +228,23 @@ which answers nothing until a hand has ended so. They are no part of its view: a
 saved match is compared with the view word for word as it is restored, so
 anything new there would refuse every match saved before it.
 
+Under the yaku the result says who paid and how much ("2,000 from each", "4,000
+from the dealer and 2,000 from the others", "8,000 from West"). It words that
+itself, from the engine's `win_payers`: a player who had fed the winner's third
+dragon set or fourth wind set pays a self-draw alone and shares a ron with the
+discarder, and is named as liable (EMA section 3.3.7), and the headline of such
+a self-draw is the whole hand. The view's own sentence for a payment stays as
+it was, for the saves compared with it. The riichi bets a draw leaves on the
+table are said to stay for the next winner, or, at South 4 where the dealer does
+not deal again, to go to the winner of the game (section 3.7). Points are
+written one way on every screen, "30,000" and "−8,800" (`points`, ui.js),
+whatever the browser's own language: beside "30.0k", a German browser's
+"30.000" read as thirty.
+
+Pointed at with a mouse, a yaku's explanation lies over what is below it, so
+that nothing moves as the pointer passes over the names; under a finger it
+opens in its place in the list.
+
 Score explanations show the reading the scorer chose, set by set, in normal and
 physical play alike, with the winning tile shown once. A triplet completed by
 ron is shown open and one completed by tsumo concealed, and each dragon or wind
@@ -230,33 +257,47 @@ this keeps the locked wait stable across unrelated draws. Before riichi the
 interface distinguishes the wait before the draw from the wait after a selected
 discard. Discard previews are read-only queries checked against legal actions.
 
+A hand of fourteen that some discard leaves waiting says so, and how to see
+each discard's waits without throwing a tile: by selecting one with **Select
+before discarding** on, and otherwise by the arrow keys, where the hand's keys
+are on. While the hand is furiten it is marked **Furiten · no ron** beside the
+player's name, for as long as it lasts, and a screen reader is told once as it
+begins; that a discard or a riichi would make it so is not said beforehand.
+
+A call the player makes and another player's beats, a chii to a pon, say, is
+said at the head of the turn's prompt until they next choose ("West's pon came
+first."), and the hand's history lists only the call that was made.
+
 Arrow keys skip disabled hand tiles, and the marker follows successful focus.
 After a keyboard discard, the hand regains focus for the next decision unless
-the player has deliberately focused another control, with **Keyboard
-shortcuts in your hand** on or off: with them off, a tile thrown by Enter or
-Space hands focus back to the hand, from which Tab reaches the tiles, rather
-than leaving it on the page; a click leaves focus as the browser does. The confirmation's
+the player has deliberately focused another control, with **Keyboard shortcuts
+in your hand** on or off: with them off, a tile thrown by Enter or Space hands
+focus back to the hand, from which Tab reaches the tiles, rather than leaving
+it on the page; a click leaves focus as the browser does. The confirmation's
 **Discard** and **Cancel** go as they are pressed, and the hand takes focus
 from them too, with the keys on or off, rather than the page. With **Select
-before discarding** on, only the tile a press selected is announced as
-pressed; the arrow keys' marker, drawn the same way, is not. Browser shortcuts
-and other focused controls remain unaffected: a key held down is cancelled in
-the hand only where the hand's keys act on it (Enter, Space, the digits, r and
-t), so a held arrow down, Page Down or Tab still scrolls the page or moves
-focus on. Enter held down presses once in play, on a tile, a call, the
-confirmation's buttons and anything else Enter presses (a button, a summary,
-a link): its repeats would press whatever took the pressed control's place
-or wherever focus went, New game and its confirmation among them. Watch, the
-physical table and the guided game keep a held Enter's repeats, on Undo and
-on a palette's tiles, where nothing takes a pressed button's place.
-Space presses as it is let go, once. A double click presses once too: its second press is let go where the
+before discarding** on, the keys do as a pointer does: Enter, Space or a digit
+selects its tile first, and throws it when pressed again. Only the tile a press
+selected is announced as pressed; the arrow keys' marker, drawn the same way,
+is not. A call's buttons and **Next hand** go as they are pressed too, and hand
+focus to the hand where the keyboard pressed them. Browser shortcuts and other
+focused controls remain unaffected: a key held down is cancelled in the hand
+only where the hand's keys act on it (Enter, Space, the digits, r and t), so a
+held arrow down, Page Down or Tab still scrolls the page or moves focus on.
+Enter held down presses once in play, on a tile, a call, the confirmation's
+buttons and anything else Enter presses (a button, a summary, a link): its
+repeats would press whatever took the pressed control's place or wherever focus
+went, New game and its confirmation among them. Watch, the physical table and
+the guided game keep a held Enter's repeats, on Undo and on a palette's tiles,
+where nothing takes a pressed button's place. Space presses as it is let go,
+once. A double click presses once too: its second press is let go where the
 first has already acted, since the next decision is drawn where the last one
-was (on a tile only while Select before discarding is off; with it on, a
-second press on the selected tile is how it is thrown). The browser tells a
-double click by its second press alone, so two deliberate presses at the same
-spot inside the system's double-click time are one press too: throwing the
-drawn tile turn after turn against Club, the second turn's press is let go and
-must be made again. That is accepted as the price of one move a press.
+was (on a tile only while Select before discarding is off; with it on, a second
+press on the selected tile is how it is thrown). The browser tells a double
+click by its second press alone, so two deliberate presses at the same spot
+inside the system's double-click time are one press too: throwing the drawn
+tile turn after turn against Club, the second turn's press is let go and must
+be made again. That is accepted as the price of one move a press.
 
 The turn's prompt shows its sentence alone ("Your turn. Choose a tile to
 discard."), with no line about the keys: the hand takes focus as the turn
@@ -321,6 +362,11 @@ as before. Club taken after a failure is not a stand-in either: it becomes the
 stored table, as before.
 
 ### The hand's review
+
+On a phone the result can always be put aside for the table, by the button that
+opens the hand's review and, once that is open or where there is none, as in
+Agent watch, by **View table**, which does only that; the chip brings the result
+back. At 400 per cent zoom its buttons scroll with it rather than cover it.
 
 **View table / my hand** on a hand's result opens the hand's review, **Your
 hand, looked at again**, below the result, as **Review final hand** does on the
@@ -676,22 +722,23 @@ between the step bar and the decision ("Hands · Flagged (46)"). The decision is
 the table as it stood, every hand face up by default, the player's own seat and
 Trained AI's view. No list of cards stands between the player and a decision,
 and no **Back to the list** between one decision and another; **Back to the
-standings** is the screen's one way out. The hand review reviews one hand and
-is gone at the next deal; this one is rebuilt for the whole game. On a phone
-the final hand's result is a sheet that steps aside for the standings as the
-game ends, and that its chip brings back over them, so the sheet offers the
-review too, as it offers the game's file. The sheet steps aside whenever the
-review opens, as it does for the hand's review, whichever button opened it: its
-own, or the standings' own, which it covers but a keyboard or a screen reader
-can still reach. **Back to the standings** then lands on the standings,
-uncovered, with focus on their own **Review whole game**, and the result is a
-tap away on its chip, which a keyboard reaches after the standings' buttons.
-The chip goes as it brings the result back, so focus goes to the result, as
-when it first appeared, rather than to the page. Up to 480 pixels wide the
-sheet's buttons take their short labels, **Review hand**, **Save hand**,
-**Review game** and **Save game**. Measured in Chromium, they then take two
-rows over the result from 360 pixels up with Windows' fonts and from 390 with
-one as wide as Verdana, and three on narrower screens.
+standings** is the screen's one way out, and the browser's Back, which on a
+phone would have left the site and lost the review, does the same. The hand
+review reviews one hand and is gone at the next deal; this one is rebuilt for
+the whole game. On a phone the final hand's result is a sheet that steps aside
+for the standings as the game ends, and that its chip brings back over them, so
+the sheet offers the review too, as it offers the game's file. The sheet steps
+aside whenever the review opens, as it does for the hand's review, whichever
+button opened it: its own, or the standings' own, which it covers but a
+keyboard or a screen reader can still reach. **Back to the standings** then
+lands on the standings, uncovered, with focus on their own **Review whole
+game**, and the result is a tap away on its chip, which a keyboard reaches
+after the standings' buttons. The chip goes as it brings the result back, so
+focus goes to the result, as when it first appeared, rather than to the page.
+Up to 480 pixels wide the sheet's buttons take their short labels, **Review
+hand**, **Save hand**, **Review game** and **Save game**. Measured in Chromium,
+they then take two rows over the result from 360 pixels up with Windows' fonts
+and from 390 with one as wide as Verdana, and three on narrower screens.
 
 **After every hand.** Until the game is over, every hand's result offers
 **Review game so far** (**Review game** up to 480 pixels wide) after the hand's

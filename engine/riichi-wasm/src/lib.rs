@@ -391,6 +391,24 @@ pub struct OutcomeView {
     pub changes: Vec<i32>,
 }
 
+/// Who paid one winner, for the page to say.
+#[derive(Serialize)]
+pub struct WinPayersView {
+    /// Each player who paid, from East round, and how much: counters
+    /// included, riichi bets not.
+    pub payers: Vec<PayerView>,
+    /// The seat among them that paid because it had fed the winner's Big
+    /// Three Dragons or Big Four Winds (EMA section 3.3.7).
+    pub liable: Option<String>,
+}
+
+/// One player's payment.
+#[derive(Serialize)]
+pub struct PayerView {
+    pub seat: String,
+    pub points: i32,
+}
+
 /// A hand laid open at an exhaustive draw (EMA section 3.4.2).
 #[derive(Serialize)]
 pub struct TenpaiHandView {
@@ -1096,10 +1114,9 @@ impl Game {
                 .unwrap_or(Call::Pass);
             self.asking.retain(|other| *other != seat);
             self.gathered.push((seat, call));
-            self.note_call(seat, call);
             if self.asking.is_empty() {
                 let answers = std::mem::take(&mut self.gathered);
-                self.hand.resolve_calls(&answers).map_err(refused)?;
+                self.settle_calls(&answers)?;
             }
             return Ok(());
         }
@@ -1132,12 +1149,7 @@ impl Game {
                     answers.push((*seat, call));
                 }
             }
-            self.hand.resolve_calls(&answers).map_err(refused)?;
-            for (seat, call) in &answers {
-                if self.asking.contains(seat) {
-                    self.note_call(*seat, *call);
-                }
-            }
+            self.settle_calls(&answers)?;
         }
         self.asking.clear();
         self.gathered.clear();
@@ -1175,10 +1187,9 @@ impl Game {
             let call = self.bots[player].call(&self.hand, seat, calls);
             self.asking.retain(|who| *who != seat);
             self.gathered.push((seat, call));
-            self.note_call(seat, call);
             if self.asking.is_empty() {
                 let answers = std::mem::take(&mut self.gathered);
-                self.hand.resolve_calls(&answers).map_err(refused)?;
+                self.settle_calls(&answers)?;
             }
         }
         Ok(())
@@ -1309,6 +1320,33 @@ impl Game {
             furiten: player.is_furiten(),
             safe: self.safe_tiles(),
         }
+    }
+
+    /// Who paid each winner of the finished hand, in the order the outcome
+    /// names them; none where nobody won. Like `tenpai_hands` it is no part
+    /// of `view`, whose own words for a payment (`WinView::payment`) stay for
+    /// the saves compared with them, and name no liability.
+    pub fn win_payers(&self) -> Result<JsValue, JsValue> {
+        serde_wasm_bindgen::to_value(&self.payers())
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    fn payers(&self) -> Vec<WinPayersView> {
+        self.hand
+            .win_shares()
+            .into_iter()
+            .map(|win| WinPayersView {
+                payers: Wind::ALL
+                    .into_iter()
+                    .filter(|seat| win.shares[seat.index()] > 0)
+                    .map(|seat| PayerView {
+                        seat: wind_name(seat).to_string(),
+                        points: win.shares[seat.index()],
+                    })
+                    .collect(),
+                liable: win.liable.map(|seat| wind_name(seat).to_string()),
+            })
+            .collect()
     }
 
     /// The hands laid open at an exhaustive draw, in the order the outcome
@@ -1463,10 +1501,7 @@ impl Game {
                             (*seat, self.bots[who].call(&self.hand, *seat, calls))
                         })
                         .collect();
-                    for (seat, call) in &answers {
-                        self.note_call(*seat, *call);
-                    }
-                    self.hand.resolve_calls(&answers).map_err(refused)?;
+                    self.settle_calls(&answers)?;
                 }
             }
         }
@@ -1539,14 +1574,7 @@ impl Game {
                     }
                     self.asking.clear();
                     self.gathered.clear();
-                    // Every answer is said, the player's first, as play_on
-                    // and begin_mixed_calls say theirs: a bot's call or win
-                    // on a discard the player answered too is still part of
-                    // the hand's history.
-                    for (seat, answer) in &answers {
-                        self.note_call(*seat, *answer);
-                    }
-                    self.hand.resolve_calls(&answers).map_err(refused)?;
+                    self.settle_calls(&answers)?;
                 }
                 // Retain the decision once, before other claims resolve it.
                 // Even a pass or a pon superseded by ron belongs in the review.
@@ -2047,7 +2075,6 @@ impl Game {
         self.gathered.clear();
         if let Some(call) = human {
             self.gathered.push((self.seat, call));
-            self.note_call(self.seat, call);
         }
         for (seat, calls) in offered {
             if *seat == self.seat {
@@ -2059,12 +2086,11 @@ impl Game {
                 let who = self.hand_seating[seat.index()];
                 let call = self.bots[who].call(&self.hand, *seat, calls);
                 self.gathered.push((*seat, call));
-                self.note_call(*seat, call);
             }
         }
         if self.asking.is_empty() {
             let answers = std::mem::take(&mut self.gathered);
-            self.hand.resolve_calls(&answers).map_err(refused)?;
+            self.settle_calls(&answers)?;
         }
         Ok(())
     }
@@ -2241,16 +2267,21 @@ impl Game {
         self.log.push(format!("{name} {what}"));
     }
 
-    /// A seat's answer to the tile on the table, unless it passed. Noted
-    /// before the answers are resolved, or after a win on a quad, so a quad
-    /// being declared is still marked: a win on it robs the quad, as the
-    /// result says, rather than taking a discard (EMA section 3.3.13).
-    fn note_call(&mut self, seat: Wind, call: Call) {
-        match call {
-            Call::Pass => {}
-            Call::Ron if self.hand.robbable_quad.is_some() => self.note(seat, "robs the quad"),
-            _ => self.note(seat, &describe_call(call).label),
+    /// Settles every seat's answer to the tile on the table, and notes those
+    /// that took it: a chii that another player's pon beat was never made,
+    /// and in the history it read as if it had been. A win on a quad being
+    /// declared robs it, as the result says, rather than taking a discard
+    /// (EMA section 3.3.13).
+    fn settle_calls(&mut self, answers: &[(Wind, Call)]) -> Result<(), JsValue> {
+        let robbing = self.hand.robbable_quad.is_some();
+        self.hand.resolve_calls(answers).map_err(refused)?;
+        for (seat, call) in riichi_core::game::standing_answers(answers) {
+            match call {
+                Call::Ron if robbing => self.note(seat, "robs the quad"),
+                _ => self.note(seat, &describe_call(call).label),
+            }
         }
+        Ok(())
     }
 }
 
@@ -3092,6 +3123,40 @@ mod ui_review_tests {
         assert_eq!(game.log, ["West calls a triplet"]);
     }
 
+    /// EMA section 3.3.1: a triplet comes before a sequence, so the player's
+    /// chii was never made, and the history does not say it was.
+    #[test]
+    fn a_call_another_beat_is_not_in_the_history() {
+        let mut game = Game::new(287.0, Some("club".into()));
+        game.player = 1;
+        game.seat = Wind::South;
+        game.hand_seating = [0, 1, 2, 3];
+        let hands = [
+            "5678m268p2358s345z",
+            "56m123456789p11z",
+            "77m159p159s12345z",
+            "147m147p147s1234z",
+        ];
+        for (index, text) in hands.iter().enumerate() {
+            game.hand.players[index].hand = text.parse().unwrap();
+            game.hand.players[index].discards.clear();
+        }
+        // West answers with the triplet: the answer is put to the engine as
+        // a bot's would be, whatever a bot would rather do.
+        let seven: Tile = "7m".parse().unwrap();
+        game.hand.turn = Wind::East;
+        game.hand.phase = Phase::Act;
+        game.hand.drawn = Some(seven);
+        game.hand.first_turns_unbroken = false;
+        game.hand.act(Action::Discard(seven)).unwrap();
+        let chii = Call::Chii("5m".parse().unwrap());
+        game.settle_calls(&[(Wind::South, chii), (Wind::West, Call::Pon)])
+            .unwrap();
+        assert!(game.hand.players[Wind::South.index()].melds.is_empty());
+        assert_eq!(game.hand.players[Wind::West.index()].melds.len(), 1);
+        assert_eq!(game.log, ["West calls a triplet"]);
+    }
+
     /// A whole-game review asks for the numbers of moves the player did not
     /// make. The move they made gets its note's own numbers, every other
     /// move open at the turn gets its own, a response to a discard has none,
@@ -3189,6 +3254,45 @@ mod game_log_tests {
                 .expect("the player chose a legal move");
         }
         panic!("the game did not finish");
+    }
+
+    /// The page words a payment from who paid it, so those must be the
+    /// payments the hand was settled by.
+    #[test]
+    fn every_win_names_who_paid_it_and_how_much() {
+        let (mut wins, mut drawn) = (0, 0);
+        for seed in 1..=4u32 {
+            let mut game = Game::new(f64::from(seed), Some("club".into()));
+            play_whole_game(&mut game, |game| {
+                let paid = game.payers();
+                let Some(Outcome::Win { winners, discarder }) = &game.hand.outcome else {
+                    assert!(paid.is_empty(), "seed {seed}");
+                    return;
+                };
+                assert_eq!(paid.len(), winners.len(), "seed {seed}");
+                for ((winner, score), win) in winners.iter().zip(&paid) {
+                    let total: i32 = win.payers.iter().map(|payer| payer.points).sum();
+                    assert_eq!(total, score.payments.total as i32, "seed {seed}");
+                    let seats: Vec<&str> = win.payers.iter().map(|payer| &*payer.seat).collect();
+                    let expected: Vec<&str> = Wind::ALL
+                        .into_iter()
+                        .filter(|seat| match discarder {
+                            Some(from) => seat == from,
+                            None => seat != winner,
+                        })
+                        .map(wind_name)
+                        .collect();
+                    assert_eq!(seats, expected, "seed {seed}");
+                    assert!(win.liable.is_none(), "seed {seed}");
+                    wins += 1;
+                    drawn += usize::from(discarder.is_none());
+                }
+            });
+        }
+        assert!(
+            wins > drawn && drawn > 0,
+            "{wins} wins, {drawn} by self-draw"
+        );
     }
 
     /// EMA section 3.4.2: at an exhaustive draw every waiting hand is laid

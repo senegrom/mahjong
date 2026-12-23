@@ -24,7 +24,7 @@
   import { policyRuntime, reportRuntime } from './lib/gpu-batches.js';
   import { watchModelAvailability } from './lib/model-availability.js';
   import { MatchSession, readSettings, writeSettings } from './lib/session.js';
-  import { MEANWHILE_AFTER_MS, RELOAD_TO_CONTINUE, RESULT_SHEET, acceptsHandKey, handKeyActs, heldPress, land, moveHandFocus, openHands, pressedByKeyboard, repeatedClick, startupWords,
+  import { MEANWHILE_AFTER_MS, RELOAD_TO_CONTINUE, RESULT_SHEET, acceptsHandKey, handKeyActs, heldPress, endsGame, land, moveHandFocus, openHands, overtaken, pressedByKeyboard, repeatedClick, startupWords,
     waitIsDownload, waitingNote } from './lib/ui.js';
   import { MatchStore } from './lib/save-store.js';
   import { gameFileName, matchLabels, playerNames, saveLogFile } from './lib/game-log.js';
@@ -112,6 +112,10 @@
   // The hands the waiting players lay open at an exhaustive draw, which the
   // result shows and the table turns face up; none at any other time.
   let tenpaiHands = $state.raw([]);
+  // Who paid each win of the hand just ended, for the result to say.
+  let winPayers = $state.raw([]);
+  // Whose call beat the player's last one to its tile, until they next choose.
+  let beaten = $state('');
   // How many hands the game's log holds: the finished ones only.
   let loggedHands = $state(0);
   let notes = $state(null);
@@ -278,10 +282,11 @@
       const buttons = [...section.querySelectorAll('.call-options button')];
       if (!buttons.length) return;
       const boxes = buttons.map(button => button.getBoundingClientRect());
+      const room = parseFloat(getComputedStyle(buttons[0]).scrollMarginBottom) || 0;
       const top = Math.min(...boxes.map(box => box.top)), bottom = Math.max(...boxes.map(box => box.bottom));
       const gentle = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       const behavior = gentle ? 'auto' : 'smooth';
-      if (bottom > window.innerHeight || top < 0) {
+      if (bottom + room > window.innerHeight || top < 0) {
         buttons[boxes.findIndex(box => box.bottom === bottom)].scrollIntoView({ block: 'end', behavior });
         return;
       }
@@ -332,6 +337,7 @@
     pendingOpponent = owner.pendingOpponent;
     standings = owner.over ? owner.engine.standings() : null;
     tenpaiHands = view.phase === 'over' ? owner.tenpaiHands : [];
+    winPayers = view.phase === 'over' ? owner.winPayers : [];
     loggedHands = owner.engine.game_log_hands();
     if (!thinking) loadNote = '';
   }
@@ -556,6 +562,7 @@
     matchStore.newMatch();
     picked = null;
     selected = null;
+    beaten = '';
     notes = null;
     failures = { result: '', standings: '', export: '' };
     standingsFailures = 0;
@@ -603,20 +610,24 @@
 
   function canDiscard(tile) { return !busy && !failure && !saveConflict && discardChoices.some((choice) => choice.tile === tile); }
 
-  // A move made from the hand hands focus back to the hand as the turn comes
-  // back: with the hand's keys on, for its arrows and Enter; and with them
-  // off where the tile was pressed by keyboard, whose player would otherwise
-  // tab back from the page every turn (`byKeyboard`). The pressed tile was
-  // disabled while the opponents played, which dropped focus to the page.
+  // A move made from the hand, or from the buttons of a call, hands focus to
+  // the hand as the next decision comes: with the hand's keys on, for its
+  // arrows and Enter; and with them off where the keyboard pressed it, whose
+  // player would otherwise tab back from the page every time (`byKeyboard`).
+  // The pressed tile was disabled while the opponents played, and a call's
+  // button goes with the call, which dropped focus to the page.
   async function choose(choice, byKeyboard = false) {
     if (!session || busy) return;
-    const owner = session;
-    const fromHand = handElement?.contains(document.activeElement);
+    const owner = session, before = $state.snapshot(view);
+    const held = handElement?.contains(document.activeElement) || callElement?.contains(document.activeElement);
     picked = null;
     selected = null;
+    beaten = '';
     await owner.choose(choice);
     await tick();
-    if (session !== owner || owner.closed || !fromHand || busy || failure || saveConflict || !myTurn) return;
+    if (session !== owner || owner.closed || failure || saveConflict) return;
+    if (['chii', 'pon', 'kan'].includes(choice.kind)) beaten = overtaken(before, view);
+    if (!held || busy || view.phase === 'over') return;
     if ((!shortcuts || touch) && !byKeyboard) return;
     const active = document.activeElement;
     if (active === document.body || handElement?.contains(active)) handElement?.focus({ preventScroll: true });
@@ -650,6 +661,17 @@
     await tick();
     const active = document.activeElement;
     if (!active || active === document.body) handElement?.focus({ preventScroll: true });
+  }
+
+  // A tile pressed by its key: with Select before discarding on, the first
+  // press selects it and a second throws it, as presses of a pointer do.
+  function pressTile(index) {
+    const tile = handTiles[index];
+    if (!canDiscard(tile)) return;
+    if (!confirmDiscards || selected === index) { discard(tile, true); return; }
+    picked = null;
+    handElement?.querySelector(`[data-hand-index="${index}"]`)?.focus({ preventScroll: true });
+    selected = index;
   }
 
   function syncHandFocus(event) {
@@ -694,22 +716,22 @@
       const index = focused ? Number(focused.dataset.handIndex) : picked;
       if (index !== null && canDiscard(handTiles[index])) {
         event.preventDefault();
-        discard(handTiles[index]);
+        pressTile(index);
       }
       return;
     }
     if (/^[1-9]$/.test(event.key)) {
-      const tile = me.hand[Number(event.key) - 1];
-      if (tile) { event.preventDefault(); discard(tile); }
+      const index = Number(event.key) - 1;
+      if (me.hand[index]) { event.preventDefault(); pressTile(index); }
     } else if (event.key === '0' && me.drawn) {
       event.preventDefault();
-      discard(me.drawn);
+      pressTile(me.hand.length);
     } else if (event.key.toLowerCase() === 'r') {
       const first = callElement?.querySelector('[data-choice="riichi"]');
       if (first) { event.preventDefault(); first.focus(); }
     } else if (event.key.toLowerCase() === 't') {
       const tsumo = choices.find((choice) => choice.kind === 'tsumo');
-      if (tsumo) { event.preventDefault(); void choose(tsumo); }
+      if (tsumo) { event.preventDefault(); void choose(tsumo, true); }
     }
   }
 
@@ -776,6 +798,7 @@
     const owner = session, byKeyboard = pressedByKeyboard(event);
     picked = null;
     selected = null;
+    beaten = '';
     // The next deal's trained opponents ask the same network as the review
     // of the game so far, which answers one question at a time, and they go
     // first: the review stops, keeping every hand it has reviewed, and goes
@@ -792,6 +815,11 @@
     // go with that hand all the same, by what the engine did: kept, they
     // would open as the next result's review, of a hand no longer there.
     if (owner.commands.length > recorded && !owner.over) { notes = null; failures.result = ''; }
+    if (advanced && !owner.over && byKeyboard) {
+      // The button went with the result, and focus with it, to the page.
+      await tick();
+      if (session === owner && !failure && (!document.activeElement || document.activeElement === document.body)) handElement?.focus({ preventScroll: true });
+    }
     if (!advanced || !owner.over) return;
     // A game whose every hand was reviewed as it was played joins the trend
     // as it ends, rather than whenever its review is next opened, which may
@@ -925,9 +953,22 @@
       replayFailure = `${NOT_REPLAYED} ${error?.message ?? error}. Your saved match is unchanged.`;
       return false;
     }
+    // The review fills the page as one of its own would, so the browser's
+    // Back closes it, rather than leaving the site and every answer it has.
+    history.scrollRestoration = 'manual';
+    history.pushState({ review: true }, '');
     reviewingGame = true;
     return true;
   }
+  // The entry the review added, taken away again as it closes by itself.
+  function leaveReviewEntry() { if (history.state?.review) history.back(); }
+  onMount(() => {
+    // A page loaded again with the review open has the entry and no review.
+    if (history.state?.review) history.replaceState(null, '');
+    const back = () => { if (reviewingGame) void closeGameReview(); };
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  });
   // Offered wherever a hand's result is shown (`line`): any hand's result,
   // and once the match is over the standings, beside which the last hand
   // stays on the table, and on a phone the final result over them. Not while
@@ -952,6 +993,7 @@
   async function closeGameReview() {
     const over = Boolean(session?.over);
     reviewingGame = false;
+    leaveReviewEntry();
     await tick();
     const button = document.querySelector(over ? '.standings [data-review-game]' : '.screen [data-review-game]');
     button?.focus({ preventScroll: true });
@@ -963,10 +1005,20 @@
     matchInsight = null;
     matchReview?.dispose();
     matchReview = null;
+    if (reviewingGame) leaveReviewEntry();
     reviewingGame = false;
     reviewPlace = null;
     reviewRevealed = {};
   }
+
+  // The mode in the address is where the page opened, and goes as the player
+  // leaves it: a reload from Play would open Watch again.
+  $effect(() => {
+    const address = new URL(location.href), named = address.searchParams.get('mode');
+    if (!named || named === mode) return;
+    address.searchParams.delete('mode');
+    history.replaceState(history.state, '', address);
+  });
 
   // Watch, Guided and Physical play ask the same network, and go first.
   $effect(() => {
@@ -1018,6 +1070,10 @@
           <button class="app-control" onclick={continueClub} disabled={busy}>{difficulty === 'custom' ? 'Use Club for all Trained opponents' : 'Continue with Club opponents'}</button>
           <button class="app-control" onclick={() => startFresh()} disabled={!ready || Boolean(saveConflict)}>New game</button>
         </div>
+      {:else if ready && !session && !saveConflict}
+        <!-- A match that could not be restored: on a phone the page's own New
+             game is inside the settings. -->
+        <div class="recovery-actions"><button class="app-control" onclick={() => startFresh()}>New game</button></div>
       {/if}
     </section>
   {/if}
@@ -1046,7 +1102,7 @@
 
       <div class="play-area" class:ended={view.phase === 'over' || Boolean(standings)}>
         <PlayerHand {view} engine={session?.engine} closed={session?.closed ?? false}
-          {hints} {busy} blocked={Boolean(failure || saveConflict)} {discardChoices} {confirmDiscards} {picked} {selected}
+          {hints} keys={shortcuts && !touch} {busy} blocked={Boolean(failure || saveConflict)} {discardChoices} {confirmDiscards} {picked} {selected}
           {canDiscard} {selectTile} {syncHandFocus} bind:handElement controls={choicesInSeat ? controls : null} />
 
         {#if !choicesInSeat}{@render controls()}{/if}
@@ -1066,7 +1122,7 @@
               failure={saveConflict ? RELOAD_TO_CONTINUE : failures.standings} blocked={Boolean(saveConflict)} bind:heading={standingsHeading} />
           {/if}
           {#if view.phase === 'over' && view.outcome}
-            <ScoreScreen outcome={view.outcome} seats={view.seats} {tenpaiHands} dora={shownDora} {hints} {busy}
+            <ScoreScreen outcome={view.outcome} seats={view.seats} {tenpaiHands} {winPayers} lastHand={endsGame(view)} dora={shownDora} {hints} {busy}
               bets={view.riichi_sticks ?? 0} onnext={nextHand} blocked={Boolean(saveConflict)}
               onreview={showReview} reviewed={notes !== null} failure={saveConflict ? RELOAD_TO_CONTINUE : failures.result} onlog={saveLog} ongame={() => saveGame('result')}
               ongamereview={() => reviewGame('result')} gameReviewOpen={reviewingGame} {standingsFocused} {standingsFailures} finalHand={Boolean(standings)}
@@ -1078,7 +1134,7 @@
             <TurnChoices {view} {shownDora} {busy} {thinking} {failure} {saveConflict}
               loadNote={waitingNote(loadNote, offline, { held: workerHolds })} onclub={offerMeanwhile ? playClubMeanwhile : null}
               {pendingOpponent} {myTurn} {confirmDiscards} {shortcuts} {touch}
-              {selectedTile} {callChoices} {choose} discard={tile => confirmation(() => discard(tile))}
+              {selectedTile} {callChoices} {choose} overtaken={beaten} discard={tile => confirmation(() => discard(tile))}
               oncancel={() => confirmation(() => { selected = null; })} />
           {/if}
         </section>
@@ -1086,7 +1142,10 @@
 
       <details class="history">
         <summary>Hand history · {log.length} event{log.length === 1 ? '' : 's'}</summary>
-        <section class="log" aria-label="what happened, oldest first">
+        <!-- A list that scrolls, which a keyboard scrolls only with focus in
+             it: Safari gives such a box none by itself. -->
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+        <section class="log" aria-label="what happened, oldest first" tabindex="0">
           {#each log as line, index (index)}<p>{line}</p>{/each}
         </section>
       </details>

@@ -1,6 +1,6 @@
 <script>
   import { tick, untrack } from 'svelte';
-  import { placeLabel, signed } from './ui.js';
+  import { placeLabel, points, signed } from './ui.js';
   import { SEAT_NAMES as NAMES } from './tiles.js';
   /**
    * Where everybody finished. A game is played for placement rather than
@@ -74,7 +74,7 @@
         <tr class:you={row.you}>
           <td>{placeLabel(row)}</td>
           <td>{row.you ? playerLabel : NAMES[row.seat]}</td>
-          <td class="number">{row.score.toLocaleString()}</td>
+          <td class="number">{points(row.score)}</td>
           <td class="number" class:up={row.uma > 0} class:down={row.uma < 0}>
             {signed(row.uma)}
           </td>
