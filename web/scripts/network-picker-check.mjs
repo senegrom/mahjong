@@ -288,7 +288,9 @@ try {
     const seen = {}, menus = {};
     for (const width of [390, 360, 320]) {
       await page.setViewport({ width, height: 800, isMobile: true, hasTouch: true });
-      await page.waitForFunction(() => getComputedStyle(document.querySelector('.score-short')).display !== 'none');
+      // The first change, to a touch screen, loads the page again, whose table
+      // may not be drawn yet; a wait whose function throws never ends.
+      await page.waitForFunction(() => { const score = document.querySelector('.score-short'); return score && getComputedStyle(score).display !== 'none'; });
       // The narrowest phones have a header of their own. Under reduced motion
       // a change of style is in effect a frame late (app.css), and read before
       // it the menu had the room of the width before (in CI, on main).
