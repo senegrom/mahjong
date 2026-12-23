@@ -45,11 +45,12 @@ function won(seed){const m=make(seed);try{finishHand(m);return m.snapshot();}fin
 const initial=fixture(11),riichi=fixture(31,[['riichi','8m']]);
 const beforeRiichi=fixture(81,[['discard','9s'],['discard','5z']]);
 const waiting=fixture(81,[['discard','9s'],['discard','5z'],['riichi','2z']]);
-// The same hand played on to its result: every discard after the riichi was
-// the only move, nine of the hand's thirteen decisions.
-const riichiWon=(()=>{
- const m=make(81);
- try{for(const [kind,tile] of [['discard','9s'],['discard','5z'],['riichi','2z']])step(m,kind,tile);finishHand(m);return m.snapshot();}
+// Another hand, in riichi to its end: every discard after the declaration was
+// the only move, nine of its twenty decisions, and Club differs with two of
+// the rest, the first of them one step further from waiting.
+const riichiKept=(()=>{
+ const m=make(31);
+ try{step(m,'discard','9s');finishHand(m);return m.snapshot();}
  finally{m.dispose();}
 })();
 const wins=[3,16,248].map(won);
@@ -1030,12 +1031,12 @@ try{
  // line says so in place of an adviser's answer, kept back or not. Club's
  // notes do not say which moves those were: the page asks the engine.
  await check('the hand\'s notes leave an only move out of the decisions matched and say so on its line, and a keyboard scrolls their list',async()=>{
-  const m=MatchSession.restore(Game,JSON.stringify(riichiWon));let expected;
+  const m=MatchSession.restore(Game,JSON.stringify(riichiKept));let expected;
   try{expected=m.engine.review().map((note,index)=>({only:m.engine.review_choices(index).length===1,agreed:note.agreed}));}finally{m.dispose();}
   const only=expected.filter(row=>row.only).length,counted=expected.length-only,matched=expected.filter(row=>!row.only&&row.agreed).length;
   assert.ok(only>0&&counted>1&&matched>0&&matched<counted,`a hand with only moves, and decisions Club agrees and differs with: ${JSON.stringify(expected)}`);
   for(const hideMove of [false,true]){
-   const p=await open(riichiWon,{reduced:true,hideMove}),where=hideMove?'with the answers kept back':'with the answers shown';
+   const p=await open(riichiKept,{reduced:true,hideMove}),where=hideMove?'with the answers kept back':'with the answers shown';
    await p.waitForFunction(()=>document.activeElement?.matches('.screen'));
    const button=await resultButton(p,'View table / my hand');await button.focus();await p.keyboard.press('Enter');
    await p.waitForSelector('.review .summary');
