@@ -19,14 +19,16 @@ import { renamedRequests, watchRenamedRequests } from './renamed-requests.mjs';
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
 const web = fileURLToPath(new URL('../', import.meta.url)), dist = resolve(web, 'dist'), output = resolve(web, 'test-results');
 const networkUrl = `${MANIFEST.origin}/${MANIFEST.object}`;
-const match = new MatchSession(Game, 1, 'club');
+const match = new MatchSession(Game, 51, 'club');
 let snapshot, notes, first, choices, translations, reachTranslations, masks, reachMasks;
 try {
-  // The player follows Club, and declares a riichi, after which each draw is
-  // an only move.
+  // The player throws the first tile they may, which leaves Trained AI much
+  // to hesitate over, and declares a riichi, one of four, after which each
+  // draw is an only move.
   match.advance(false);
   for (let n = 0; n < 250 && match.view.phase !== 'over'; n++) {
-    const choice = match.engine.agent_pick('club');
+    const choice = match.choices.find(c => ['ron', 'tsumo', 'riichi'].includes(c.kind))
+      ?? match.choices.find(c => c.kind === 'pass') ?? match.choices.find(c => c.kind === 'discard') ?? match.choices[0];
     match.apply({ type: 'choose', kind: choice.kind, tile: choice.tile ?? null }); match.advance(false);
   }
   assert.equal(match.view.phase, 'over');
