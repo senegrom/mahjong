@@ -526,6 +526,31 @@ test('a runtime owed to a worker that came late is saved when that worker takes 
   assert.match(panel(c.state()), /Offline: game \+ AI ready/);
 });
 
+test('a runtime whose worker came only while the network was arriving is saved once the network is in hand', async () => {
+  for (const late of ['the install outlasted the page\'s wait', 'the first install failed, and the next did not']) {
+    const slow = late.startsWith('the install');
+    const c = coordinator({ registered: false, coreReady: true, installs: true, controlled: !slow, impatient: true, held: false });
+    let arrive;
+    c.faults.transfer = () => new Promise(done => { arrive = done; });
+    const job = c.api.prepareOfflineAi();
+    if (!slow) {
+      await until(() => c.state().installing, 'the install runs');
+      c.finishInstall('redundant');
+      await until(() => c.retries.length === 1 && !c.state().installing, 'the page plans another');
+      c.retries.shift().fn();
+      await until(() => c.registrations() === 2 && c.state().installing, 'and starts it');
+    } else assert.equal(await c.api.startOffline(), null, 'the page stopped waiting');
+    c.finishInstall('activated');
+    if (slow) c.claim();
+    await until(() => c.state().coreReady, `${late}: the worker is there`);
+    assert.deepEqual([c.state().network, c.calls.includes('MAHJONG_PREPARE_AI')], ['downloading', false]);
+    arrive();
+    assert.equal((await job)?.aiReady, true, late);
+    assert.match(panel(c.state()), /Offline: game \+ AI ready/);
+    assert.deepEqual([c.saves.length, c.calls.filter(call => call === 'MAHJONG_PREPARE_AI').length], [1, 1]);
+  }
+});
+
 test('where nothing can be saved the page leaves the network to the opponent\'s worker', async () => {
   // A browser without service workers, and one where they are switched off:
   // the name is there and what it gives is not, as in a private window, and

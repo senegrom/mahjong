@@ -555,7 +555,7 @@ async function saveTrained(handOver, live, end) {
   // on a first visit after its install, which the network does not wait for.
   // This adds only the runtime. Core preparation has its own automatic
   // startup/reconnect path and is not opt-in.
-  const runtime = (async () => {
+  const saveRuntime = async () => {
     if (!(await startOffline())) return null;
     const info = await withNetwork(await request('MAHJONG_STATUS'));
     if (live()) update(info);
@@ -563,8 +563,9 @@ async function saveTrained(handOver, live, end) {
     saving();
     await request('MAHJONG_PREPARE_AI');
     return info;
-  })();
+  };
   // Judged below, once the network is in hand.
+  const runtime = saveRuntime();
   runtime.catch(() => {});
   try {
     // Storage that refuses, the network or the runtime, leaves online play
@@ -602,7 +603,12 @@ async function saveTrained(handOver, live, end) {
     had = true;
     handOver(handed);
     let info = null;
-    try { info = await runtime; } catch (error) {
+    try {
+      info = await runtime;
+      // An install too slow for the page's wait, or that failed once, may
+      // have ended well while the network arrived: its worker is there now.
+      if (!info && worker) info = await saveRuntime();
+    } catch (error) {
       if (error.name !== 'NetworkStorageError') throw error;
       refused ??= error;
     }

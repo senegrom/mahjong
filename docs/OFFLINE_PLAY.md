@@ -139,8 +139,9 @@ packed file where the network is packed, and never goes back.
 The two are saved side by side, in either order. The page begins the network
 the moment a Trained player is chosen and waits for no service worker; the
 worker saves the runtime once it is active, on a first visit after its
-install, or, where that install outlasts the page's wait for it, when it takes
-control of the page. The panel's percentage, and the table's, is the share of
+install, or, where that install outlasts the page's wait for it or fails the
+first time, when it takes control of the page, or once the network has
+arrived where it was still arriving then. The panel's percentage, and the table's, is the share of
 the network received; the panel's is held at 99 until the runtime is saved
 too, and the panel says **Offline: game + AI ready** only once both are
 saved. The table speaks only of the network itself: it shows the percentage
