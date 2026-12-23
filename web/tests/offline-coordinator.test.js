@@ -5,6 +5,7 @@ import { MessageChannel } from 'node:worker_threads';
 import { render } from 'svelte/server';
 import { componentLoader } from './fixtures/load-component.js';
 import { loadModule } from './fixtures/load-module.js';
+import { unmarked } from './fixtures/markup-text.js';
 import { heldBytes } from '../src/lib/network-cache.js';
 
 // The offline panel itself, and the game's bar over it, to read what a state
@@ -12,8 +13,8 @@ import { heldBytes } from '../src/lib/network-cache.js';
 const load = componentLoader();
 const Status = await load('app/OfflineStatus.svelte'), Settings = await load('app/AppSettings.svelte');
 const panel = offline => render(Status, { props: { offline, downloadAi: () => {} } }).body;
-const bar = (offline, props = {}) => /<header[^]*?<\/header>/.exec(render(Settings, { props: { offline, mode: 'play', tileFace: 'classic', difficulty: 'club',
-  opponents: ['club', 'club', 'club'], ready: true, saveConflict: '', trainedAvailable: false, ...props } }).body.replace(/<!--.*?-->/g, ''))[0];
+const bar = (offline, props = {}) => /<header[^]*?<\/header>/.exec(unmarked(render(Settings, { props: { offline, mode: 'play', tileFace: 'classic', difficulty: 'club',
+  opponents: ['club', 'club', 'club'], ready: true, saveConflict: '', trainedAvailable: false, ...props } }).body))[0];
 
 const NETWORK = { url: 'https://model.invalid/g1', version: '0.1.1', sha256: '1'.repeat(64), bytes: 116 };
 const NEXT = { url: 'https://model.invalid/g2', version: '0.1.2', sha256: '2'.repeat(64), bytes: 117 };
