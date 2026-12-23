@@ -548,7 +548,6 @@
   // holds, that is the table it stands in for, and the stand-in ends, unless
   // the network is not at hand and its download is under way: then the
   // stand-in again, which goes on holding (opponents.js).
-  let dealing = Promise.resolve();
   function start(strength = null) {
     if (saveConflict) return;
     let table = strength ?? opponents;
@@ -574,7 +573,7 @@
     loadNote = '';
     session = new MatchSession(Game, Date.now() % 2 ** 31, table, callbacks);
     if (session.opponents.includes('neural') || returnTable) downloadAi();
-    dealing = session.run();
+    void session.run();
   }
 
   function startFresh(strength = null) {
@@ -585,14 +584,13 @@
   }
 
   // Play again, and New game beside a failure, go as they are pressed: focus
-  // goes on to the new hand where the keyboard pressed them.
+  // goes on to the new hand where the keyboard pressed them, at once, since
+  // its Trained opponents may have a download to wait for.
   async function dealOn(event) {
     const byKeyboard = pressedByKeyboard(event);
     if (!startFresh()) return;
-    const owner = session;
-    await dealing;
     await tick();
-    if (byKeyboard && session === owner && !failure && (!document.activeElement || document.activeElement === document.body)) handElement?.focus({ preventScroll: true });
+    if (byKeyboard && (!document.activeElement || document.activeElement === document.body)) handElement?.focus({ preventScroll: true });
   }
 
   function configureTable() {

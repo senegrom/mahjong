@@ -419,12 +419,13 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
   const client=await p.createCDPSession();await client.send('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'},{name:'prefers-reduced-motion',value:'reduce'}]});
   await p.waitForFunction(()=>matchMedia('(forced-colors: active)').matches);
   assert.equal(await p.$eval('.hand .tile',el=>getComputedStyle(el).forcedColorAdjust),'none');
-  const outlined=()=>p.$$eval('.game-modes button',els=>els.map(el=>`${el.getAttribute('aria-pressed')} ${getComputedStyle(el).outlineStyle} ${getComputedStyle(el).outlineOffset}`));
-  const none='false none 0px';
-  assert.deepEqual((await outlined()).map(words=>words.replace(/none .*/,'none 0px')),['true solid -3px',none,none,none]);
+  // Waited for: under reduced motion a change of style is in effect a frame late.
+  const marked=on=>p.waitForFunction(on=>(getComputedStyle(document.querySelector('.game-modes [aria-pressed=true]')).outlineOffset==='-3px')===on,{timeout:5000},on).then(()=>true,()=>false);
+  assert.ok(await marked(true),'the mode in use is outlined');
+  assert.deepEqual(await p.$$eval('.game-modes button',els=>els.map(el=>`${el.getAttribute('aria-pressed')} ${getComputedStyle(el).outlineStyle}`)),['true solid','false none','false none','false none']);
   // The keyboard's own ring takes the mark's place where focus is.
   await p.keyboard.press('Tab');await p.focus('.game-modes button');
-  assert.notEqual((await outlined())[0],'true solid -3px','focus shows on the mode in use');
+  assert.ok(await marked(false),'focus shows on the mode in use');
   assert.deepEqual(p.errors,[]);
  });
 }finally{await browser?.close();if(server.listening)await new Promise(done=>server.close(done));await report('UI-polish browser checks',resolve(output,'ui-polish-report.json'));}
