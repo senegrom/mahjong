@@ -245,12 +245,15 @@ cancels stale advice.
 Record the move actually played, even when it differs from the suggestion.
 
 **Record the next physical move** adds a known hand's actual draw or records
-a discard. An unknown opponent's otherwise-unrecorded draw is counted with its
-discard, but not after a pon or chii or once that seat has already drawn; a
-discard that would need a draw from an empty wall is refused and changes
-nothing. A refused move is said under the palette it was pressed in, not in
-the line under the toolbar, which is a screen above it on a phone. After
-exceptional turns correct the wall count to the actual table.
+a discard. An unknown hand's draw is counted with its discard, a replacement
+after a kan too. Two turns count none: the dealer's first, since the 69 tiles
+of a new table are what is left after it, and one that began with that seat's
+pon or chii of the last discard. A discard that would need a draw from an
+empty wall is refused and changes nothing. A refused move is said under the
+palette it was pressed in, not in the line under the toolbar, which is a
+screen above it on a phone. An unknown hand's own concealed or added kan takes
+one draw more than is counted: correct the wall count to the actual table
+then, as after any exceptional turn.
 **Add an earlier discard** edits visible history without advancing play.
 
 Calls consume only held tiles and retain the claimed discard. Newly recorded

@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import init, { Game } from '../src/wasm/riichi.js';
 import { emptyPosition, parseTiles, recordChoice, recordDiscard, recordDraw } from '../src/lib/physical-position.js';
+import { TILE_TYPES } from '../src/lib/tiles.js';
+
+await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
 
 function callPosition(kind, wall = 10) {
   const p = emptyPosition();
@@ -73,6 +78,127 @@ for (const kind of ['kan', 'extended-kan', 'concealed-kan']) {
     assert.equal(recordDiscard(drawn, 1, '2z').wall, 9);
   });
 }
+
+/** The table after one of the page's edits, and after its Analyse seat. */
+const edited = (p, change) => { const next = structuredClone(p); change(next); return next; };
+const analysed = (p, seat) => edited(p, q => { q.seat = seat; if (q.phase === 'act') Object.assign(q, { turn: seat, drawn: null, just_claimed: null }); });
+/** An opponent's set as its panel adds it, the discard it took marked or not. */
+const called = (p, seat, set, claimed = true) => edited(p, q => {
+  q.first_turns = false; q.players[seat].melds.push(set);
+  q.players[(seat + set.from) % 4].discards.at(-1).claimed = claimed;
+});
+
+test('a new table has the dealer\'s first draw in its count, whichever seat is analysed and however that draw is entered', () => {
+  for (const seat of [1, 2, 3]) {
+    const east = recordDiscard(analysed(emptyPosition(), seat), 0, '9p');
+    assert.equal(east.wall, 69, `analysing seat ${seat}`);
+    assert.equal(recordDiscard(east, 1, '9p').wall, 68);
+  }
+  // East's own thirteen tiles, and its first draw recorded as a move.
+  const dealt = edited(emptyPosition(), q => { q.players[0].hand = parseTiles('111m456p789s1123z'); });
+  const drawn = recordDraw(dealt, 0, '1m');
+  assert.equal(drawn.wall, 69);
+  // A kan on that turn has a replacement to count, the hand known or not.
+  const choice = { kind: 'concealed-kan', tile: '1m' };
+  assert.equal(recordDraw(recordChoice(drawn, choice, [choice]), 0, '4z').wall, 68);
+  const unknown = edited(emptyPosition(), q => { q.players[0].melds.push({ kind: 'concealed-kan', tile: '1m', from: 0 }); });
+  assert.equal(recordDiscard(unknown, 0, '4z').wall, 68);
+  // A table entered in mid-hand with no discards typed in is past that draw.
+  assert.equal(recordDiscard(edited(emptyPosition(), q => { q.wall = 40; }), 0, '9p').wall, 39);
+});
+
+test('an opponent discards after its pon or chii without a draw, and after an open kan with its replacement', () => {
+  const offered = recordDiscard({ ...emptyPosition(), wall: 60 }, 0, '5m');
+  assert.equal(offered.wall, 59);
+  for (const claimed of [true, false]) {
+    const after = (seat, set) => recordDiscard(called(offered, seat, set, claimed), seat, '9p').wall;
+    assert.equal(after(2, { kind: 'pon', tile: '5m', from: 2 }), 59, `pon, claimed ${claimed}`);
+    assert.equal(after(1, { kind: 'chii', tile: '3m', from: 3 }), 59, `chii, claimed ${claimed}`);
+    assert.equal(after(2, { kind: 'kan', tile: '5m', from: 2 }), 58, `kan, claimed ${claimed}`);
+    // The set took another tile, or another seat's.
+    assert.equal(after(2, { kind: 'pon', tile: '6m', from: 2 }), 58);
+  }
+  // A set called earlier does not explain a later turn: West draws again,
+  // though the tile South has just thrown would have fitted it.
+  let p = recordDiscard(called(recordDiscard(offered, 1, '5s'), 2, { kind: 'chii', tile: '4s', from: 3 }), 2, '9p');
+  for (const [seat, tile] of [[3, '9p'], [0, '9m'], [1, '6s'], [2, '1z']]) p = recordDiscard(p, seat, tile);
+  assert.equal(p.wall, 58 - 4);
+});
+
+const HONOURS = { E: '1z', S: '2z', W: '3z', N: '4z', P: '5z', F: '6z', C: '7z' };
+const named = tile => HONOURS[tile] ?? tile;
+
+/** The table `p` of the player in seat `S` after one of the hand's mjai
+ * events, entered as the page's controls enter it: the player's own moves and
+ * everybody's discards as moves, another seat's set as its panel adds it.
+ * With `late` the claim of such a set is marked only after its discard. */
+function entered({ p, S, start, late, turn }, event) {
+  const seatOf = player => (player - start.oya + 4) % 4, seat = event.actor == null ? null : seatOf(event.actor), own = seat === S;
+  switch (event.type) {
+    case 'tsumo': return own ? recordDraw(p, S, named(event.pai)) : p;
+    case 'dora': return edited(p, q => { q.indicators.push(named(event.dora_marker)); });
+    case 'reach': turn.riichi = true; return p;
+    case 'dahai': {
+      const next = recordDiscard(p, seat, named(event.pai), Boolean(turn.riichi));
+      if (turn.taken) next.players[turn.taken.from].discards[turn.taken.at].claimed = true;
+      turn.riichi = turn.taken = null;
+      return next;
+    }
+    case 'pon': case 'chi': case 'daiminkan': {
+      const kind = { pon: 'pon', chi: 'chii', daiminkan: 'kan' }[event.type], from = seatOf(event.target);
+      const tile = TILE_TYPES.find(tile => [event.pai, ...event.consumed].map(named).includes(tile));
+      if (own) { const choice = kind === 'chii' ? { kind, tile } : { kind }; return recordChoice(p, choice, [choice]); }
+      if (late) turn.taken = { from, at: p.players[from].discards.length - 1 };
+      return called(p, seat, { kind, tile, from: (from - seat + 4) % 4 }, !late);
+    }
+    case 'ankan': case 'kakan': {
+      const kind = event.type === 'ankan' ? 'concealed-kan' : 'extended-kan', tile = named(event.pai ?? event.consumed[0]);
+      if (own) return recordChoice(p, { kind, tile }, [{ kind, tile }]);
+      return edited(p, q => {
+        if (kind === 'concealed-kan') q.players[seat].melds.push({ kind, tile, from: 0 });
+        else q.players[seat].melds.find(set => set.kind === 'pon' && set.tile === tile).kind = kind;
+        // Its turn takes two draws and its discard counts one: the player
+        // corrects the count, but where the first was the dealer's first.
+        if (seat !== 0 || q.players.some(player => player.discards.length)) q.wall--;
+      });
+    }
+    default: return p;
+  }
+}
+
+// Whole games, in every other one of which the player takes each call and kan.
+for (const late of [false, true]) test(`whole hands entered at the table count the live wall as the engine does, the seat chosen and the claims marked ${late ? 'afterwards' : 'at once'}`, () => {
+  const seen = new Set();
+  let decisions = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    const game = new Game(seed, 'club');
+    try {
+      for (let table = null; !game.game_is_over();) {
+        game.advance();
+        if (game.hand_is_over()) { game.next_hand(); table = null; continue; }
+        const view = game.view(), log = game.log().split('\n');
+        table ??= { p: emptyPosition(), S: ['east', 'south', 'west', 'north'].indexOf(view.seats[0].seat), start: JSON.parse(log[0]), late, turn: {}, at: 1 };
+        const { S, start } = table;
+        // The player's seat and hand, before East's first discard or after it.
+        const seat = () => { table.p = edited(analysed(table.p, S), q => { q.players[S].hand = start.tehais[(S + start.oya) % 4].map(named); }); };
+        if (table.at === 1 && !(late && S !== 0)) seat();
+        for (; table.at < log.length; table.at++) {
+          const event = JSON.parse(log[table.at]);
+          seen.add(`${event.type}${(event.actor - start.oya + 4) % 4 === S ? ', mine' : ''}`);
+          table.p = entered(table, event);
+          if (!table.p.players[S].hand.length && table.p.players[0].discards.length) seat();
+        }
+        assert.equal(table.p.wall, view.wall, `seed ${seed}, ${view.round} ${view.kyoku}, after ${log.length} events`);
+        decisions++;
+        const choices = game.choices(), club = game.agent_pick('club'), first = kinds => choices.find(choice => kinds.includes(choice.kind));
+        const pick = (seed % 2 && first(['concealed-kan', 'extended-kan', 'kan', 'pon', 'chii'])) || first(['pass']) || (club.kind === 'discard' ? club : first(['discard']));
+        game.choose(pick.kind, pick.tile ?? null);
+      }
+    } finally { game.free(); }
+  }
+  assert.ok(decisions > 1000, `${decisions} decisions compared`);
+  for (const kind of ['pon', 'chi', 'ankan', 'pon, mine', 'chi, mine', 'reach']) assert.ok(seen.has(kind), `no ${kind} among ${[...seen]}`);
+});
 
 test('empty or incomplete walls reject implicit draws without changing the draft', () => {
   for (const wall of [0, null, undefined]) {

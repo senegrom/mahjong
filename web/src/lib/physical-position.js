@@ -188,6 +188,22 @@ function remove(hand, tile, required = true) {
   hand.splice(index, 1);
 }
 
+/** Whether the draw is the dealer's first, which the 69 tiles a new table
+ * counts are already without: nobody has discarded or declared a kan. A
+ * guided game starts from 70, and counts it. */
+const dealersFirst = (p, seat) => seat === 0 && p.wall === 69 && nextOrder(p) === 0 && !p.players[0].melds.length;
+
+/** Whether the seat's turn began with a pon or chii of the last discard, and
+ * so without a draw. The discard's mark, Claimed, may be entered later: until
+ * then the seat has more called sets than claimed discards it played after. */
+function beganWithCall(p, seat) {
+  const river = p.players.flatMap((player, from) => player.discards.map(entry => ({ ...entry, from }))).sort((a, b) => a.order - b.order);
+  const last = river.at(-1), called = p.players[seat].melds.filter(set => set.kind !== 'concealed-kan');
+  if (!called.some(set => ['pon', 'chii'].includes(set.kind) && last?.from === (seat + set.from) % 4
+    && (set.kind === 'chii' ? runTiles(set.tile) : [set.tile]).includes(last.tile))) return false;
+  return last.claimed || called.length > river.filter((entry, at) => entry.claimed && river[at + 1]?.from === seat).length;
+}
+
 export function recordDraw(position, seat, tile) {
   if (!TILE_TYPES.includes(tile)) throw new Error('Choose the tile drawn at the physical table');
   if (position.wall <= 0) throw new Error('The live wall is empty');
@@ -202,7 +218,7 @@ export function recordDraw(position, seat, tile) {
   if (p.after_quad) p.players.forEach(player => { player.ippatsu = false; });
   p.turn = seat; p.seat = seat; p.phase = 'act'; p.drawn = tile;
   p.pending = null; p.pending_kind = 'discard'; p.just_claimed = null;
-  p.wall--;
+  if (!dealersFirst(position, seat)) p.wall--;
   return p;
 }
 
@@ -217,6 +233,13 @@ export function recordDiscard(position, seat, tile, riichi = false) {
   }
   if (riichi && player.riichi !== 'none') throw new Error('This player has already declared riichi');
   if (riichi && player.score < 1000) throw new Error('Riichi needs 1,000 points');
+  // An unknown hand's draw is counted with its discard, a replacement's too,
+  // unless the table shows it counted or that the turn had none.
+  const begun = p.turn === seat && p.phase === 'act' && (p.drawn || p.just_claimed);
+  if (!known && !begun && !dealersFirst(p, seat) && !beganWithCall(p, seat)) {
+    if (!Number.isInteger(p.wall) || p.wall <= 0) throw new Error('The live wall is empty or its count is missing');
+    p.wall--;
+  }
   const double = p.first_turns && player.discards.length === 0;
   const order = nextOrder(p);
   player.discards.push({ tile, order, drawn: p.turn === seat && p.drawn === tile, riichi, claimed: false });
@@ -231,15 +254,6 @@ export function recordDiscard(position, seat, tile, riichi = false) {
     else delete player.drew_at_riichi;
   }
   if (p.players.every(player => player.discards.length > 0)) p.first_turns = false;
-  // Act means this seat already drew (including a replacement) or just
-  // called pon/chii. Neither discard consumes another live-wall tile.
-  // Only an unknown hand not yet at its act decision includes an implicit
-  // draw. A kan awaiting its replacement still consumes one wall tile.
-  const implicitDraw = !known && !(p.turn === seat && p.phase === 'act');
-  if (implicitDraw) {
-    if (!Number.isInteger(p.wall) || p.wall <= 0) throw new Error('The live wall is empty or its count is missing');
-    p.wall--;
-  }
   p.turn = seat; p.phase = 'call'; p.pending = tile; p.pending_kind = 'discard';
   p.drawn = null; p.just_claimed = null; p.after_quad = false;
   return p;

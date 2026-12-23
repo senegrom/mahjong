@@ -292,11 +292,7 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       if (event.riichi && (!state.needsDraw || p.wall < 2 || player.melds.some(m => m.kind !== 'concealed-kan'))) {
         throw new Error('Riichi requires a closed hand, a draw, and at least one live tile after it');
       }
-      const wall = p.wall;
       p = state.position = recordDiscard(p, state.nextSeat, event.tile, Boolean(event.riichi));
-      // The manual editor combines an unknown draw with every discard. A
-      // guided pon/chii already establishes that this turn has no draw.
-      if (!state.needsDraw) p.wall = wall;
       p.players[state.nextSeat].discards.at(-1).drawn = state.needsDraw && (Boolean(event.drawn) || player.riichi !== 'none');
       state.stage = 'decision';
       label = `${actor()}: ${event.riichi ? 'riichi · ' : ''}discard ${tileWords(event.tile)}`;
