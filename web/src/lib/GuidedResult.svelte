@@ -7,7 +7,7 @@
   import Tile from './Tile.svelte';
   import Melds from './Melds.svelte';
   import { tilesFor, noteFor, isCircumstance } from './yaku.js';
-  import { signed } from './ui.js';
+  import { points, signed } from './ui.js';
 
   /** Physical facts consumed by the Rust settlement adapter.
    * @typedef {object} PhysicalSettlementInput
@@ -156,7 +156,7 @@
     {/each}
     {#if draw}<p>Tenpai: {result.tenpai.length ? result.tenpai.map(i => WINDS[i]).join(', ') : 'none'}.</p>{/if}
     <div class="ledger"><table aria-label="Guided score changes"><thead><tr><th>Seat</th><th>Settlement</th>{#if gameState.opening}<th>Whole hand</th>{/if}<th>New score</th></tr></thead><tbody>
-      {#each WINDS as wind, i (wind)}<tr><th>{wind}</th><td>{signed(result.deltas[i])}</td>{#if gameState.opening}<td>{signed(result.after[i] - gameState.opening[i])}</td>{/if}<td>{result.after[i].toLocaleString()}</td></tr>{/each}
+      {#each WINDS as wind, i (wind)}<tr><th>{wind}</th><td>{signed(result.deltas[i])}</td>{#if gameState.opening}<td>{signed(result.after[i] - gameState.opening[i])}</td>{/if}<td>{points(result.after[i])}</td></tr>{/each}
     </tbody></table></div>
     <p>Settlement includes honba and the riichi pot. Riichi bets were deducted when declared; whole-hand changes include those earlier deductions.</p>
     <p>Riichi sticks: {result.sticks_before} → {result.sticks_after}. {#if last}The game ends.{:else}Dealer {result.repeat ? 'repeats' : 'moves'}; next hand has {result.next_counters} honba.{/if}</p>

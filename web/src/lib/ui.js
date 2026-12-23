@@ -124,9 +124,10 @@ export function quadOnOffer(view) {
 /** Points as every screen writes them: "30,000", and a debt with the true
  * minus sign (U+2212), "−8,800". Grouped as English groups them, whatever the
  * browser's own language: the page is in English, and a German browser wrote
- * "30.000" for the player beside "30.0k" for an opponent. */
+ * "30.000" for the player beside "30.0k" for an opponent. A field left empty
+ * has none. */
 export function points(value) {
-  return `${value < 0 ? '−' : ''}${Math.abs(value).toLocaleString('en')}`;
+  return value == null ? '' : `${value < 0 ? '−' : ''}${Math.abs(value).toLocaleString('en')}`;
 }
 
 /** What a win is worth, as a table announces it, written from the engine's

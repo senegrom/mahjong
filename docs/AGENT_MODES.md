@@ -234,9 +234,17 @@ discards. Scores are after paid riichi declarations. Discard order starts at
 zero across the whole table; retain claimed discards and mark their claim. For
 chii enter the lowest tile and Left as the source. Concealed kan uses Self.
 Each completed kan needs its additional indicator. **First turns unbroken** is
-what a double riichi and the blessings ask for: with under 66 tiles left no
-first turn is, so the box shows unticked and cannot be ticked, and the engine
-takes them as broken.
+what a double riichi and the blessings ask for. It ends with a set, with a
+discard that no first go-around has, and with under 65 tiles left: the box then
+shows unticked and cannot be ticked, and the engine takes the first turns as
+broken. A discard added as an earlier one unticks it too, since the table was
+joined in mid-hand; it can be ticked again.
+
+**Live wall remaining** is counted from the table: its discards, its sets and
+kans, and the turn under way, in whatever order they were entered. Type a count
+and it stands, as for a table joined in mid-hand without every discard: only
+the moves recorded after it then change it, an unknown hand's draw with its
+discard. A table saved before the page counted keeps its count in the same way.
 
 For a draw decision identify the tile already included in hand. After a set
 call identify the tile just claimed, its set entered last. For a response
@@ -250,17 +258,11 @@ it. Editing cancels stale advice. Record the move actually played, even when it
 differs from the suggestion.
 
 **Record the next physical move** adds a known hand's actual draw or records
-a discard. An unknown hand's draw is counted with its discard, a replacement
-after a kan too. Two turns count none: the dealer's first, since the 69 tiles
-of a new table are what is left after it, and one that began with that seat's
-pon or chii of the last discard. A discard that would need a draw from an
-empty wall is refused and changes nothing. A refused move is said under the
-palette it was pressed in, not in the line under the toolbar, which is a
-screen above it on a phone. An unknown hand's own concealed or added kan takes
-one draw more than is counted: correct the wall count to the actual table
-then, as after any exceptional turn. A riichi is recorded as it was declared,
-under 1,000 points too: the player borrows the bet and goes below zero (EMA
-4.1.4), though no agent advises it.
+a discard. A discard that would need a draw from an empty wall is refused and
+changes nothing. A refused move is said under the palette it was pressed in, not
+in the line under the toolbar, which is a screen above it on a phone. A riichi
+is recorded as it was declared, under 1,000 points too: the player borrows the
+bet and goes below zero (EMA 4.1.4), though no agent advises it.
 **Add an earlier discard** edits visible history without advancing play.
 
 Calls consume only held tiles and retain the claimed discard. Newly recorded

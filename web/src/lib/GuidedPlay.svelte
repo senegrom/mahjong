@@ -8,7 +8,7 @@
   import { PhysicalStore } from './physical-store.js';
   import { borrowedRiichi, emptyGuided, endsGame, guidedEvent, editGuided, undoGuided, GUIDED_FORMAT, parseGuided, visibleCounts, doraTiles, viewMelds } from './guided-game.js';
   import { TILE_TYPES, WINDS, sequenceWords, tileWords } from './tiles.js';
-  import { land, pressedByKeyboard, waitingNote } from './ui.js';
+  import { land, points, pressedByKeyboard, waitingNote } from './ui.js';
   import TileEntry from './TileEntry.svelte';
   import Tile from './Tile.svelte';
   import HandTile from './HandTile.svelte';
@@ -28,7 +28,7 @@
   let counts = $derived(visibleCounts(position));
   let hand = $derived([...mine.hand].sort((a, b) => TILE_TYPES.indexOf(a) - TILE_TYPES.indexOf(b)));
   let loaded = $state(false), unreadable = $state(false), conflict = $state(''), warning = $state('');
-  // Counts the loads: each draws a result's form anew, from the draft it read.
+  // Counts the loads and undos: each draws a result's form anew, from its draft.
   let loads = $state(0);
   let failure = $state(''), busy = $state(false), analysis = $state(null);
   let discardRiichi = $state(false), discardDrawn = $state(false);
@@ -158,7 +158,8 @@
     step({ type: 'choice', choice, choices: JSON.parse(JSON.stringify([...source.choices, ...borrowed])) }, press);
   }
   function undo() {
-    if (!blocked) { game = undoGuided(snapshot()); failure = ''; }
+    // A result undone to is drawn anew from what was typed for it.
+    if (!blocked) { game = undoGuided(snapshot()); loads += 1; failure = ''; }
   }
   // A correction the table refuses is thrown back to the palette that was
   // pressed, which says it there (TileEntry): the prompt's own line is a
@@ -212,7 +213,7 @@
   {#if warning}<p role="status">{warning}</p>{/if}
   <fieldset class="guided-controls" disabled={blocked}>
     <div class="guide-meta">
-      <span>{WINDS[position.round]} {position.kyoku} · You: {WINDS[position.seat]} · {mine.score?.toLocaleString()} points</span>
+      <span>{WINDS[position.round]} {position.kyoku} · You: {WINDS[position.seat]} · {points(mine.score)} points</span>
       <label>Adviser<AgentSelect label="Guided game adviser" bind:value={() => state.agent, value => { edit(s => { s.agent = value; }); }} {trainedAvailable} /></label>
     </div>
     {#if !['setup', 'hand', 'dora'].includes(state.stage)}
@@ -307,7 +308,7 @@
     {#if !['setup', 'hand', 'dora'].includes(state.stage)}
       <details class="remembered" open><summary>Remembered table · {position.counters} honba · {position.riichi_sticks} riichi sticks</summary>
         <div class="indicators"><span>Dora indicators</span>{#each position.indicators as tile, i (i)}<Tile {tile} size="tiny" />{/each}</div>
-        <div class="guided-seats">{#each position.players as player, i (i)}<section class:followed={i === position.seat} aria-label={`${WINDS[i]} remembered table`}><h4>{WINDS[i]}{i === position.seat ? ' · You' : ''} <span>{player.score?.toLocaleString()}{player.riichi !== 'none' ? ' · Riichi' : ''}</span></h4><Discards discards={player.discards} {dora} /><Melds melds={viewMelds(player)} {dora} size="tiny" /></section>{/each}</div>
+        <div class="guided-seats">{#each position.players as player, i (i)}<section class:followed={i === position.seat} aria-label={`${WINDS[i]} remembered table`}><svelte:element this={state.stage === 'finished' ? 'h3' : 'h4'} class="seat-name">{WINDS[i]}{i === position.seat ? ' · You' : ''} <span>{points(player.score)}{player.riichi !== 'none' ? ' · Riichi' : ''}</span></svelte:element><Discards discards={player.discards} {dora} /><Melds melds={viewMelds(player)} {dora} size="tiny" /></section>{/each}</div>
         <!-- One tile entered by mistake, put right in place: Undo reaches ten
              discards back and no further. Not while a call waits for its
              answer or once the hand is over, where Undo comes first. -->
@@ -349,7 +350,8 @@
   @media (max-width: 760.98px), (min-width: 640px) and (max-height: 500.98px) and (orientation: landscape) {
     h3 { scroll-margin-top: 72px; }
   }
-  h4 { margin: 0 0 10px; font-size: .88rem; } h4 span { font-weight: 400; font-size: .78rem; }
+  /* A heading under the prompt's, or, at the end, under the standings'. */
+  .seat-name { margin: 0 0 10px; font-size: .88rem; } .seat-name span { font-weight: 400; font-size: .78rem; }
   p { margin: 0; font-size: .84rem; line-height: 1.5; }
   /* The round, seat and points, and the adviser's label, in the page's ivory:
      they lie on the felt itself, where the gold they were in read at 2.9 to

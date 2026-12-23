@@ -196,9 +196,10 @@ struct Thrown {
     claimed: bool,
 }
 
-/// The live wall once the last seat has drawn on its first turn: 69 tiles
-/// after the dealer's draw, less three.
-const FIRST_TURNS_WALL: usize = 66;
+/// The least the live wall holds while a first turn is left: North's first
+/// draw leaves 66 tiles, and a table saved while the page's count could be
+/// one short has 65.
+const FIRST_TURNS_WALL: usize = 65;
 
 fn tile(value: &str) -> Result<Tile, String> {
     value.parse().map_err(|_| format!("Invalid tile: {value}"))
@@ -222,6 +223,17 @@ fn wind(value: usize) -> Result<Wind, String> {
 impl Position {
     fn build(&self) -> Result<(Hand, Wind), String> {
         self.build_selected(true)
+    }
+
+    /// Whether the table can still be in its first turns, by what lies on it:
+    /// no set, one discard from each seat up to the one whose turn it is, and
+    /// none after it. The page asks the same (`firstTurnsLeft`).
+    fn first_turns_left(&self) -> bool {
+        let thrown = self.turn + usize::from(self.phase != "act");
+        self.wall >= FIRST_TURNS_WALL
+            && self.players.iter().enumerate().all(|(seat, player)| {
+                player.melds.is_empty() && player.discards.len() == usize::from(seat < thrown)
+            })
     }
 
     // Settlement may select an unknown seat to validate the final discard.
@@ -256,7 +268,7 @@ impl Position {
         hand.after_quad = self.after_quad;
         // A table typed in mid-hand may still have the flag of a new one. Taken
         // at its word, a hand with no yaku won by a blessing.
-        hand.first_turns_unbroken = self.first_turns && self.wall >= FIRST_TURNS_WALL;
+        hand.first_turns_unbroken = self.first_turns && self.first_turns_left();
         hand.pending_discard = self
             .pending
             .as_deref()
@@ -1428,6 +1440,18 @@ mod tests {
         for wall in [FIRST_TURNS_WALL - 1, 30, 1] {
             assert!(!offers_ron(&answering(wall)), "{wall} tiles left");
         }
+        // Nor is there one where the discards are not a first go-around's,
+        // the wall still counted as a new table's: the discard on offer typed
+        // in alone, thrown by a seat that others play before, or a second one
+        // of East's.
+        let mut alone = answering(69);
+        alone.turn = 3;
+        alone.players[3].discards = core::mem::take(&mut alone.players[0].discards);
+        assert!(!offers_ron(&alone));
+        let mut second = answering(69);
+        second.players[0].discards.insert(0, thrown("9m", 0, false));
+        second.players[0].discards[1].order = 1;
+        assert!(!offers_ron(&second));
     }
 
     #[test]

@@ -444,8 +444,12 @@ try {
     game = guidedEvent(game, { type: 'choice', choice: { kind: 'discard', tile: '9m' }, choices: [{ kind: 'discard', tile: '9m' }] });
     await openSaved(page, game);
     assert.deepEqual(await wide(), { 'Who called?': true, Call: false, Result: true, Winner: false, Where: true, Which: true });
+    // Without touch the page is loaded anew, and its panels are there once the saved game is.
     await page.setViewport({ width: 1100, height: 900 });
-    assert.equal(Object.values(await wide()).includes(true), false, 'and nowhere else');
+    await page.waitForSelector('.guided-controls:not(:disabled) .correct');
+    const desktop = await wide();
+    assert.ok(Object.keys(desktop).length > 4, JSON.stringify(desktop));
+    assert.equal(Object.values(desktop).includes(true), false, 'and nowhere else');
     await page.setViewport({ width: 390, height: 900, hasTouch: true });
     await page.evaluate((key, position) => localStorage.setItem(key, JSON.stringify({ version: 1, position })), PHYSICAL_KEY, emptyPosition());
     await page.goto(`http://127.0.0.1:${server.address().port}/mahjong/?mode=physical`, { waitUntil: 'networkidle0' });
@@ -489,6 +493,20 @@ try {
     await b.click(`${ura}[data-tile="5z"]`);
     await b.waitForFunction(key => JSON.parse(localStorage.getItem(key)).game.state.draft?.ura.join() === '5z', {}, GUIDED_KEY);
     assert.deepEqual([...a.problems, ...b.problems], []);
+  });
+  await check('Undo back to a result shows what was typed for it', async context => {
+    const page = await open(context), entered = () => page.$$eval('.guided-result .entered .tile', tiles => tiles.map(tile => tile.dataset.tile));
+    const settled = wanted => page.waitForFunction((key, wanted) => { const { state } = JSON.parse(localStorage.getItem(key)).game; return state.stage === 'over' && Boolean(state.settlement) === wanted; }, {}, GUIDED_KEY, wanted);
+    await loadScoringFixture(page, true);
+    await page.click('[aria-label="Revealed ura-dora indicators"] button[data-tile="6z"]');
+    await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).game.state.draft?.ura.join() === '6z', {}, GUIDED_KEY);
+    await button(page, 'Calculate hand settlement'); await button(page, 'Apply settlement'); await settled(true);
+    await button(page, 'Next hand · dealer moves'); await stage(page, 'setup');
+    await button(page, 'Undo last step'); await settled(true);
+    await button(page, 'Undo last step'); await settled(false);
+    assert.deepEqual(await entered(), ['6z']);
+    assert.equal((await saved(page)).state.draft.ura.join(), '6z');
+    assert.deepEqual(page.problems, []);
   });
   await check('scored ron preview, apply, reload, undo and next hand preserve exact balances', async context => {
     const page = await open(context);
@@ -539,6 +557,7 @@ try {
     assert.deepEqual(await rows(), final, 'the bets left are in the winner\'s bonus');
     assert.equal(await page.evaluate(() => document.activeElement?.matches('.standings h2')), true, 'focus goes on to the standings');
     assert.deepEqual([await page.$('.end-hand'), await page.$('.correct')], [null, null], 'nothing is left to record');
+    assert.deepEqual(await page.$$eval('.guided-seats .seat-name', names => [...new Set(names.map(name => name.tagName))]), ['H3'], 'the seats are headed under the standings');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no horizontal overflow');
     await page.screenshot({ path: resolve(output, `guided-standings-${width}.png`), fullPage: true });
     await page.reload({ waitUntil: 'networkidle0' }); await page.waitForSelector('.guided-controls:not(:disabled)'); await stage(page, 'finished');

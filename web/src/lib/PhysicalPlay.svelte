@@ -2,11 +2,11 @@
   import { onMount, onDestroy } from 'svelte';
   import { isTrained } from './agents.js';
   import { TableAdviser } from './table-adviser.js';
-  import { emptyPosition, firstTurnsLeft, missingNumber, nextOrder, recordDraw, recordDiscard, recordChoice, withoutStaleDraw } from './physical-position.js';
+  import { emptyPosition, firstTurnsLeft, missingNumber, nextOrder, recordDraw, recordDiscard, recordChoice, withCount, withoutStaleDraw } from './physical-position.js';
   import { sameMove } from './action-weights.js';
   import { PhysicalStore } from './physical-store.js';
   import { TILE_TYPES, WINDS, tileWords } from './tiles.js';
-  import { waitingNote } from './ui.js';
+  import { points, waitingNote } from './ui.js';
   import TileEntry from './TileEntry.svelte';
   import Tile from './Tile.svelte';
   import AgentWeights from './AgentWeights.svelte';
@@ -98,7 +98,7 @@
     const next = structuredClone(before);
     try {
       // A riichi the editor moved or took back keeps no draw of the turn it left.
-      const result = withoutStaleDraw(before, change(next) ?? next);
+      const result = withCount(withoutStaleDraw(before, change(next) ?? next));
       if (JSON.stringify(result) === JSON.stringify(before)) return true;
       if (group === null || group !== numericEdit) history = [...history.slice(-29), before];
       numericEdit = group;
@@ -123,7 +123,9 @@
     edit(p => {
       const order = nextOrder(p);
       p.players[index].discards.push({ tile, order, drawn: false, riichi: false, claimed: false });
-      if (order >= 3) p.first_turns = false;
+      // A table whose discards are typed in was joined in mid-hand. Where it
+      // was not, the box can be ticked again.
+      p.first_turns = false;
     });
   }
   // A draw or a discard the table refuses is thrown back to the palette that
@@ -204,7 +206,7 @@
       <label>Hand<input type="number" min="1" max="4" bind:value={() => position.kyoku, value => editNumber(value, 'kyoku', (p, n) => { p.kyoku = n; })} onblur={endNumberEdit} /></label>
       <label>Honba<input type="number" min="0" max="100" bind:value={() => position.counters, value => editNumber(value, 'counters', (p, n) => { p.counters = n; })} onblur={endNumberEdit} /></label>
       <label>Riichi sticks<input type="number" min="0" max="100" bind:value={() => position.riichi_sticks, value => editNumber(value, 'riichi_sticks', (p, n) => { p.riichi_sticks = n; })} onblur={endNumberEdit} /></label>
-      <label>Live wall remaining<input type="number" min="0" max="70" bind:value={() => position.wall, value => editNumber(value, 'wall', (p, n) => { p.wall = n; })} onblur={endNumberEdit} /></label>
+      <label>Live wall remaining<input type="number" min="0" max="70" bind:value={() => position.wall, value => editNumber(value, 'wall', (p, n) => { p.wall = n; p.wall_counted = false; })} onblur={endNumberEdit} /></label>
       <label class="wide">Decision<select value={position.phase === 'call' ? position.pending_kind : position.phase} onchange={setDecision}>
         <option value="act">After a draw / set call</option><option value="discard">Respond to discard</option><option value="extended-kan">Rob added kan</option><option value="concealed-kan">Rob concealed kan</option>
         {#if position.phase === 'draw'}<option value="draw">Waiting for a real draw</option>{/if}{#if position.phase === 'over'}<option value="over">Hand finished</option>{/if}
@@ -224,12 +226,12 @@
     <summary>Record the next physical move</summary>
     <div class="fields"><label>Seat<select bind:value={eventSeat}>{#each WINDS as wind, index (wind)}<option value={index}>{wind}</option>{/each}</select></label><label class="wide">Move<select bind:value={eventKind}><option value="draw">Draw / replacement draw</option><option value="discard">Discard</option><option value="riichi">Declare riichi and discard</option></select></label></div>
     <TileEntry label={`${WINDS[eventSeat]} · ${eventKind}`} onadd={recordEvent} />
-    <p class="help">Draw adds to a known hand. Discard removes from a known hand; for an unknown hand it also counts that player’s draw. After kan, enter the new indicator and the real replacement tile.</p>
+    <p class="help">Draw adds to a known hand, and Discard takes from it. After a kan, enter the new indicator and the real replacement tile. The live wall is counted from the discards and sets until you type your own count.</p>
   </details>
   <div class="physical-seats">
     {#each position.players as player, index (index)}
       <details class="physical-seat" bind:open={seatOpen[index]}>
-        <summary><strong>{WINDS[index]}</strong> · {player.hand.length ? `${player.hand.length} concealed tiles` : 'Unknown hand'} · {player.score?.toLocaleString()}</summary>
+        <summary><strong>{WINDS[index]}</strong> · {player.hand.length ? `${player.hand.length} concealed tiles` : 'Unknown hand'} · {points(player.score)}</summary>
         <div class="seat-content">
           <div class="fields"><label>Points<input type="number" min="-100000" max="200000" step="100" bind:value={() => player.score, value => editNumber(value, `score-${index}`, (p, n) => { p.players[index].score = n; })} onblur={endNumberEdit} /></label>
             <label>Declaration<select value={player.riichi} onchange={event => edit(p => { p.players[index].riichi = event.currentTarget.value; })}><option value="none">No riichi</option><option value="riichi">Riichi</option><option value="double">Double riichi</option></select></label></div>

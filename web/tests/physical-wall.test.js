@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import init, { Game } from '../src/wasm/riichi.js';
-import { emptyPosition, parseTiles, recordChoice, recordDiscard, recordDraw } from '../src/lib/physical-position.js';
+import { countedWall, emptyPosition, parseTiles, recordChoice, recordDiscard, recordDraw, withCount } from '../src/lib/physical-position.js';
+import { quadOnOffer } from '../src/lib/ui.js';
 import { TILE_TYPES } from '../src/lib/tiles.js';
 
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
@@ -200,6 +201,64 @@ for (const late of [false, true]) test(`whole hands entered at the table count t
   for (const kind of ['pon', 'chi', 'ankan', 'pon, mine', 'chi, mine', 'reach']) assert.ok(seen.has(kind), `no ${kind} among ${[...seen]}`);
 });
 
+/** The physical table as the engine's view shows it, sets and rivers alone. */
+function shown(view) {
+  const kinds = { chii: 'chii', pon: 'pon', 'claimed-kan': 'kan', 'extended-kan': 'extended-kan', 'concealed-kan': 'concealed-kan' }, winds = ['east', 'south', 'west', 'north'];
+  const p = emptyPosition(), quad = quadOnOffer(view);
+  for (const seat of view.seats) {
+    const player = p.players[winds.indexOf(seat.seat)];
+    player.melds = seat.melds.map(set => ({ kind: kinds[set.kind], tile: TILE_TYPES.find(tile => set.tiles.includes(tile)), from: set.kind === 'concealed-kan' ? 0 : 3 }));
+    player.discards = seat.discards.map(({ tile, claimed }) => ({ tile, order: 0, drawn: false, riichi: false, claimed }));
+  }
+  return Object.assign(p, { phase: view.phase, pending: view.pending_discard, pending_kind: quad ?? 'discard',
+    turn: winds.indexOf(view.phase === 'call' ? view.pending_from : view.seats.find(seat => seat.turn).seat) });
+}
+
+test('the live wall counted from the sets and rivers is the engine\'s at every decision of whole games', () => {
+  const seen = new Set();
+  let decisions = 0;
+  for (let seed = 1; seed <= 24; seed++) {
+    const game = new Game(seed, 'club');
+    try {
+      while (!game.game_is_over()) {
+        game.advance();
+        if (game.hand_is_over()) { game.next_hand(); continue; }
+        const view = game.view(), p = shown(view);
+        assert.equal(countedWall(p), view.wall, `seed ${seed}, ${view.round} ${view.kyoku}: ${view.phase} with ${view.wall} left`);
+        decisions++;
+        seen.add(`${view.phase} ${p.pending_kind}`);
+        for (const player of p.players) for (const set of player.melds) seen.add(set.kind);
+        const choices = game.choices(), club = game.agent_pick('club'), first = kinds => choices.find(choice => kinds.includes(choice.kind));
+        const pick = (seed % 2 && first(['concealed-kan', 'extended-kan', 'kan', 'pon', 'chii'])) || first(['pass']) || (club.kind === 'discard' ? club : first(['discard']));
+        game.choose(pick.kind, pick.tile ?? null);
+      }
+    } finally { game.free(); }
+  }
+  assert.ok(decisions > 4000, `${decisions} decisions compared`);
+  for (const kind of ['act discard', 'call discard', 'chii', 'pon', 'kan', 'extended-kan', 'concealed-kan']) assert.ok(seen.has(kind), `no ${kind} among ${[...seen]}`);
+});
+
+test('a kan counts its replacement once it is drawn, robbed or not, and a half-entered table stays within a wall', () => {
+  const at = (change, base = {}) => { const p = { ...emptyPosition(), ...base }; change?.(p); return countedWall(p); };
+  const river = (p, ...counts) => counts.forEach((count, seat) => { p.players[seat].discards = Array.from({ length: count }, (_, order) => ({ tile: '9p', order })); });
+  assert.equal(at(), 69, 'East has drawn');
+  // West declares a kan on its first turn, after two discards: 67 with its draw.
+  const kan = kind => p => { river(p, 1, 1); p.players[2].melds = [{ kind, tile: '1m', from: kind === 'kan' ? 3 : 0 }]; };
+  assert.equal(at(kan('concealed-kan'), { phase: 'call', turn: 2, pending: '1m', pending_kind: 'concealed-kan' }), 67, 'it may be robbed');
+  assert.equal(at(kan('concealed-kan'), { phase: 'act', turn: 2, after_quad: true }), 66, 'its replacement is drawn');
+  // An open kan takes the turn without a draw.
+  assert.equal(at(kan('kan'), { phase: 'draw', turn: 2, after_quad: true }), 68);
+  assert.equal(at(kan('kan'), { phase: 'act', turn: 2, after_quad: true }), 67);
+  // The pon a robbed kan adds to may not be changed yet.
+  assert.equal(at(p => { river(p, 1, 2, 1, 1); p.players[1].melds = [{ kind: 'pon', tile: '9p', from: 3 }]; }, { phase: 'call', turn: 1, pending: '9p', pending_kind: 'extended-kan' }), 65);
+  assert.equal(at(p => { river(p, 1, 2, 1, 1); p.players[1].melds = [{ kind: 'extended-kan', tile: '9p', from: 3 }]; }, { phase: 'call', turn: 1, pending: '9p', pending_kind: 'extended-kan' }), 65);
+  assert.equal(at(p => river(p, 30, 30, 30, 30)), 0);
+  assert.equal(at(p => { p.players[0].melds = Array(4).fill({ kind: 'pon', tile: '1m', from: 3 }); }), 70);
+  // Only a table whose count was not typed is counted, and none that is over.
+  assert.equal(withCount({ ...emptyPosition(), phase: 'call' }).wall, 70);
+  for (const kept of [{ wall_counted: false }, { wall_counted: undefined }, { phase: 'over' }]) assert.equal(withCount({ ...emptyPosition(), phase: 'call', wall: 12, ...kept }).wall, 12);
+});
+
 test('empty or incomplete walls reject implicit draws without changing the draft', () => {
   for (const wall of [0, null, undefined]) {
     const p = emptyPosition();
@@ -208,6 +267,12 @@ test('empty or incomplete walls reject implicit draws without changing the draft
     assert.throws(() => recordDiscard(p, 1, '2p', true), /wall/i);
     assert.deepEqual(p, before, 'failed riichi must not charge points or add a discard');
   }
+});
+
+test('a riichi waits for the points of a seat whose field is empty', () => {
+  const p = emptyPosition(); p.players[1].score = null;
+  assert.throws(() => recordDiscard(recordDiscard(p, 0, '9p'), 1, '2p', true), /South’s points/);
+  assert.equal(recordDiscard(recordDiscard(p, 0, '9p'), 1, '2p').players[1].score, null, 'a discard alone needs none');
 });
 
 test('a final recorded draw may be discarded when no live tiles remain', () => {

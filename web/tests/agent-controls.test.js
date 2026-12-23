@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { parse } from 'svelte/compiler';
-import { emptyPosition, firstTurnsLeft, withoutStaleDraw } from '../src/lib/physical-position.js';
+import { emptyPosition, firstTurnsLeft, withCount, withoutStaleDraw } from '../src/lib/physical-position.js';
 import { pressedMove } from '../src/lib/action-weights.js';
 
 function component(path) {
@@ -65,9 +65,15 @@ test('First turns unbroken shows unticked and cannot be ticked once no first tur
     const { expression } = box.attributes.find(a => a.name === name).value;
     return vm.runInContext(physical.source.slice(expression.start, expression.end), vm.createContext({ position, firstTurnsLeft }));
   };
-  const state = wall => ['checked', 'disabled'].map(name => shown(name, { ...emptyPosition(), wall }));
-  for (const wall of [69, 66]) assert.deepEqual(state(wall), [true, false], `${wall} tiles left`);
-  for (const wall of [65, 30, 0]) assert.deepEqual(state(wall), [false, true], `${wall} tiles left`);
+  const state = (wall, table = {}) => ['checked', 'disabled'].map(name => shown(name, { ...emptyPosition(), wall, ...table }));
+  for (const wall of [69, 65]) assert.deepEqual(state(wall), [true, false], `${wall} tiles left`);
+  for (const wall of [64, 30, 0]) assert.deepEqual(state(wall), [false, true], `${wall} tiles left`);
+  // By its rivers, too: one discard from each seat up to the turn's, and no set.
+  const rivers = (...counts) => emptyPosition().players.map((player, seat) => ({ ...player, discards: Array(counts[seat] ?? 0).fill({ tile: '9p', order: 0 }) }));
+  for (const [turn, phase, ...counts] of [[0, 'call', 1], [2, 'act', 1, 1], [3, 'call', 1, 1, 1, 1]]) assert.deepEqual(state(66, { turn, phase, players: rivers(...counts) }), [true, false], `${phase} at seat ${turn}`);
+  for (const [turn, phase, ...counts] of [[2, 'call', 0, 0, 1], [0, 'act', 1, 1, 1, 1], [0, 'call', 2], [2, 'act', 1, 0]]) assert.deepEqual(state(69, { turn, phase, players: rivers(...counts) }), [false, true], `${phase} at seat ${turn} after ${counts}`);
+  const called = rivers(1); called[1].melds = [{ kind: 'pon', tile: '9p', from: 3 }];
+  assert.deepEqual(state(69, { turn: 1, players: called }), [false, true], 'after a pon');
   // A count being typed is no count yet, and a table broken early stays unticked.
   assert.deepEqual(state(null), [true, false]);
   assert.equal(shown('checked', { ...emptyPosition(), first_turns: false }), false);
@@ -250,7 +256,7 @@ test('physical play\'s editor leaves a riichi it moved no draw of the turn it le
   const declaration = find(physical.ast.instance.content, node => node.type === 'FunctionDeclaration' && node.id?.name === 'edit');
   assert.ok(declaration, 'the table is changed through edit');
   const state = { closed: false, loaded: true, saveConflict: false, unreadable: false, history: [], numericEdit: null, failure: '',
-    position: emptyPosition(), withoutStaleDraw, structuredClone, JSON };
+    position: emptyPosition(), withCount, withoutStaleDraw, structuredClone, JSON };
   state.snapshot = () => JSON.parse(JSON.stringify(state.position));
   const edit = vm.runInContext(`(${physical.source.slice(declaration.start, declaration.end)})`, vm.createContext(state));
   Object.assign(state.position.players[0], { riichi: 'riichi', drew_at_riichi: '1m', discards: [

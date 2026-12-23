@@ -2,16 +2,23 @@ import { emptyPosition, parsePhysical, missingNumber, quadTurn, recordDraw, reco
 import { sameMove } from './action-weights.js';
 import { AGENT_IDS, TRAINED_AGENT } from './agent-ids.js';
 import { TILE_TYPES, WINDS, runTiles, sequenceWords, tileWords } from './tiles.js';
+import { points } from './ui.js';
 import { rememberEnding, applySettlement, draftBelongs, dropStrayDraft, validEndingState, verifySettlement } from './guided-settlement.js';
 
 export const GUIDED_KEY = 'riichi.guided.v1';
 const STAGES = ['setup', 'hand', 'dora', 'turn', 'decision', 'responses', 'claim-response', 'kan-response', 'indicator', 'over', 'finished'];
 
+/** A hand before East's first draw, whose wall the guide counts by its steps. */
+function newHand() {
+  const position = emptyPosition();
+  position.wall = 70; position.phase = 'draw'; delete position.wall_counted;
+  return position;
+}
+
 /** A new guided game. Its adviser is the trained network unless one is
  * named: a game started from another keeps the adviser that one had. */
 export function emptyGuided(agent = TRAINED_AGENT) {
-  const position = emptyPosition();
-  position.wall = 70; position.phase = 'draw';
+  const position = newHand();
   if (!AGENT_IDS.includes(agent)) agent = TRAINED_AGENT;
   return { state: { position, stage: 'setup', nextSeat: 0, needsDraw: true, agent, result: '' }, past: [], log: [] };
 }
@@ -274,7 +281,7 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       requireStage(state, 'setup'); numbers(p);
       state.opening = p.players.map(player => player.score);
       state.stage = 'hand';
-      label = `${WINDS[p.round]} ${p.kyoku} · You are ${WINDS[p.seat]} · ${p.players[p.seat].score.toLocaleString()} points`;
+      label = `${WINDS[p.round]} ${p.kyoku} · You are ${WINDS[p.seat]} · ${points(p.players[p.seat].score)} points`;
       break;
     case 'hand':
       requireStage(state, 'hand');
@@ -502,7 +509,7 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
         state.stage = 'finished'; label = 'The game is over';
         break;
       }
-      p = state.position = emptyPosition(); p.wall = 70; p.phase = 'draw';
+      p = state.position = newHand();
       const shift = event.repeat ? 0 : 1;
       p.seat = (old.seat - shift + 4) % 4;
       p.round = old.round + (shift && old.kyoku === 4 ? 1 : 0);

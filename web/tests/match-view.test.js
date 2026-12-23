@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 import init, { Game } from '../src/wasm/riichi.js';
 import { MatchSession } from '../src/lib/session.js';
@@ -45,7 +45,12 @@ test('points are written one way in every browser: commas, and the true minus fo
     assert.deepEqual([30000, 0, -8800, 1234567].map(points), ['30,000', '0', '−8,800', '1,234,567']);
     assert.deepEqual([2000, -2000, 0].map(signed), ['+2,000', '−2,000', '0']);
     assert.equal(winValue({ by: 'self-draw', payments: { total: 8000, from_dealer: 4000, from_each_other: 2000 } }), '2,000 / 4,000');
+    assert.equal(points(null), '', 'a field left empty');
   } finally { Number.prototype.toLocaleString = own; }
+  // No screen writes a number in the browser's own language by itself.
+  const left = readdirSync(new URL('../src', import.meta.url), { recursive: true }).filter(name => /\.(svelte|js|ts)$/.test(name) && !/^wasm/.test(name))
+    .filter(name => readFileSync(new URL(`../src/${name.replaceAll('\\', '/')}`, import.meta.url), 'utf8').includes('toLocaleString()'));
+  assert.deepEqual(left, []);
 });
 
 test('the game ends at South 4 unless the dealer deals again', () => {
