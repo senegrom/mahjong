@@ -289,6 +289,10 @@ try {
     for (const width of [390, 360, 320]) {
       await page.setViewport({ width, height: 800, isMobile: true, hasTouch: true });
       await page.waitForFunction(() => getComputedStyle(document.querySelector('.score-short')).display !== 'none');
+      // The narrowest phones have a header of their own. Under reduced motion
+      // a change of style is in effect a frame late (app.css), and read before
+      // it the menu had the room of the width before (in CI, on main).
+      await page.waitForFunction(() => !document.getAnimations().some(motion => motion instanceof CSSTransition));
       // The badge's text as laid out, one box a line. How many lines the whole
       // header takes depends on the platform's fonts, so it is not asserted:
       // with the version the badge took a header's last line to itself.
