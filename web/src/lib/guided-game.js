@@ -499,9 +499,11 @@ export function editGuided(game, edit) {
   return next;
 }
 
+/** The game a step back. Who advises is no step: it stays as chosen now. */
 export function undoGuided(game) {
   const previous = game.past.at(-1);
-  return previous ? { state: structuredClone(previous.state), past: game.past.slice(0, -1), log: game.log.slice(0, previous.logLength) } : game;
+  return previous ? { state: { ...structuredClone(previous.state), agent: game.state.agent }, past: game.past.slice(0, -1),
+    log: game.log.slice(0, previous.logLength) } : game;
 }
 
 export function parseGuided(text, scoreSettlement) {

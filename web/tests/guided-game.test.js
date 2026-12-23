@@ -555,6 +555,16 @@ test('a new guided game is advised by the trained network unless it keeps an adv
   assert.equal(parseGuided(GUIDED_FORMAT.encode(club)).state.agent, 'club');
 });
 
+test('Undo keeps the adviser chosen since, however far back it goes', () => {
+  // Trained does not load at East's discard, and the player takes Club.
+  let g = next(pass(editGuided(discard(start(1), '9p'), state => { state.agent = 'club'; })));
+  while (g.past.length) {
+    g = undoGuided(parseGuided(GUIDED_FORMAT.encode(g)));
+    assert.equal(g.state.agent, 'club', g.state.stage);
+  }
+  assert.equal(g.state.stage, 'setup');
+});
+
 test('a guide saved with an adviser this site no longer has is not opened', () => {
   const base = emptyGuided();
   const saved = (agent, earlier = agent) => GUIDED_FORMAT.encode({ state: { ...base.state, agent },
