@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { setImmediate } from 'node:timers/promises';
 import { parse } from 'svelte/compiler';
 import { watchModelAvailability } from '../src/lib/model-availability.js';
-import { withoutStaleDraw } from '../src/lib/physical-position.js';
+import { countedWall, emptyPosition as newTable, nextOrder, parseTiles, recordDiscard, recordDraw, withCount, withoutStaleDraw } from '../src/lib/physical-position.js';
 import { loadModule } from './fixtures/load-module.js';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -164,21 +164,21 @@ test('newer availability results win and unmount removes listeners and ignores l
 
 const physicalSource = read('../src/lib/PhysicalPlay.svelte');
 const physicalScript = parse(physicalSource, { modern: true }).instance.content;
-function editor() {
+function editor(table = null) {
   // Execute the real component functions, with runes/lifecycle and the rules
   // engine replaced only at the boundary. This is not a browser-render test.
-  const emptyPosition = () => ({ wall: 69, kyoku: 1, counters: 0, riichi_sticks: 0, round: 0,
+  const emptyPosition = table ?? (() => ({ wall: 69, kyoku: 1, counters: 0, riichi_sticks: 0, round: 0,
     seat: 0, turn: 0, phase: 'act', first_turns: true, after_quad: false, indicators: [],
-    players: Array.from({ length: 4 }, () => ({ score: 31000, hand: [], melds: [], discards: [], riichi: 'none', ippatsu: false, furiten: false })) });
+    players: Array.from({ length: 4 }, () => ({ score: 31000, hand: [], melds: [], discards: [], riichi: 'none', ippatsu: false, furiten: false })) }));
   const context = vm.createContext({
-    structuredClone, emptyPosition, withoutStaleDraw, $state: value => value, $effect() {}, $props: () => ({}),
+    structuredClone, emptyPosition, nextOrder, withCount, withoutStaleDraw, $state: value => value, $effect() {}, $props: () => ({}),
     // What the component derives is read once here: the note of a download, of which there is none.
     $derived: value => value, isTrained: agent => agent === 'full', waitingNote: () => '',
     onMount() {}, onDestroy() {}, TableAdviser: class { cancel() {} },
   });
   const script = physicalSource.slice(physicalScript.start, physicalScript.end).replace(/^\s*import .*;$/gm, '');
   vm.runInContext(script + `\nloaded = true;
-    globalThis.api = { edit, editNumber, endNumberEdit, undo,
+    globalThis.api = { edit, editNumber, endNumberEdit, undo, setDecision, appendPastDiscard,
       state: () => snapshot(), depth: () => history.length,
       block: kind => { saveConflict = kind === 'conflict' ? 'newer table' : ''; unreadable = kind === 'unreadable'; closed = kind === 'closed'; },
       setAgent: value => { agent = value; }, agent: () => agent,
@@ -188,6 +188,38 @@ function editor() {
 }
 const score = (p, value) => { p.players[0].score = value; };
 const wall = (p, value) => { p.wall = value; };
+
+test('the physical table counts its live wall from what is entered, in whatever order, until a count is typed', () => {
+  // West's player, who types the first hand in with its drawn tile, as the
+  // page asks, and an opponent's pon only after that seat's discard.
+  const e = editor(newTable), left = () => e.state().wall, does = change => { assert.equal(e.edit(change), true); return left(); };
+  assert.equal(does(p => { p.seat = p.turn = 2; }), 69);
+  assert.equal(does(p => recordDiscard(p, 0, '9p')), 69, 'the dealer had drawn');
+  assert.equal(does(p => recordDiscard(p, 1, '9p')), 68);
+  does(p => { p.players[2].hand = parseTiles('123m456p789s11223z'); });
+  e.setDecision({ currentTarget: { value: 'act' } });
+  assert.equal(does(p => { p.drawn = '3z'; }), 67, 'the draw typed in with the hand');
+  assert.equal(does(p => recordDiscard(p, 2, '3z')), 67);
+  assert.equal(does(p => recordDiscard(p, 0, '1s')), 66, 'East\'s, before anything says it called');
+  assert.equal(does(p => { p.players[0].melds.push({ kind: 'pon', tile: '3z', from: 2 }); p.players[2].discards.at(-1).claimed = true; }), 67, 'East\'s pon took the turn');
+  assert.equal(does(p => { p.players[1].melds.push({ kind: 'concealed-kan', tile: '9m', from: 0 }); }), 66, 'a kan takes a tile more');
+  e.undo(); assert.equal(left(), 67);
+  // Discards typed seat by seat count as well, and say the table was joined
+  // in mid-hand; the box may be ticked again.
+  assert.equal(e.state().first_turns, true);
+  e.appendPastDiscard(3, '9s');
+  assert.deepEqual([left(), e.state().first_turns], [66, false]);
+  // The player's own count stands, and goes down with the moves recorded.
+  for (const value of [undefined, 4, 40]) e.editNumber(value, 'wall', (p, n) => { p.wall = n; p.wall_counted = false; });
+  assert.equal(left(), 40);
+  e.appendPastDiscard(3, '8s'); assert.equal(left(), 40);
+  assert.equal(does(p => recordDiscard(p, 1, '7s')), 39);
+  assert.equal(does(p => recordDraw(p, 2, '1m')), 38);
+  // A table saved before the page counted keeps the count it was saved with.
+  const saved = editor(() => { const p = newTable(); delete p.wall_counted; return { ...p, wall: 50, phase: 'call' }; });
+  assert.equal(saved.edit(p => { p.players[0].score = 25000; }), true);
+  assert.equal(saved.state().wall, 50); assert.notEqual(countedWall(saved.state()), 50);
+});
 
 test('a numeric edit alone enables Undo and restores the pre-edit value', () => {
   const e = editor(); e.editNumber(32000, 'score-0', score);

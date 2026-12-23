@@ -86,10 +86,11 @@ export class PhysicalStore {
   }
 
   /** Queues one write of a snapshot. A write that does not land never answers
-   * a later save of the same draft: a stalled write of the newest snapshot is
-   * retried while the editor is open, and any other failure lets the next save
-   * of it try again. The editor saves only when something changes, so without
-   * this a final edit that stalled was never written. */
+   * a later save of the same draft. A stalled write of the newest snapshot is
+   * retried while the editor is open: the editor saves only when something
+   * changes, so without this a final edit that stalled was never written. Any
+   * other failure turns saving off until the record is read again, and a later
+   * save is refused afresh, with its warning. */
   submit(key, text, retry = false) {
     let stalled = false;
     const write = async () => {

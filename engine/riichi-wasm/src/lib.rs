@@ -8,10 +8,11 @@
 //! JavaScript side, so the game a person plays and the game the opponents
 //! were trained on cannot drift apart.
 //!
-//! A table typed in rather than played has two more: `PhysicalAnalysis`,
-//! which validates a position entered by hand and advises on it, and
-//! `settle_physical`, which scores the hand's end. The guided game that
-//! records such a table checks a few rules itself as it goes, among them
+//! A table typed in rather than played has three more: `PhysicalAnalysis`,
+//! which validates a position entered by hand and advises on it,
+//! `settle_physical`, which scores the hand's end, and `physical_standings`,
+//! which places the players at the game's end. The guided game that records
+//! such a table checks a few rules itself as it goes, among them
 //! swap-calling, the riichi preconditions and the kan limit.
 
 // Mortal's crate is packaged as `libriichi` but its library is named
@@ -1991,42 +1992,7 @@ impl Game {
     }
 
     fn standing_rows(&self) -> Vec<StandingView> {
-        let totals = self.table.final_scores();
-        let mut order: Vec<usize> = (0..4).collect();
-        order.sort_by_key(|player| core::cmp::Reverse(self.table.scores[*player]));
-        order
-            .iter()
-            .map(|player| {
-                let score = self.table.scores[*player];
-                let place = 1 + self
-                    .table
-                    .scores
-                    .iter()
-                    .filter(|other| **other > score)
-                    .count();
-                let seat = self
-                    .hand_seating
-                    .iter()
-                    .position(|who| who == player)
-                    .expect("four players");
-                StandingView {
-                    player: *player,
-                    tied: self
-                        .table
-                        .scores
-                        .iter()
-                        .filter(|other| **other == score)
-                        .count()
-                        > 1,
-                    place,
-                    seat: wind_name(Wind::ALL[seat]).to_string(),
-                    score,
-                    uma: totals[*player] - (score - riichi_core::table::RETURN_SCORE),
-                    total: totals[*player],
-                    you: *player == self.player,
-                }
-            })
-            .collect()
+        standing_rows(&self.table, self.hand_seating, self.player)
     }
 
     /// The tile the seat has just drawn and not yet used, if any.
@@ -2342,6 +2308,31 @@ fn describe_call_review(hand: &Hand, seat: Wind, played: Call, adviser: &mut Bot
 
 fn refused(error: riichi_core::game::Error) -> JsValue {
     JsValue::from_str(&format!("the engine refused that: {error:?}"))
+}
+
+/// Where each player of a finished game placed, best first. `seating` says
+/// who sat in each seat of the last hand, and `you` who is the person playing.
+fn standing_rows(table: &Table, seating: [usize; 4], you: usize) -> Vec<StandingView> {
+    let totals = table.final_scores();
+    let mut order: Vec<usize> = (0..4).collect();
+    order.sort_by_key(|player| core::cmp::Reverse(table.scores[*player]));
+    order
+        .into_iter()
+        .map(|player| {
+            let score = table.scores[player];
+            let seat = seating.iter().position(|who| *who == player);
+            StandingView {
+                player,
+                tied: table.scores.iter().filter(|other| **other == score).count() > 1,
+                place: 1 + table.scores.iter().filter(|other| **other > score).count(),
+                seat: wind_name(Wind::ALL[seat.expect("four players")]).to_string(),
+                score,
+                uma: totals[player] - (score - riichi_core::table::RETURN_SCORE),
+                total: totals[player],
+                you: player == you,
+            }
+        })
+        .collect()
 }
 
 /// A tile named the way a person would say it, for the commentary.

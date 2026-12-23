@@ -16,11 +16,12 @@
    * they cannot be pressed, and the same line says what to do instead.
    * `playerLabel` is what the row the
    * engine marks as `you` is called: the person playing, or in Watch the
-   * agent being followed. `heading` is bound so that focus can go to it as
-   * the game ends: the last hand's Next hand, which goes as it brings the
-   * standings, hands focus on to it (App, AgentWatch).
+   * agent being followed. `again` is what its first button is called, which
+   * a guided game calls otherwise. `heading` is bound so that focus can go to
+   * it as the game ends: the last hand's Next hand, which goes as it brings
+   * the standings, hands focus on to it (App, AgentWatch, GuidedPlay).
    */
-  let { standings = [], onagain, onsave, onreview, failure = null, blocked = false, playerLabel = 'You', heading = $bindable(null) } = $props();
+  let { standings = [], onagain, onsave, onreview, failure = null, blocked = false, playerLabel = 'You', again = 'Play again', heading = $bindable(null) } = $props();
 
   let yours = $derived(standings.find((row) => row.you));
 
@@ -87,7 +88,7 @@
   </table>
 
   <div class="buttons" bind:this={buttons}>
-    <button class="primary" disabled={blocked} onclick={onagain}>Play again</button>
+    <button class="primary" disabled={blocked} onclick={onagain}>{again}</button>
     {#if onreview}<button class="quiet" data-review-game disabled={blocked} onclick={() => done(onreview())}>Review whole game</button>{/if}
     {#if onsave}<button class="quiet" data-save-game disabled={blocked} onclick={() => done(onsave())} title="Every hand of this game from East 1 as one mjai event log, which replayers and other riichi programs read">Save whole game</button>{/if}
     <!-- Why a press on these buttons could not be done, said where the

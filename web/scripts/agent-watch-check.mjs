@@ -197,6 +197,28 @@ try {
     } finally { watch.dispose(); }
   });
 
+  await check('a press on the ringed tile declares the riichi the followed agent chose on it', async () => {
+    const watch = new WatchSession(Game, 31, ['club', 'club', 'club', 'club'], { evaluate: builtin });
+    try {
+      await watch.prepare();
+      const { choice } = watch.analysis;
+      assert.equal(choice.kind, 'riichi', 'the fixture\'s first choice is a riichi');
+      const page = await open(31), questions = [], ringed = '.followed .hand button.selected';
+      page.on('dialog', dialog => { questions.push(dialog.message()); void (questions.length === 1 ? dialog.dismiss() : dialog.accept()); });
+      assert.equal(await page.$eval(ringed, el => el.dataset.tile), choice.tile);
+      const before = await page.$eval('.followed', el => el.textContent);
+      await page.click(ringed);
+      assert.equal(await page.$eval('.followed', el => el.textContent), before, 'refused, nothing is played');
+      await page.click(ringed);
+      await watch.choose(choice, watch.analysis);
+      await caughtUp(page, watch);
+      assert.deepEqual(questions, Array(2).fill(`Play "${choice.label}" for the followed agent?`));
+      assert.equal(await page.$eval('.followed .pool .tile', el => el.classList.contains('rotated')), true, 'the declaration lies sideways');
+      assert.match(await page.$eval('.followed header', el => el.textContent), /· Riichi\s*$/);
+      assert.deepEqual(page.problems, []);
+    } finally { watch.dispose(); }
+  });
+
   await check('watch asks Trained AI, for its seats and its adviser, each question it hesitates over again of the renamed game, which is the renamed game', async () => {
     // Played on by the controls' button, the followed agent's choice each
     // time, through the first deal or so: every question a trained seat or

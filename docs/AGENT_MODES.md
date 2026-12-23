@@ -207,14 +207,16 @@ for the watcher to deal the next hand; disabling it permits automatic continuati
 
 **Play this choice** applies the displayed decision. Choosing another legal
 move asks for confirmation, pauses autoplay, and applies only that original
-decision. Cancelling leaves the position unchanged. Leaving Watch cancels its
-outstanding work. Watched games start fresh and do not replace regular saves.
-Hints and markings apply here too; blue marks the recommendation and combines
-with dora, readiness, and safety markings. Once a hand has ended, the watched
-game can be saved as one mjai log from East 1, as in Play; the hand being
-played is left out until it ends. The hand results and the final standings
-call the followed seat the followed agent, and an exhaustive draw lays the
-waiting hands open and notes the riichi bets left on the table, as Play's do.
+decision. A press on a tile of the hand throws it, and on the ringed one makes
+the agent's own move, its riichi too: the question names the move. Cancelling
+leaves the position unchanged. Leaving Watch cancels its outstanding work.
+Watched games start fresh and do not replace regular saves. Hints and markings
+apply here too; blue marks the recommendation and combines with dora,
+readiness, and safety markings. Once a hand has ended, the watched game can be
+saved as one mjai log from East 1, as in Play; the hand being played is left
+out until it ends. The hand results and the final standings call the followed
+seat the followed agent, and an exhaustive draw lays the waiting hands open and
+notes the riichi bets left on the table, as Play's do.
 
 ## Physical table editor
 
@@ -229,28 +231,38 @@ you leave it.
 
 Set the current round, scores, sticks, wall count, dora indicators, melds, and
 discards. Scores are after paid riichi declarations. Discard order starts at
-zero across the whole table; retain claimed discards and mark their claim.
-For chii enter the lowest tile and Left as the source. Concealed kan uses Self.
-Each completed kan needs its additional indicator.
+zero across the whole table; retain claimed discards and mark their claim. For
+chii enter the lowest tile and Left as the source. Concealed kan uses Self.
+Each completed kan needs its additional indicator. **First turns unbroken** is
+what a double riichi and the blessings ask for. It ends with a set, with a
+discard that no first go-around has, and with under 65 tiles left: the box then
+shows unticked and cannot be ticked, and the engine takes the first turns as
+broken. A discard added as an earlier one unticks it too, since the table was
+joined in mid-hand; it can be ticked again.
+
+**Live wall remaining** is counted from the table: its discards, its sets and
+kans, and the turn under way, in whatever order they were entered. Type a count
+and it stands, as for a table joined in mid-hand without every discard: only
+the moves recorded after it then change it, an unknown hand's draw with its
+discard. A table saved before the page counted keeps its count in the same way.
 
 For a draw decision identify the tile already included in hand. After a set
-call identify the tile just claimed. For a response identify the discarding
-seat and pending tile; kan-robbery windows have separate kinds. **Show agent
-weights** validates the table and analyses it. A number left empty or typed
-out of its range is asked for by name first ("The honba count must be 0 to
-100"), since a number field takes whatever is typed. While Trained is asked,
-a line says that the agent is thinking and, during the network's first
-download, how far that has got, as Watch and a guided game say it. Editing
-cancels stale advice.
-Record the move actually played, even when it differs from the suggestion.
+call identify the tile just claimed, its set entered last. For a response
+identify the discarding seat and pending tile; kan-robbery windows have
+separate kinds. **Show agent weights** validates the table and analyses it. A
+number left empty or typed out of its range is asked for by name first ("The
+honba count must be 0 to 100"), since a number field takes whatever is typed.
+While Trained is asked, a line says that the agent is thinking and, during the
+network's first download, how far that has got, as Watch and a guided game say
+it. Editing cancels stale advice. Record the move actually played, even when it
+differs from the suggestion.
 
 **Record the next physical move** adds a known hand's actual draw or records
-a discard. An unknown opponent's otherwise-unrecorded draw is counted with its
-discard, but not after a pon or chii or once that seat has already drawn; a
-discard that would need a draw from an empty wall is refused and changes
-nothing. A refused move is said under the palette it was pressed in, not in
-the line under the toolbar, which is a screen above it on a phone. After
-exceptional turns correct the wall count to the actual table.
+a discard. A discard that would need a draw from an empty wall is refused and
+changes nothing. A refused move is said under the palette it was pressed in, not
+in the line under the toolbar, which is a screen above it on a phone. A riichi
+is recorded as it was declared, under 1,000 points too: the player borrows the
+bet and goes below zero (EMA 4.1.4), though no agent advises it.
 **Add an earlier discard** edits visible history without advancing play.
 
 Calls consume only held tiles and retain the claimed discard. Newly recorded
@@ -294,11 +306,15 @@ When Trained advice cannot load, **Use Club as adviser** sits beside **Retry
 advice**.
 
 **Record suggested move** plays the suggestion. Another legal choice asks for
-confirmation. After a discard or pass, report other calls or choose **No other
-calls · continue**. Calls wait for higher-priority responses before committing.
-Chii asks for its lowest tile; the offered tile is recorded automatically for
-both your calls and opponents' calls. Undo and saved snapshots retain it.
-Pon/chii is followed by a discard without an extra draw.
+confirmation, and so does a press on a tile of the hand, which records its
+discard, or on the ringed one the advice, a riichi too. After a discard or
+pass, report other calls or choose **No other calls · continue**. Calls wait
+for higher-priority responses before committing. Chii asks for its lowest tile;
+the offered tile is recorded automatically for both your calls and opponents'
+calls. Undo and saved snapshots retain it. Pon/chii is followed by a discard
+without an extra draw. Your own riichi under 1,000 points, which no agent
+advises, is recorded from **Declare riichi on a borrowed bet**, shown under the
+advice whenever your hand may declare one.
 
 For concealed or added kan, use the kan entry at the opponent-turn prompt.
 Resolve robbery before recording the additional indicator and replacement.
@@ -313,28 +329,33 @@ on the table, so the line adds: "Correct the one entered by mistake, or undo
 back to it."
 
 **Correct a tile**, under the remembered table, puts one tile right in place:
-a discard of any seat, or a tile of your own hand. Choose where it is and
-which it is, then the tile it really is. The tile you have just drawn is a
-choice of its own ("· drawn"): corrected, it stays the draw, which the engine
-takes as a self-draw's winning tile and as a tile thrown from the draw, while
-another copy of it in the hand, corrected, leaves the draw as it was. Undo keeps thirty steps and a
-discard takes three, so a mistake more than ten discards back was out of its
-reach, and the only ways on were to enter a tile that was not played or to
-end the hand by hand. A correction is a step of its own: the history says
-what was changed, Undo takes it back, and the adviser is asked again of the
-corrected table. It changes that one tile, so a move of your own recorded
-wrongly is two corrections, the discard and the tile left in the hand. Your
-furiten from a passed win is set again as it would have been had the tile
-been entered right: the wins you let pass since your own last discard (in
-riichi, since the declaration), each other seat's discard and each added or
-concealed kan, are put to the rules engine against the corrected hand, which
-says whether each tile completes it, as it said at the pass. Three things are not corrected in place, and the line says to
-undo instead: the discard still on offer, since the answer to it would
-change; a discard that was called, which is part of its set; and a hand in
-riichi. A finished hand's table is corrected after its result is undone.
-Where and Which follow the table: a step or Undo that takes away the chosen
-seat's last discard, or the chosen tile, sets them back to your hand and to
-nothing chosen.
+a discard of any seat, a tile of your own hand, a dora indicator, or a chii,
+by its lowest tile. Choose where it is and which it is, then the tile it
+really is. The tile you have just drawn is a choice of its own ("· drawn"):
+corrected, it stays the draw, which the engine takes as a self-draw's winning
+tile and as a tile thrown from the draw, while another copy of it in the hand,
+corrected, leaves the draw as it was. A chii keeps the discard it called and
+changes around it; your own takes the real tiles from your hand and gives back
+those entered. Undo keeps thirty steps and a discard takes three, so a mistake
+more than ten discards back was out of its reach, and the only ways on were to
+enter a tile that was not played or to end the hand by hand. A correction is a
+step of its own: the history says what was changed, Undo takes it back, and
+the adviser is asked again of the corrected table. It changes that one tile,
+so a move of your own recorded wrongly is two corrections, the discard and the
+tile left in the hand. Your furiten from a passed win is set again as it would
+have been had the tile been entered right: the wins you let pass since your
+own last discard (in riichi, since the declaration), each other seat's discard
+and each added or concealed kan, are put to the rules engine against the
+corrected hand, which says whether each tile completes it, as it said at the
+pass.
+
+What depends on more than the one tile is left to Undo: the discard still on
+offer, since the answer to it would change; a discard that was called, and
+with it a pon, a kan and the tile a chii called; and a hand in riichi. A
+finished hand's table is corrected after its result is undone. Where and Which
+follow the table: a step or Undo that takes away the chosen seat's last
+discard, or the chosen tile, sets them back to your hand and to nothing
+chosen.
 
 Each step draws the next prompt in place of the one that was pressed, and the
 control that had focus goes with it. Focus is handed on to the new prompt's
@@ -350,14 +371,20 @@ settlement once, then continue to the next hand with scores and seat winds
 rotated together. Manual hand-end results remain explicitly manual. See
 [Guided scoring](GUIDED_SCORING.md) for the settlement inputs and safeguards.
 
-**Undo last step** and resume work after reload. A new guided game requires
-confirmation and replaces only the guided save. Cross-window conflicts,
-unreadable records, and storage failures are handled explicitly as in the
-physical editor; a late analysis cannot modify a newer position. A guided
-game saved by the two-network builds of 9 and 10 September names an adviser
-this version does not have (quick or strong): it is no longer carried over
-to Trained, but opens as unreadable, is kept, and **New guided game**
-replaces it.
+The game ends as the deal passes on from South 4 (EMA 3.5). Its last hand's
+result offers **Final standings** in place of the next hand: the places,
+points, bonus and result as Play and Watch show them. Undo goes back from them,
+and **New guided game** starts another. A game set up in the west or north
+round goes on, to the end of North 4.
+
+**Undo last step** and resume work after reload. Undo leaves the adviser as
+chosen now. A new guided game requires confirmation and replaces only the
+guided save. Cross-window conflicts, unreadable records, and storage failures
+are handled explicitly as in the physical editor; a late analysis cannot
+modify a newer position. A guided game saved by the two-network builds of 9
+and 10 September names an adviser this version does not have (quick or
+strong): it is no longer carried over to Trained, but opens as unreadable, is
+kept, and **New guided game** replaces it.
 
 ## Developer checks
 

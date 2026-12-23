@@ -200,6 +200,24 @@ test('manual adjudication remains explicitly separate from automatic scoring', (
   assert.equal(guidedEvent(g, { type: 'next-hand', repeat: true }).state.position.players[0].score, 25000);
 });
 
+test('after a hand ended by hand the next one has the honba entered, whoever deals it', () => {
+  const table = beforeRon(); table.state.position.counters = 2;
+  const ended = guidedEvent(table, { type: 'finish', kind: 'manual', result: 'Other hand end' });
+  const dealt = (g, repeat) => guidedEvent(g, { type: 'next-hand', repeat }).state.position;
+  for (const repeat of [true, false]) {
+    // Left as it is, as after a chombo (EMA 3.4.6), the count stays.
+    assert.deepEqual([dealt(ended, repeat).counters, dealt(ended, repeat).kyoku], [2, repeat ? 1 : 2]);
+    // A draw entered by hand adds one, another player's win clears them.
+    for (const entered of [3, 0]) assert.equal(dealt(editGuided(ended, s => { s.position.counters = entered; }), repeat).counters, entered);
+  }
+  assert.throws(() => dealt(editGuided(ended, s => { s.position.counters = null; }), false), /Enter the honba count/);
+  assert.throws(() => dealt(editGuided(ended, s => { s.position.counters = -1; }), false), /honba count must be 0 to 100/);
+  // A scored hand's own count stands, and is not the player's to enter.
+  const paid = settle(ron(table), () => ({ ...result(), after: [28100, 30000, 30000, 31900], deltas: [-1900, 0, 0, 1900] }));
+  assert.equal(dealt(paid, false).counters, 0);
+  assert.throws(() => editGuided(paid, s => { s.position.counters = 5; }), /Undo the hand result/);
+});
+
 test('invalid winner timing and premature exhaustive draws are refused', () => {
   const g = beforeRon();
   assert.throws(() => guidedEvent(g, { type: 'finish', kind: 'ron', result: 'Ron', winner: 0 }), /another player/);

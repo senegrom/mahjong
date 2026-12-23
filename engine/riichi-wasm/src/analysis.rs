@@ -196,6 +196,11 @@ struct Thrown {
     claimed: bool,
 }
 
+/// The least the live wall holds while a first turn is left: North's first
+/// draw leaves 66 tiles, and a table saved while the page's count could be
+/// one short has 65.
+const FIRST_TURNS_WALL: usize = 65;
+
 fn tile(value: &str) -> Result<Tile, String> {
     value.parse().map_err(|_| format!("Invalid tile: {value}"))
 }
@@ -218,6 +223,17 @@ fn wind(value: usize) -> Result<Wind, String> {
 impl Position {
     fn build(&self) -> Result<(Hand, Wind), String> {
         self.build_selected(true)
+    }
+
+    /// Whether the table can still be in its first turns, by what lies on it:
+    /// no set, one discard from each seat up to the one whose turn it is, and
+    /// none after it. The page asks the same (`firstTurnsLeft`).
+    fn first_turns_left(&self) -> bool {
+        let thrown = self.turn + usize::from(self.phase != "act");
+        self.wall >= FIRST_TURNS_WALL
+            && self.players.iter().enumerate().all(|(seat, player)| {
+                player.melds.is_empty() && player.discards.len() == usize::from(seat < thrown)
+            })
     }
 
     // Settlement may select an unknown seat to validate the final discard.
@@ -250,7 +266,9 @@ impl Position {
         hand.drawn = self.drawn.as_deref().map(tile).transpose()?;
         hand.just_claimed = self.just_claimed.as_deref().map(tile).transpose()?;
         hand.after_quad = self.after_quad;
-        hand.first_turns_unbroken = self.first_turns;
+        // A table typed in mid-hand may still have the flag of a new one. Taken
+        // at its word, a hand with no yaku won by a blessing.
+        hand.first_turns_unbroken = self.first_turns && self.first_turns_left();
         hand.pending_discard = self
             .pending
             .as_deref()
@@ -496,10 +514,17 @@ impl Position {
                 return Err("A turn starts with either a draw or a call".into());
             }
             if let Some(t) = hand.just_claimed {
-                if !hand.current().melds.last().is_some_and(|m| {
-                    matches!(m.kind, MeldKind::Chii | MeldKind::Pon) && m.tiles().contains(&t)
-                }) {
-                    return Err("The just-claimed tile must belong to a chii or pon".into());
+                let took = |set: &Meld| {
+                    matches!(set.kind, MeldKind::Chii | MeldKind::Pon) && set.tiles().contains(&t)
+                };
+                let sets = &hand.current().melds;
+                if !sets.last().is_some_and(took) {
+                    return Err(if sets.iter().any(took) {
+                        "Enter the set just claimed last"
+                    } else {
+                        "The just-claimed tile must belong to a chii or pon"
+                    }
+                    .into());
                 }
                 // Swap-calling bars the claimed tile, and for a sequence the
                 // tile at its other side (EMA section 3.3.2). A call that
@@ -1328,6 +1353,31 @@ mod tests {
         );
     }
 
+    /// Which set a call has just made is read from the order the sets were
+    /// entered in, so a pon entered before an older chii is not taken for it:
+    /// the refusal says what to do. A tile in no set is told apart.
+    #[test]
+    fn the_set_just_claimed_is_the_one_entered_last() {
+        let claimed = |melds: Vec<Set>| {
+            let mut position = acting();
+            position.drawn = None;
+            position.just_claimed = Some("5z".into());
+            position.players[0] = seat("2m 3m 4p 5p 6p 9s 9s 1z");
+            position.players[0].melds = melds;
+            position.build().map(|_| ()).err()
+        };
+        let (pon, chii) = (|| set("pon", "5z", 3), || set("chii", "1s", 3));
+        assert_eq!(claimed(vec![chii(), pon()]), None);
+        assert_eq!(
+            claimed(vec![pon(), chii()]).as_deref(),
+            Some("Enter the set just claimed last")
+        );
+        assert_eq!(
+            claimed(vec![chii(), set("pon", "6z", 3)]).as_deref(),
+            Some("The just-claimed tile must belong to a chii or pon")
+        );
+    }
+
     /// Claiming 4 characters for 4-5-6 bars the 4 and the 7 (EMA section
     /// 3.3.2). A hand left holding nothing else could not have made the
     /// call, so the position is refused rather than offered no move.
@@ -1357,6 +1407,51 @@ mod tests {
             hand.legal_actions(),
             [riichi_core::game::Action::Discard(tile("9p").unwrap())]
         );
+    }
+
+    /// South may answer East's 7 bamboo, which completes a hand without a
+    /// yaku, before its own first discard. With the first turns unbroken the
+    /// win is Blessing of Man (EMA section 4.2.4); North's first draw leaves
+    /// 66 tiles, and under that no first turn is left, whatever the table's
+    /// flag still says.
+    #[test]
+    fn a_table_past_the_first_turns_has_no_blessings() {
+        let answering = |wall: usize| {
+            let mut position = acting();
+            position.seat = 1;
+            position.phase = "call".into();
+            position.wall = wall;
+            position.first_turns = true;
+            position.drawn = None;
+            position.pending = Some("7s".into());
+            position.players[0] = seat("");
+            position.players[0].discards.push(thrown("7s", 0, false));
+            position.players[1] = seat("1m 2m 3m 7m 8m 9m 3s 4s 5s 6s 8s 2z 2z");
+            position
+        };
+        let offers_ron = |position: &Position| {
+            let (hand, seat) = position.build().expect("a valid response");
+            choices(&hand, seat)
+                .iter()
+                .any(|choice| choice.kind == "ron")
+        };
+        assert!(offers_ron(&answering(69)));
+        assert!(offers_ron(&answering(FIRST_TURNS_WALL)));
+        for wall in [FIRST_TURNS_WALL - 1, 30, 1] {
+            assert!(!offers_ron(&answering(wall)), "{wall} tiles left");
+        }
+        // Nor is there one where the discards are not a first go-around's,
+        // the wall still counted as a new table's: the discard on offer typed
+        // in alone, thrown by a seat that others play before, or a second one
+        // of East's.
+        let mut alone = answering(69);
+        alone.turn = 3;
+        alone.players[3].discards = core::mem::take(&mut alone.players[0].discards);
+        assert!(!offers_ron(&alone));
+        let mut second = answering(69);
+        second.players[0].discards.insert(0, thrown("9m", 0, false));
+        second.players[0].discards[1].order = 1;
+        assert!(!offers_ron(&second));
     }
 
     #[test]

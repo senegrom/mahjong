@@ -35,6 +35,13 @@ and applies it once. The result determines dealer continuation, next honba and
 remaining riichi sticks. You cannot advance an unpaid scored hand or override
 its dealer continuation.
 
+Once the deal passes on from South 4 the next step is the final standings. The
+engine works them out as it does for a game played here (`physical_standings`,
+by `Table::final_scores`): the bonus of each place, shared on a tie, and the
+bets left on the table to the winner (EMA 3.7 and 3.7.1). They are not saved:
+the game keeps its last hand's points and sticks, and shows them again from
+those.
+
 ## Accounting and persistence
 
 The settlement column includes win/draw transfers, honba, awarded riichi sticks,
@@ -56,20 +63,24 @@ What is typed into the result form before the settlement is applied (the
 winners and tenpai declarations ticked, each revealed hand, the winning draw,
 the ura indicators and the furiten confirmation) is saved with the game as it
 is typed, as the hand's `draft`. A reload at the result, a look at another
-mode or a tab the phone let go brings the form back as it was; before, each
-emptied it. The draft is only what was typed: the engine checks it when the
+mode, a tab the phone let go or **Reload saved game** after another window
+typed on brings the form back as it was saved; before, each emptied it or kept
+an older one. The draft is only what was typed: the engine checks it when the
 settlement is calculated. Applying the settlement keeps the input it was made
-from and drops the draft, Undo brings the form back, and beside the adviser
-the draft is the only thing of a scored hand that may change without Undo.
-A draft that does not fit, malformed or with no scored and unsettled result
-to belong to (what an older build leaves when it settles the hand or moves on
-without deleting it), is dropped as the save is read, in the current state
-and in each Undo snapshot: it costs the form, never the game.
+from and drops the draft, Undo brings the form back, and beside the adviser the
+draft is the only thing of a scored hand that may change without Undo. A draft
+that does not fit, malformed or with no scored and unsettled result to belong
+to (what an older build leaves when it settles the hand or moves on without
+deleting it), is dropped as the save is read, in the current state and in each
+Undo snapshot: it costs the form, never the game.
 
 Older finished saves remain explicitly manual and are never retrospectively
 paid. **Other hand end** remains an explicitly labelled manual path for referee
 adjudications, penalties and results outside normal win/exhaustive settlement.
-It does not pretend to compute yaku or transfers.
+It does not pretend to compute yaku or transfers. It asks for each seat's
+points, the riichi sticks remaining and the **Honba next hand**, filled with
+the count on the table, which a chombo leaves as it was and a draw raises by
+one: the next hand has what was entered, whether the dealer moves or repeats.
 
 ## Regression checks
 

@@ -216,19 +216,22 @@ test('a stall retry yields to a newer draft and stops when the editor closes', a
   assert.equal(stored(env).wall, 41, 'a closed editor stops retrying');
 });
 
-test('a failed write lets a later save of the same draft try again', async () => {
-  const env = environment(encoded(emptyPosition())), store = make(env);
+test('a failed write turns saving off until the record is read again, and a later save of the same draft is refused afresh', async () => {
+  const env = environment(encoded(emptyPosition())), warnings = [], store = make(env, { onWarning: message => warnings.push(message) });
   const position = await store.read();
   position.wall = 42;
   const setItem = env.storage.setItem;
   let full = true;
   env.storage.setItem = (key, value) => { if (full) throw new Error('Full'); setItem(key, value); };
   assert.equal(await store.save(structuredClone(position)), false);
-  // Storage that failed disables saving, so the retry is refused honestly
-  // rather than answered from the cached failure of the first attempt.
-  full = false;
+  // Refused with its own warning, not with the first attempt's answer.
+  full = false; warnings.length = 0;
   assert.equal(await store.save(structuredClone(position)), false);
+  assert.match(warnings.at(-1), /could not save the physical table/);
   assert.equal(store.queuedKey, null, 'the unsaved draft is not remembered as queued');
+  await store.read();
+  assert.equal(await store.save(structuredClone(position)), true);
+  assert.equal(stored(env).wall, 42);
   store.close();
 });
 

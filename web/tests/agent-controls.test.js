@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { parse } from 'svelte/compiler';
-import { emptyPosition, withoutStaleDraw } from '../src/lib/physical-position.js';
+import { emptyPosition, firstTurnsLeft, withCount, withoutStaleDraw } from '../src/lib/physical-position.js';
+import { pressedMove } from '../src/lib/action-weights.js';
 
 function component(path) {
   const source = readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -54,6 +55,28 @@ test('changing the analysed seat uses the new wind and clears the previous turn 
   assert.equal(state.position.seat, 1);
   assert.equal(state.position.turn, 3, 'changing the respondent preserves the discard source');
   assert.equal(state.position.pending, '5z');
+});
+
+test('First turns unbroken shows unticked and cannot be ticked once no first turn is left', () => {
+  const label = find(physical.ast.fragment, node => node.type === 'RegularElement' && node.name === 'label'
+    && node.fragment.nodes.some(child => child.data?.trim() === 'First turns unbroken'));
+  const box = find(label, node => node.name === 'input');
+  const shown = (name, position) => {
+    const { expression } = box.attributes.find(a => a.name === name).value;
+    return vm.runInContext(physical.source.slice(expression.start, expression.end), vm.createContext({ position, firstTurnsLeft }));
+  };
+  const state = (wall, table = {}) => ['checked', 'disabled'].map(name => shown(name, { ...emptyPosition(), wall, ...table }));
+  for (const wall of [69, 65]) assert.deepEqual(state(wall), [true, false], `${wall} tiles left`);
+  for (const wall of [64, 30, 0]) assert.deepEqual(state(wall), [false, true], `${wall} tiles left`);
+  // By its rivers, too: one discard from each seat up to the turn's, and no set.
+  const rivers = (...counts) => emptyPosition().players.map((player, seat) => ({ ...player, discards: Array(counts[seat] ?? 0).fill({ tile: '9p', order: 0 }) }));
+  for (const [turn, phase, ...counts] of [[0, 'call', 1], [2, 'act', 1, 1], [3, 'call', 1, 1, 1, 1]]) assert.deepEqual(state(66, { turn, phase, players: rivers(...counts) }), [true, false], `${phase} at seat ${turn}`);
+  for (const [turn, phase, ...counts] of [[2, 'call', 0, 0, 1], [0, 'act', 1, 1, 1, 1], [0, 'call', 2], [2, 'act', 1, 0]]) assert.deepEqual(state(69, { turn, phase, players: rivers(...counts) }), [false, true], `${phase} at seat ${turn} after ${counts}`);
+  const called = rivers(1); called[1].melds = [{ kind: 'pon', tile: '9p', from: 3 }];
+  assert.deepEqual(state(69, { turn: 1, players: called }), [false, true], 'after a pon');
+  // A count being typed is no count yet, and a table broken early stays unticked.
+  assert.deepEqual(state(null), [true, false]);
+  assert.equal(shown('checked', { ...emptyPosition(), first_turns: false }), false);
 });
 
 test('selecting a draw replaces the old call context and clearing it stores null', () => {
@@ -144,6 +167,33 @@ test('watch alternative confirmation pauses autoplay, cancels safely, and applie
   }
 });
 
+test('a press on the tile the agent would throw makes the agent\'s own move, a riichi too, in Watch and in a guided game', () => {
+  const move = (kind, tile) => ({ kind, tile, label: `${kind} ${tile}` });
+  const choices = [move('discard', '1m'), move('discard', '9p'), move('riichi', '1m'), move('riichi', '9p')];
+  const guided = component('../src/lib/GuidedPlay.svelte');
+  const tileOf = ast => find(ast.fragment, node => node.type === 'Component' && node.name === 'HandTile');
+  /** The move each mode's own press on `tile` puts to the player. */
+  const presses = {
+    Watch(analysis, tile) {
+      const pressed = [], given = tileOf(watch.ast).attributes.find(a => a.name === 'onclick').value.expression;
+      vm.runInContext(watch.source.slice(given.start, given.end), vm.createContext({ analysis, tile, pressedMove,
+        discardChoices: new Map(choices.slice(0, 2).map(choice => [choice.tile, choice])), chooseAlternative: choice => pressed.push(choice) }))();
+      return pressed[0];
+    },
+    'Guided play'(analysis, tile) {
+      const held = find(guided.ast.fragment, node => node.type === 'ConstTag' && node.declaration.declarations[0].id.name === 'choice').declaration.declarations[0].init;
+      return vm.runInContext(guided.source.slice(held.start, held.end), vm.createContext({ analysis, tile, pressedMove }));
+    },
+  };
+  for (const [mode, press] of Object.entries(presses)) {
+    const riichi = { choice: choices[3], choices }, plain = { choice: choices[1], choices };
+    assert.deepEqual(press(riichi, '9p'), choices[3], `${mode}: the ringed tile declares the riichi advised on it`);
+    assert.deepEqual(press(riichi, '1m'), choices[0], `${mode}: another tile is thrown as it is`);
+    assert.deepEqual(press(plain, '9p'), choices[1], `${mode}: and so is the ringed one where no riichi is advised`);
+    assert.deepEqual(press({ choice: { kind: 'tsumo' }, choices }, '9p'), choices[1], mode);
+  }
+});
+
 test('watch setup defaults every seat to Trained, and to Club only while the network is absent', () => {
   const effect = find(watch.ast.instance, node => node.type === 'CallExpression' && node.callee?.name === '$effect');
   const callback = effect.arguments[0];
@@ -206,7 +256,7 @@ test('physical play\'s editor leaves a riichi it moved no draw of the turn it le
   const declaration = find(physical.ast.instance.content, node => node.type === 'FunctionDeclaration' && node.id?.name === 'edit');
   assert.ok(declaration, 'the table is changed through edit');
   const state = { closed: false, loaded: true, saveConflict: false, unreadable: false, history: [], numericEdit: null, failure: '',
-    position: emptyPosition(), withoutStaleDraw, structuredClone, JSON };
+    position: emptyPosition(), withCount, withoutStaleDraw, structuredClone, JSON };
   state.snapshot = () => JSON.parse(JSON.stringify(state.position));
   const edit = vm.runInContext(`(${physical.source.slice(declaration.start, declaration.end)})`, vm.createContext(state));
   Object.assign(state.position.players[0], { riichi: 'riichi', drew_at_riichi: '1m', discards: [

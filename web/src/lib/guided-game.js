@@ -1,17 +1,24 @@
-import { emptyPosition, parsePhysical, missingNumber, quadTurn, recordDraw, recordDiscard, recordChoice } from './physical-position.js';
+import { emptyPosition, parsePhysical, missingNumber, quadTurn, recordDraw, recordDiscard, recordChoice, remove } from './physical-position.js';
 import { sameMove } from './action-weights.js';
 import { AGENT_IDS, TRAINED_AGENT } from './agent-ids.js';
-import { TILE_TYPES, WINDS, runTiles, tileWords } from './tiles.js';
+import { TILE_TYPES, WINDS, runTiles, sequenceWords, tileWords } from './tiles.js';
+import { points } from './ui.js';
 import { rememberEnding, applySettlement, draftBelongs, dropStrayDraft, validEndingState, verifySettlement } from './guided-settlement.js';
 
 export const GUIDED_KEY = 'riichi.guided.v1';
-const STAGES = ['setup', 'hand', 'dora', 'turn', 'decision', 'responses', 'claim-response', 'kan-response', 'indicator', 'over'];
+const STAGES = ['setup', 'hand', 'dora', 'turn', 'decision', 'responses', 'claim-response', 'kan-response', 'indicator', 'over', 'finished'];
+
+/** A hand before East's first draw, whose wall the guide counts by its steps. */
+function newHand() {
+  const position = emptyPosition();
+  position.wall = 70; position.phase = 'draw'; delete position.wall_counted;
+  return position;
+}
 
 /** A new guided game. Its adviser is the trained network unless one is
  * named: a game started from another keeps the adviser that one had. */
 export function emptyGuided(agent = TRAINED_AGENT) {
-  const position = emptyPosition();
-  position.wall = 70; position.phase = 'draw';
+  const position = newHand();
   if (!AGENT_IDS.includes(agent)) agent = TRAINED_AGENT;
   return { state: { position, stage: 'setup', nextSeat: 0, needsDraw: true, agent, result: '' }, past: [], log: [] };
 }
@@ -38,6 +45,11 @@ export function setTiles(meld) {
 export function viewMelds(player) {
   return player.melds.map(meld => ({ kind: meld.kind, tiles: setTiles(meld), from: ['self', 'right', 'across', 'left'][meld.from] }));
 }
+
+/** Whether the game ends with this hand: the deal passes on from the south
+ * round's last dealer (EMA 3.5). A game set up in the west or north round goes
+ * on as before. */
+export const endsGame = (position, repeat) => !repeat && position.round === 1 && position.kyoku === 4;
 
 /** What a table event's fifth copy says the player can do: the tile entered
  * now is the one on the table, so one of the four before it was not, and is
@@ -167,6 +179,17 @@ function forbiddenAfterCall(p, player) {
   return forbidden;
 }
 
+/** The riichi the player may declare on a borrowed bet, under 1,000 points
+ * (EMA 4.1.4). The engine's own list asks for the points (docs/PLAN.md 1.2),
+ * so it is asked of the same table with them in hand. */
+export function borrowedRiichi(position, choicesOf) {
+  const mine = position.players[position.seat];
+  if (position.phase !== 'act' || mine.riichi !== 'none' || !(mine.score < 1000)) return [];
+  const lent = structuredClone(position);
+  lent.players[lent.seat].score = 1000;
+  return choicesOf(lent).filter(choice => choice.kind === 'riichi');
+}
+
 /** The wins the player has let pass that its furiten flag stands on: each
  * other seat's discard, and each of their added or concealed kans, since the
  * player's own last discard, or in riichi since the declaration, less the one
@@ -258,7 +281,7 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       requireStage(state, 'setup'); numbers(p);
       state.opening = p.players.map(player => player.score);
       state.stage = 'hand';
-      label = `${WINDS[p.round]} ${p.kyoku} · You are ${WINDS[p.seat]} · ${p.players[p.seat].score.toLocaleString()} points`;
+      label = `${WINDS[p.round]} ${p.kyoku} · You are ${WINDS[p.seat]} · ${points(p.players[p.seat].score)} points`;
       break;
     case 'hand':
       requireStage(state, 'hand');
@@ -292,11 +315,7 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       if (event.riichi && (!state.needsDraw || p.wall < 2 || player.melds.some(m => m.kind !== 'concealed-kan'))) {
         throw new Error('Riichi requires a closed hand, a draw, and at least one live tile after it');
       }
-      const wall = p.wall;
       p = state.position = recordDiscard(p, state.nextSeat, event.tile, Boolean(event.riichi));
-      // The manual editor combines an unknown draw with every discard. A
-      // guided pon/chii already establishes that this turn has no draw.
-      if (!state.needsDraw) p.wall = wall;
       p.players[state.nextSeat].discards.at(-1).drawn = state.needsDraw && (Boolean(event.drawn) || player.riichi !== 'none');
       state.stage = 'decision';
       label = `${actor()}: ${event.riichi ? 'riichi · ' : ''}discard ${tileWords(event.tile)}`;
@@ -385,7 +404,8 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
     }
     case 'correct': {
       // One tile of the remembered table put right in place: a discard of
-      // any seat (`seat`, `index`) or a tile of the player's own hand, each
+      // any seat (`seat`, `index`), a tile of the player's own hand, a dora
+      // indicator (`indicator`) or a chii's lowest tile (`seat`, `set`), each
       // named by the tile it was entered as (`from`). Undo keeps thirty steps
       // and a discard takes three, so a mistake more than ten discards back
       // was out of its reach. It is a step like any other: the copies are
@@ -394,12 +414,39 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       // from a passed win where the tile bears on it, judged again by the
       // engine (passesSince, passedAWin) as it would have been recorded. What
       // depends on more than the tile is left to Undo: the discard on offer,
-      // whose answer would change; a called discard, which is in its set;
-      // and a riichi hand, which the engine holds to its wait.
+      // whose answer would change; a called discard, and so a pon, a kan and
+      // the claimed tile of a chii; and a riichi hand, which the engine holds
+      // to its wait.
       requireStage(state, 'turn', 'decision', 'responses', 'kan-response', 'indicator');
       requireTile(event.tile);
       if (event.from === event.tile) throw new Error('It is already that tile');
-      if (event.seat == null) {
+      if (event.indicator != null) {
+        if (!Number.isInteger(event.indicator) || p.indicators[event.indicator] !== event.from) throw new Error('That indicator is no longer there');
+        p.indicators[event.indicator] = event.tile;
+        visibleCounts(p);
+        label = `Corrected a dora indicator: ${tileWords(event.from)} → ${tileWords(event.tile)}`;
+      } else if (event.set != null) {
+        const player = p.players[event.seat], set = player?.melds[event.set], own = event.seat === p.seat;
+        if (set?.kind !== 'chii' || set.tile !== event.from) throw new Error('That chii is no longer there');
+        // A set of an older save may lack the tile it took.
+        if (!set.claimed_tile) throw new Error('Undo back to the call to enter this chii again');
+        if (!/^[1-7][mps]$/.test(event.tile) || !runTiles(event.tile).includes(set.claimed_tile)) {
+          throw new Error(`The chii must still hold the ${tileWords(set.claimed_tile)} it called`);
+        }
+        set.tile = event.tile;
+        if (own) {
+          // The run's other two tiles were the player's: those entered go
+          // back to the hand and the real ones leave it, the draw apart.
+          const others = low => runTiles(low).filter(tile => tile !== set.claimed_tile);
+          const held = [...player.hand, ...others(event.from)], drawn = p.drawn ? [p.drawn] : [];
+          for (const tile of [...drawn, ...others(event.tile)]) remove(held, tile);
+          player.hand = [...held, ...drawn];
+        }
+        visibleCounts(p);
+        const passes = own ? passesSince(state) : null;
+        if (passes) player.furiten = passedAWin(state, passes, choicesOf);
+        label = `Corrected ${own ? 'your' : `${WINDS[event.seat]}’s`} chii: ${sequenceWords(event.from)} → ${sequenceWords(event.tile)}`;
+      } else if (event.seat == null) {
         // The tile just drawn is its own choice (`drawn`): the engine takes it
         // as a self-draw's winning tile and as the tile thrown from the draw,
         // so it moves with its correction, and a correction of another copy
@@ -455,17 +502,25 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       }
       const nextCounters = state.settlement?.next_counters;
       const old = p;
-      p = state.position = emptyPosition(); p.wall = 70; p.phase = 'draw';
+      delete state.ending; delete state.settlement; delete state.opening; delete state.draft;
+      state.result = '';
+      if (endsGame(old, event.repeat)) {
+        // The table stays as its last hand left it, for the standings.
+        state.stage = 'finished'; label = 'The game is over';
+        break;
+      }
+      p = state.position = newHand();
       const shift = event.repeat ? 0 : 1;
       p.seat = (old.seat - shift + 4) % 4;
       p.round = old.round + (shift && old.kyoku === 4 ? 1 : 0);
       if (p.round > 3) throw new Error('North 4 has finished. Start a new game.');
       p.kyoku = event.repeat ? old.kyoku : old.kyoku % 4 + 1;
-      p.counters = nextCounters ?? (event.repeat || state.result === 'Exhaustive draw' ? old.counters + 1 : 0);
+      // Of a hand ended by hand only the table knows: a chombo leaves the
+      // counters, a draw adds one. The form asks for the next hand's.
+      p.counters = nextCounters ?? old.counters;
       p.riichi_sticks = old.riichi_sticks;
       p.players.forEach((player, i) => { player.score = old.players[(i + shift) % 4].score; });
-      state.stage = 'setup'; state.nextSeat = 0; state.needsDraw = true; state.result = '';
-      delete state.ending; delete state.settlement; delete state.opening; delete state.draft;
+      state.stage = 'setup'; state.nextSeat = 0; state.needsDraw = true;
       label = event.repeat ? 'Next hand · dealer repeats' : 'Next hand · dealer moves';
       break;
     }
@@ -492,9 +547,11 @@ export function editGuided(game, edit) {
   return next;
 }
 
+/** The game a step back. Who advises is no step: it stays as chosen now. */
 export function undoGuided(game) {
   const previous = game.past.at(-1);
-  return previous ? { state: structuredClone(previous.state), past: game.past.slice(0, -1), log: game.log.slice(0, previous.logLength) } : game;
+  return previous ? { state: { ...structuredClone(previous.state), agent: game.state.agent }, past: game.past.slice(0, -1),
+    log: game.log.slice(0, previous.logLength) } : game;
 }
 
 export function parseGuided(text, scoreSettlement) {

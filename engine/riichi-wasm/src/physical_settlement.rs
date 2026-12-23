@@ -2,9 +2,10 @@
 //! Hand::act / Hand::resolve_calls / Hand::draw (only on an empty wall).
 //! Unknown hands and wall tiles are never filled in or simulated.
 use super::*;
-use crate::yaku_view;
+use crate::{standing_rows, yaku_view, StandingView};
 use riichi_core::game::{Action, Error, Outcome};
 use riichi_core::score::{FuReason, Score};
+use riichi_core::table::Table;
 
 #[derive(Deserialize)]
 struct Ending {
@@ -82,6 +83,31 @@ pub fn settle_physical(ending: JsValue, input: JsValue) -> Result<JsValue, JsVal
     result
         .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
         .map_err(js_error)
+}
+
+/// Where everybody finished a game played at a real table, as `Game::standings`
+/// places a game played here: the points as the last hand left them and `you`,
+/// both by the seats of that hand, and the riichi bets still on the table,
+/// which go to the leader (EMA 2025 sections 3.7 and 3.7.1).
+#[wasm_bindgen]
+pub fn physical_standings(
+    scores: Vec<i32>,
+    riichi_sticks: u32,
+    you: usize,
+) -> Result<JsValue, JsValue> {
+    serde_wasm_bindgen::to_value(&placed(&scores, riichi_sticks, you).map_err(js_error)?)
+        .map_err(js_error)
+}
+
+fn placed(scores: &[i32], riichi_sticks: u32, you: usize) -> Result<Vec<StandingView>, String> {
+    let table = Table {
+        scores: scores
+            .try_into()
+            .map_err(|_| "Enter the points of four seats")?,
+        riichi_sticks,
+        ..Table::new()
+    };
+    Ok(standing_rows(&table, [0, 1, 2, 3], you))
 }
 
 fn settle(ending: Ending, input: Input) -> Result<Settlement, String> {
@@ -422,6 +448,38 @@ mod tests {
             ..Input::default()
         };
         settle(ending, input).unwrap()
+    }
+
+    /// EMA 2025 sections 3.7 and 3.7.1 at a real table: the two leaders share
+    /// the bets left on it and the first two bonuses, and each row is named by
+    /// its seat in the last hand.
+    #[test]
+    fn a_real_tables_players_are_placed_by_seat_with_the_bets_left_to_the_leaders() {
+        let rows = placed(&[20_000, 35_000, 28_000, 35_000], 2, 3).unwrap();
+        let shown: Vec<_> = rows
+            .iter()
+            .map(|row| {
+                (
+                    row.seat.as_str(),
+                    row.place,
+                    row.tied,
+                    row.score,
+                    row.uma,
+                    row.total,
+                    row.you,
+                )
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("south", 1, true, 35_000, 11_000, 16_000, false),
+                ("north", 1, true, 35_000, 11_000, 16_000, true),
+                ("west", 3, false, 28_000, -5_000, -7_000, false),
+                ("east", 4, false, 20_000, -15_000, -25_000, false),
+            ]
+        );
+        assert!(placed(&[30_000; 3], 0, 0).is_err());
     }
 
     /// EMA 2025 section 3.3.7 with section 3.3.4, as the engine reads them:

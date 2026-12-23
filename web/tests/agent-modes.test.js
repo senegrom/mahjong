@@ -115,6 +115,18 @@ test('a physical pon consumes only held tiles, preserves the claimed discard and
   assert.equal(p.players[0].hand.length, 13, 'recording does not mutate the previous position');
 });
 
+test('a set just claimed but not entered last is refused in words that say what to do', () => {
+  const p = basic(), pon = { kind: 'pon', tile: '5z', from: 3 }, chii = { kind: 'chii', tile: '1s', from: 3 };
+  Object.assign(p, { drawn: null, just_claimed: '5z', first_turns: false, wall: 40, indicators: ['9m'] });
+  p.players[0].hand = parseTiles('23m456p99s1z');
+  p.players[0].melds = [pon, chii];
+  assert.throws(() => new PhysicalAnalysis(p), /^Enter the set just claimed last$/);
+  p.players[0].melds = [chii, pon];
+  inspect(p, a => assert.ok(a.agent_choices().every(c => c.kind === 'discard')));
+  p.just_claimed = '7z';
+  assert.throws(() => new PhysicalAnalysis(p), /must belong to a chii or pon/);
+});
+
 test('ron, pass, furiten, tsumo and riichi use the engine legality for a physical table', () => {
   const p = callPosition('123m456p789s1112z', '2z');
   p.players[0].hand = parseTiles('123m456p789s1112z');
@@ -133,6 +145,26 @@ test('ron, pass, furiten, tsumo and riichi use the engine legality for a physica
   assert.equal(declared.riichi_sticks, 1); assert.equal(declared.players[0].score, 29000);
   assert.equal(declared.players[0].riichi, 'double', 'an unbroken first-turn declaration is double riichi');
   assert.ok(declared.players[0].discards.at(-1).riichi);
+  // Entered in mid-hand with the flag of a new table, it is an ordinary one:
+  // North's first draw leaves 66 tiles, 65 by a count one short, and no first
+  // turn is left under that.
+  const north = structuredClone(ready);
+  for (const seat of [0, 1, 2]) north.players[seat].discards = [{ tile: '9p', order: seat, drawn: false, riichi: false, claimed: false }];
+  Object.assign(north, { turn: 2, phase: 'call', pending: '9p', drawn: null });
+  for (const [wall, kind] of [[66, 'double'], [65, 'double'], [64, 'riichi'], [30, 'riichi']]) {
+    assert.equal(recordChoice({ ...ready, wall }, riichi, options).players[0].riichi, kind, `${wall} tiles left`);
+    // An unknown hand's draw is taken first.
+    assert.equal(recordDiscard({ ...north, wall: wall + 1 }, 3, '9p', true).players[3].riichi, kind);
+  }
+  // Nor is it one where the seats before have not all thrown.
+  assert.equal(recordDiscard({ ...ready, wall: 67 }, 3, '9p', true).players[3].riichi, 'riichi');
+  // Recorded as it was declared: under 1,000 points the bet is borrowed (EMA 4.1.4).
+  const poor = structuredClone(ready); poor.players[0].score = 900;
+  assert.equal(inspect(poor, a => a.agent_choices()).some(c => c.kind === 'riichi'), false, 'no agent offers it');
+  const borrowed = recordDiscard(poor, 0, '3z', true);
+  assert.deepEqual([borrowed.players[0].score, borrowed.players[0].riichi, borrowed.riichi_sticks], [-100, 'double', 1]);
+  borrowed.seat = 1; borrowed.players[1].hand = parseTiles('123p456s789m4455z');
+  inspect(borrowed, a => assert.ok(a.agent_choices().length > 0));
 });
 
 test('passing a complete shape without yaku still marks temporary furiten', () => {
