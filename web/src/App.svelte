@@ -2,7 +2,6 @@
   import './lib/app/controls.css';
   import AppSettings from './lib/app/AppSettings.svelte';
   import OpponentDialog from './lib/app/OpponentDialog.svelte';
-  import UpdateLine from './lib/app/UpdateLine.svelte';
   import MatchTable from './lib/app/MatchTable.svelte';
   import PlayerHand from './lib/app/PlayerHand.svelte';
   import TurnChoices from './lib/app/TurnChoices.svelte';
@@ -26,7 +25,7 @@
   import { watchModelAvailability } from './lib/model-availability.js';
   import { MatchSession, readSettings, writeSettings } from './lib/session.js';
   import { HELD_ELSEWHERE, MEANWHILE_AFTER_MS, RELOAD_TO_CONTINUE, RESULT_SHEET, acceptsHandKey, handKeyActs, heldPress, endsGame, land, moveHandFocus, openHands, overtaken, pressedByKeyboard, repeatedClick, startupWords,
-    waitIsDownload, waitingNote } from './lib/ui.js';
+    updateQuestion, waitIsDownload, waitingNote } from './lib/ui.js';
   import { MatchStore, PLAYING_ELSEWHERE } from './lib/save-store.js';
   import { gameFileName, matchLabels, playerNames, saveLogFile } from './lib/game-log.js';
   import { TILE_FACE_CONTEXT, normalizeTileFace } from './lib/tile-faces.js';
@@ -545,6 +544,24 @@
     return true;
   }
 
+  // A new version is taken at the player's word alone, asked for as another
+  // network is: the page loads again with it once it has taken over. Why it
+  // could not is said on the page's notice line, brought under the bar, which
+  // on a phone is pressed from anywhere on the page.
+  let updating = $state(false);
+  let noticeLine = $state(null);
+  async function takeNewVersion() {
+    if (updating || !confirm(updateQuestion(mode, { unsaved: Boolean(storageWarning), reviewed: Boolean(matchReview?.decisions.length) }))) return;
+    notice = '';
+    updating = true;
+    const refused = await takeUpdate(loadAgain);
+    if (!refused) return;
+    updating = false;
+    notice = refused;
+    await tick();
+    noticeLine?.scrollIntoView({ block: 'nearest' });
+  }
+
   // Loads the page again in the mode it is in.
   function loadAgain() {
     const address = new URL(location.href);
@@ -1059,6 +1076,7 @@
     network={network.version} runtime={trainedRuntime} onnetworkchange={changeNetwork}
     {difficulty} opponents={returnTable ?? opponents} {ready} {saveConflict} {trainedAvailable} {offline} standIn={Boolean(returnTable)}
     {changeOpponents} {startFresh} {configureTable} downloadAi={downloadAiForPlayer} {loggedHands} onsavegame={() => saveGame('export')} exportFailure={failures.export}
+    {updating} onupdate={takeNewVersion}
     onconfirmationchange={() => selected = null} onshortcutschange={() => picked = null} />
   <!-- On a phone the Tile face select is in the settings' dialog, and while
        that is open this alert would lie behind it, unheard and dimmed: the
@@ -1068,8 +1086,7 @@
   {#if faceWarning && !settingsOpen}<p class="notice" data-face-error role={faceWarningSaid ? null : 'alert'}>{faceWarning}</p>{/if}
   <!-- A screen reader hears a status line only once it knows it, so this one
        waits in the page, empty and out of sight, before its words arrive. -->
-  <p class={notice ? 'notice' : 'visually-hidden'} data-notice role="status">{notice}</p>
-  <UpdateLine ready={offline.updateReady} {mode} take={() => takeUpdate(loadAgain)} />
+  <p class={notice ? 'notice' : 'visually-hidden'} data-notice role="status" bind:this={noticeLine}>{notice}</p>
 
   <OpponentDialog bind:customDialog bind:draftOpponents opponents={returnTable ?? opponents} {trainedAvailable}
     {ready} {saveConflict} {startCustomTable} />
@@ -1256,6 +1273,7 @@
   @media (max-width: 760.98px), (min-width: 640px) and (max-height: 500.98px) and (orientation: landscape) {
     main { padding-top: max(5px, env(safe-area-inset-top)); gap: 5px; }
     .notice {
+      scroll-margin-top: 64px;
       padding: 8px 12px;
       border: 1px solid rgba(255,255,255,.10);
       border-radius: 10px;

@@ -12,6 +12,21 @@ export function startupWords(tiles, drawn, engine) {
   return tiles ? `Loading selected tile graphics… ${tiles.done}/${tiles.total}` : 'Loading the game and selected tile graphics…';
 }
 
+/** What the page asks before it loads a new version (App): what of the mode
+ * on the screen is kept and what is not, and Trained AI's review of the
+ * match, which is the page's alone, where there is one (`reviewed`). A
+ * browser that saves no match (`unsaved`) keeps nothing in any mode. */
+export function updateQuestion(mode, { unsaved = false, reviewed = false } = {}) {
+  const what = {
+    play: 'Your match is kept.',
+    watch: 'The watched game ends.',
+    physical: 'The table is kept, and its undo history starts afresh.',
+    guided: 'The guided game is kept.',
+  }[mode];
+  return `Load the new version now? ${unsaved ? 'This browser cannot save your game: it ends.'
+    : `${what}${reviewed ? " Trained AI's review of your match starts afresh." : ''}`}`;
+}
+
 /** A network's download in whole megabytes: what is fetched and kept
  * (storedBytes), or the network's own size where its listing gives no other. */
 const megabytes = network => Math.round((network.storedBytes ?? network.bytes) / 1e6);

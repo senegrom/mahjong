@@ -375,42 +375,74 @@ try {
     assert.deepEqual((await saved(p)).commands,previous.commands);await play(p,3);
     assert.deepEqual(p.errors,[]);
   });
-  await check('a new version is offered on the page in every mode, waits for the other windows to close, and is loaded when Update is pressed, the match kept', async () => {
-    const b = await launch(await profile()), p = await page(b, { strength: 'club' });
+  await check('a new version is offered in the game\'s bar in every mode with nothing moved under it, asks first, waits for the other windows to close, and is loaded with the match kept', async () => {
+    const b = await launch(await profile()), p = await page(b, { strength: 'club' }), questions = [];
+    let word = 'accept';
+    p.on('dialog', dialog => { questions.push(dialog.message()); void dialog[word](); });
     await hand(p); await p.waitForSelector('[data-core-ready=true]'); await play(p, 2);
-    const says = words => p.waitForFunction(words => document.querySelector('[data-update] p').textContent === words, { timeout: 60000 }, words);
-    await says('');
+    // The bar at each size and in each mode: where all under it stands, what
+    // sticks out, and the height of its lowest control under a finger.
+    const bars = async () => {
+      const seen = {};
+      for (const [width, height] of [[1100, 844], [844, 390], [390, 844], [360, 844], [320, 844], [280, 844]]) {
+        await p.setViewport({ width, height, hasTouch: true, isMobile: true });
+        for (const mode of [2, 3, 4, 1]) {
+          await p.click(`.game-modes button:nth-child(${mode})`);
+          seen[`${width} in mode ${mode}`] = await p.evaluate(async () => {
+            scrollTo(0, 0);
+            await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+            const bar = document.querySelector('.bar'), box = el => el.getBoundingClientRect();
+            const controls = [...bar.querySelectorAll('button, select')].filter(el => el.offsetWidth).map(box);
+            return { under: [...bar.parentElement.children].slice(1).map(el => Math.round(box(el).top)), wide: document.documentElement.scrollWidth - innerWidth,
+              out: controls.filter((at, n) => at.left < box(bar).left || at.right > box(bar).right || (n && at.left < controls[n - 1].right)).length, low: Math.min(44, ...controls.map(at => Math.round(at.height))) };
+          });
+        }
+      }
+      return seen;
+    };
+    const said = () => p.$eval('[data-update-said]', el => el.textContent), before = await bars();
+    for (const [where, { wide, out }] of Object.entries(before)) assert.deepEqual([wide <= 1, out], [true, 0], where);
+    assert.deepEqual([await said(), await p.$('[data-update]')], ['', null]);
     const old = await p.title(), match = await saved(p);
     await publishNext(html => html.replace('</title>', ', the next version</title>'));
     await p.evaluate(async () => { await (await navigator.serviceWorker.getRegistration()).update(); });
-    await says('A new version is ready.');
-    for (const mode of [2, 3, 4, 1]) {
-      await p.click(`.game-modes button:nth-child(${mode})`);
-      await p.waitForSelector(`.game-modes button:nth-child(${mode})[aria-pressed=true]`);
-      const box = await (await p.$('[data-update] button')).boundingBox();
-      assert.ok(box?.height >= 44 && box.x >= 0 && box.x + box.width <= 390, `Update can be pressed in mode ${mode}`);
-    }
-    await p.screenshot({ path: resolve(output, 'offline-update-line.png') });
-    // A reload brings nothing new, nor does anything but the button.
+    await p.waitForSelector('[data-update]', { timeout: 60000 });
+    assert.equal(await said(), 'A new version is ready.');
+    assert.deepEqual(await bars(), Object.fromEntries(Object.entries(before).map(([where, seen]) => [where, { ...seen, low: 44 }])));
+    await p.setViewport({ width: 390, height: 844, hasTouch: true, isMobile: true });
+    await p.screenshot({ path: resolve(output, 'offline-update.png') });
+    // A reload brings nothing new, nor does a press the player takes back.
     await p.reload({ waitUntil: 'domcontentloaded' }); await hand(p);
-    await says('A new version is ready.');
-    assert.equal(await p.title(), old);
-    // Another window would be left without its version's files.
+    await p.waitForSelector('[data-update]', { timeout: 60000 });
+    word = 'dismiss'; await p.click('[data-update]');
+    assert.deepEqual([questions, await p.$eval('[data-update]', el => el.textContent), await p.title()], [['Load the new version now? Your match is kept.'], 'Update', old]);
+    // Another window would be left without its version's files: said at the
+    // top of the page, in view wherever the page was as the bar was pressed.
+    word = 'accept';
     const other = await b.newPage();
     await other.goto(`http://127.0.0.1:${server.address().port}/mahjong/?mode=physical`, { waitUntil: 'domcontentloaded' });
     await other.waitForSelector('.physical-play');
-    await p.bringToFront(); await p.click('[data-update] button');
-    await says('Close the other Mahjong windows first.');
-    assert.ok(await p.evaluate(() => document.activeElement.matches('[data-update] button')), 'the button keeps focus');
+    await p.bringToFront(); await p.evaluate(() => scrollTo(0, document.body.scrollHeight)); await p.click('[data-update]');
+    const refused = () => p.waitForFunction(() => document.querySelector('[data-notice]').textContent === 'Close the other Mahjong windows first.', { timeout: 60000 });
+    await refused();
+    assert.deepEqual(await p.evaluate(() => {
+      const line = document.querySelector('[data-notice]').getBoundingClientRect(), button = document.querySelector('[data-update]');
+      return { seen: line.top >= document.querySelector('.bar').getBoundingClientRect().bottom && line.bottom <= innerHeight, focused: document.activeElement === button, says: button.textContent };
+    }), { seen: true, focused: true, says: 'Update' });
+    // A second press while the first is under way asks nothing.
+    await p.evaluate(() => { const button = document.querySelector('[data-update]'); button.click(); button.click(); });
+    await refused();
+    assert.equal(questions.length, 3);
     assert.deepEqual([await p.title(), await other.title()], [old, old]);
     await other.close();
-    await Promise.all([p.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 60000 }), p.click('[data-update] button')]);
+    await Promise.all([p.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 60000 }), p.click('[data-update]')]);
     await hand(p);
     assert.equal(await p.title(), `${old}, the next version`);
     const kept = await saved(p);
     assert.deepEqual([kept.seed, kept.commands], [match.seed, match.commands]);
-    assert.equal(await p.$('[data-update] button'), null);
-    await p.waitForSelector('[data-core-ready=true]'); await play(p, 1);
+    await p.waitForSelector('[data-core-ready=true]');
+    assert.deepEqual([await said(), await p.$('[data-update]')], ['', null]);
+    await play(p, 1);
     assert.deepEqual(p.errors, []);
   });
 } finally {

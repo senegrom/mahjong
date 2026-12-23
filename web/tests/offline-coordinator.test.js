@@ -7,12 +7,13 @@ import { componentLoader } from './fixtures/load-component.js';
 import { loadModule } from './fixtures/load-module.js';
 import { heldBytes } from '../src/lib/network-cache.js';
 
-// The offline panel itself, and the page's line of a new version, to read
-// what a state says to the player.
+// The offline panel itself, and the game's bar over it, to read what a state
+// says to the player.
 const load = componentLoader();
-const Status = await load('app/OfflineStatus.svelte'), Line = await load('app/UpdateLine.svelte');
+const Status = await load('app/OfflineStatus.svelte'), Settings = await load('app/AppSettings.svelte');
 const panel = offline => render(Status, { props: { offline, downloadAi: () => {} } }).body;
-const updateLine = (offline, mode = 'play') => render(Line, { props: { ready: offline.updateReady, mode, take: async () => '' } }).body;
+const bar = (offline, props = {}) => /<header[^]*?<\/header>/.exec(render(Settings, { props: { offline, mode: 'play', tileFace: 'classic', difficulty: 'club',
+  opponents: ['club', 'club', 'club'], ready: true, saveConflict: '', trainedAvailable: false, ...props } }).body.replace(/<!--.*?-->/g, ''))[0];
 
 const NETWORK = { url: 'https://model.invalid/g1', version: '0.1.1', sha256: '1'.repeat(64), bytes: 116 };
 const NEXT = { url: 'https://model.invalid/g2', version: '0.1.2', sha256: '2'.repeat(64), bytes: 117 };
@@ -408,7 +409,7 @@ test('an update already installing when the page begins to watch is reported, an
   await until(() => c.state().updateReady, 'reported');
   assert.deepEqual(c.calls.filter(call => call.startsWith('next:')), ['next:MAHJONG_STATUS', 'next:MAHJONG_PREPARE_AI']);
   assert.deepEqual(c.saves, [{ url: NEXT.url, expect: NEXT, requireStored: true }]);
-  assert.match(updateLine(c.state()), /A new version is ready\./);
+  assert.match(bar(c.state()), /A new version is ready\./);
 });
 
 test('a new version is offered only once its Trained AI is saved, or could not be, and after half an hour at most', async () => {
@@ -462,16 +463,17 @@ test('a newer version that takes the place of one offered, or of one still being
   }
 });
 
-test('a new version is said on the page, and takes over at the player\'s word alone: the page loads again once it has', async () => {
+test('a new version is offered in the game\'s bar in every mode, and takes over at the player\'s word alone: the page loads again once it has', async () => {
   const c = coordinator({ coreReady: true, waiting: { takes: true } });
-  assert.doesNotMatch(updateLine(c.state()), /new version|<button/, 'nothing waits yet');
+  assert.match(bar(c.state()), /<h1[^>]*>Riichi<\/h1>\s*<p[^>]*role="status"[^>]*><\/p>/, 'nothing waits yet, and a line waits for the words');
   await c.api.startOffline();
   await settle();
-  assert.match(updateLine(c.state()), /A new version is ready\..*<button[^>]*>Update<\/button>/s);
-  assert.doesNotMatch(panel(c.state()), /new version/i, 'in the open, not in the folded section');
   for (const mode of ['play', 'watch', 'physical', 'guided']) {
-    assert.match(updateLine(c.state(), mode), mode === 'watch' ? /title="[^"]*the watched game ends/ : /title="[^"]*is kept/, mode);
+    assert.match(bar(c.state(), { mode }), /<h1[^>]*>Riichi<\/h1>\s*<button[^>]*aria-disabled="false"[^>]*>Update<\/button>\s*<p class="visually-hidden[^>]*role="status"[^>]*>A new version is ready\.<\/p>/, mode);
   }
+  assert.doesNotMatch(panel(c.state()), /new version/i, 'in the open, not in the folded section');
+  // Pressed, it stays until the page loads again, though nothing waits any more.
+  for (const updateReady of [true, false]) assert.match(bar({ ...c.state(), updateReady }, { updating: true }), /<button[^>]*aria-disabled="true"[^>]*>Updating…<\/button>/);
   assert.equal(c.calls.includes('next:MAHJONG_TAKE_OVER'), false, 'nobody has asked');
   const next = c.waiting();
   let loads = 0;
@@ -501,6 +503,19 @@ test('a new version refused for the other windows open says so, and one that doe
     c.takeOver(next, 'activated');
     assert.equal(loads, takes === false ? 0 : 1);
   }
+});
+
+test('Update asks first, and says of each mode what the new version keeps and what it does not', () => {
+  assert.equal(updateQuestion('play'), 'Load the new version now? Your match is kept.');
+  assert.equal(updateQuestion('watch'), 'Load the new version now? The watched game ends.');
+  assert.equal(updateQuestion('physical'), 'Load the new version now? The table is kept, and its undo history starts afresh.');
+  assert.equal(updateQuestion('guided'), 'Load the new version now? The guided game is kept.');
+  // Trained AI's answers in the review of the match are the page's alone, whatever mode is on the screen.
+  for (const mode of ['play', 'watch', 'physical', 'guided']) {
+    assert.equal(updateQuestion(mode, { reviewed: true }), `${updateQuestion(mode)} Trained AI's review of your match starts afresh.`);
+  }
+  // A browser that saves no match keeps nothing of what it plays.
+  assert.equal(updateQuestion('play', { unsaved: true, reviewed: true }), 'Load the new version now? This browser cannot save your game: it ends.');
 });
 
 test('a page a hard reload loaded past its worker says to reload, not that storage is unavailable', async () => {
@@ -947,7 +962,7 @@ test('persistent storage is asked for once a trained AI has been saved, and only
 
 // Where the network itself stands (OfflineState.network), which the table's
 // note reads, apart from the whole save's phase.
-const { waitingNote } = await import('../src/lib/ui.js');
+const { updateQuestion, waitingNote } = await import('../src/lib/ui.js');
 
 test('the network is downloading while its bytes arrive and ready once stored, while the save waits for its runtime', async () => {
   // A first visit: the install still runs, so the runtime waits for it.

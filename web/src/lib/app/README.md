@@ -10,9 +10,8 @@ Presentation components cannot write a match or choose a fallback opponent.
 
 | Component | Boundary |
 | --- | --- |
-| `AppSettings` | Bind preference scalars to App, the review's two hiding settings among them, which the game's review binds in its header too; own the responsive settings dialog and focus; ask App to load another trained network, which App does by reloading the page. |
+| `AppSettings` | Bind preference scalars to App, the review's two hiding settings among them, which the game's review binds in its header too; own the responsive settings dialog and focus; ask App to load another trained network, which App does by reloading the page. While a new version waits, offer **Update** in the game's bar, moving nothing under it, and hand its press to App, which asks first, has the version take over and loads the page again, or says why it could not. |
 | `OfflineStatus` | Render actual core/AI persistence status and invoke an explicit download callback. |
-| `UpdateLine` | Say that a new version waits, in every mode, and hand **Update** to App, which has it take over and loads the page again; say why where it did not. |
 | `OpponentDialog` | Edit a separate draft; ask App to confirm replacement of the match. |
 | `MatchTable` | Render opponents and table inspection; own all regular-table breakpoints, and those of a review's table, which shows every hand face up as it stood at a past decision, or the opponents' turned face down in their racks (`concealed`), on a dense board from 761 pixels wide (the centre a bar across the top, the three opponents in one row), and, where the player answers a discard, outlines the tile on offer in the row of the seat that let it go. |
 | `PlayerHand` | Render the hand and read-only hypothetical discard analysis; bind its DOM element to App. In play on a phone held sideways, draw App's controls (`controls`) right under the hand, over the called sets and discards. In a review, name the tiles for the seat, as one of the table's four hands (`listed`), and put words over the tiles the review's moves concern (`tags`). |
@@ -42,7 +41,8 @@ selection or unmount aborts stale work. `image-preloader.js` limits concurrency,
 drains aborted workers, reuses verified decode successes and bounds retained Image
 objects to the displayed set plus the current partial attempt. Its timeout covers
 both load and decode, and counts only time the page is awake (`awake.js`): a player
-back from another app finds the graphics still loading, not failed. `tile-preload.js` owns the face-specific URL inventory.
+back from another app finds the graphics still loading, not failed.
+`tile-preload.js` owns the face-specific URL inventory.
 
 ## Settings focus
 

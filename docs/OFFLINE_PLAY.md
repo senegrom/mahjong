@@ -247,17 +247,21 @@ show, however often it is reloaded. The browser looks for one as the page
 loads, and the page asks again once it has started. An update installs beside
 the version that runs, with the game and graphics alone, never the network, and
 on a slow link it resumes over several attempts like a first install. Then it
-waits, and the page says so in a line of its own, in every mode: **A new version
-is ready.**, with a button, **Update**, whether the browser found it before the
-page began to watch for one or after. Nothing changes by itself.
+waits, and a button, **Update**, comes into the game's bar, in every mode,
+whether the browser found it before the page began to watch for one or after.
+Nothing under the bar moves, so that no press meant for a tile lands on another,
+and a screen reader hears **A new version is ready.** Nothing changes by itself.
 
-Pressed, **Update** has the waiting version take over, and the page loads again
-in the mode it was in: a match, a guided game and a physical table come back as
-they were, and a watched game ends. The files of the version it replaces go with
-that version's worker, so the waiting version counts the site's windows and
-refuses while another is open, a tab or the installed app beside a tab; the line
-then says **Close the other Mahjong windows first.** Closing every window brings
-the new version too, the next time one is opened.
+Pressed, **Update** asks first, and says what the new version keeps and what it
+does not: a match, a guided game and a physical table come back as they were; a
+watched game ends, and the physical table's undo history starts afresh, as does
+Trained AI's review of the match, whose answers the page alone holds. Then the
+waiting version takes over, the button reads **Updating…**, and the page loads
+again in the mode it was in. The files of the version it replaces go with that
+version's worker, so the waiting version counts the site's windows and refuses
+while another is open, a tab or the installed app beside a tab: the page then
+says **Close the other Mahjong windows first.** above the table. Closing every
+window brings the new version too, the next time one is opened.
 
 When Trained AI was ever requested, the update's runtime and network are saved
 while you play, and the update is offered only once they are, or could not be,
@@ -287,8 +291,8 @@ preload cancellation and retry.
 `scripts/offline-check.mjs`, part of `npm run test:browser`, exercises the real
 production service worker and the default network, including a browser-process restart with HTTP cache cleared, disabled
 network access, all graphics reloaded offline, continued mixed-opponent play,
-interrupted downloads and version updates, the page's own line and **Update**
-with a second window open and without. It also checks that the optional
+interrupted downloads and version updates, **Update** in the game's bar at each
+size and in each mode, with a second window open and without. It also checks that the optional
 button downloads only trained-AI bytes without changing the match, and that
 missing tile and icon entries are repaired on reconnect without downloading
 AI. Unit tests independently cover hash/length validation, quotas, eviction,

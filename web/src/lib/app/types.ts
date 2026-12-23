@@ -83,13 +83,6 @@ export interface OfflineStatusProps {
    * card, 'wasm' otherwise (gpu-batches.js, policyRuntime). */
   runtime?: 'webgpu' | 'wasm' | null;
 }
-export interface UpdateLineProps {
-  /** A new version has installed and waits (OfflineState.updateReady). */
-  ready?: boolean; mode: GameMode;
-  /** Has it take over: '' as the page is about to load again, or else what to
-   * tell the player (offline.js takeUpdate). */
-  take: () => Promise<string>;
-}
 export interface SettingsProps extends OfflineStatusProps {
   mode?: GameMode; settingsOpen?: boolean;
   hints?: boolean; confirmDiscards?: boolean; shortcuts?: boolean;
@@ -119,6 +112,10 @@ export interface SettingsProps extends OfflineStatusProps {
    * which may answer false when it could not; why it could not, said beside
    * Export game's button. */
   loggedHands?: number; onsavegame?: () => boolean | void; exportFailure?: string;
+  /** Update's press, which the bar offers while a new version waits
+   * (OfflineState.updateReady): App asks first, and `updating` says that the
+   * version is taking over, until the page loads again. */
+  onupdate?: () => void; updating?: boolean;
 }
 export interface OpponentDialogProps {
   customDialog?: HTMLDialogElement | null; draftOpponents: Opponent[];
