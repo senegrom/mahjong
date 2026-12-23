@@ -86,13 +86,13 @@ export function watchOffline(listener) {
   listener(state);
   return () => listeners.delete(listener);
 }
-function request(type, progress, target = worker) {
+function request(type, progress, target = worker, ms = 180000) {
   return new Promise((resolve, reject) => {
     const channel = new MessageChannel();
     // The worker's longest jobs are the runtime, 4 MB, and a repair of the
     // game and tile pictures, about 7 MB at most. The deadline is the whole
     // job's: the progress it reports does not extend it.
-    const timer = setTimeout(() => finish(new Error('Offline preparation timed out. Please reconnect and retry.')), 180000);
+    const timer = setTimeout(() => finish(new Error('Offline preparation timed out. Please reconnect and retry.')), ms);
     const finish = (error, value) => {
       clearTimeout(timer); channel.port1.close();
       if (error) reject(error); else resolve(value);
@@ -249,15 +249,16 @@ async function persistentStorage(ask = false) {
     update({ persistent });
   } catch { /* Some browsers decline persistence; never claim it was granted. */ }
 }
-/** An update installs with the game alone and waits for this version's
- * windows to close. When Trained was requested, save the update's runtime and
- * network now, while this version runs, so the update does not start without
- * them on a plane: the network its worker names for this player's pick, which
- * is the one its page will play unless the update makes a new network the
- * default. Such an update's page forgets every earlier pick and plays its
- * default, which its worker cannot tell, so for a player who had picked
- * another network nothing new is saved here. Should this not finish, or save
- * nothing, the update's own page saves what it plays once it runs online. */
+/** An update installs with the game alone and waits for the player's word
+ * (takeUpdate), or for this version's windows to close. When Trained was
+ * requested, save the update's runtime and network now, while this version
+ * runs, so the update does not start without them on a plane: the network its
+ * worker names for this player's pick, which is the one its page will play
+ * unless the update makes a new network the default. Such an update's page
+ * forgets every earlier pick and plays its default, which its worker cannot
+ * tell, so for a player who had picked another network nothing new is saved
+ * here. Should this not finish, or save nothing, the update's own page saves
+ * what it plays once it runs online. */
 async function saveUpdate(registration) {
   const next = registration.waiting;
   // Storage that refused this page's network would refuse the update's: it
@@ -291,6 +292,24 @@ function observeUpdates(registration) {
   check();
   watch();
   registration.addEventListener('updatefound', watch);
+}
+/** Has the version that waits take over, at the player's word alone, and runs
+ * `loadAgain` once it has. Answers what the player is told where it did not,
+ * and '' where the page is about to load again. */
+export async function takeUpdate(loadAgain) {
+  try {
+    const next = (await navigator.serviceWorker.getRegistration(base.href))?.waiting;
+    if (!next) { loadAgain(); return ''; }
+    const changed = () => { if (next.state === 'activated') loadAgain(); };
+    next.addEventListener('statechange', changed);
+    if (await request('MAHJONG_TAKE_OVER', null, next, 15000)) return '';
+    next.removeEventListener('statechange', changed);
+    return 'Close the other Mahjong windows first.';
+  } catch {
+    // No answer, as from a version that knows nothing of this. Should it
+    // take over after all, the page still loads again.
+    return 'Close every Mahjong window, then open it again.';
+  }
 }
 /** The worker reports on the network it resolved the player's pick to. Match
  * that identity to the network this page plays; a reply about another

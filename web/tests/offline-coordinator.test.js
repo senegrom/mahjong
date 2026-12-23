@@ -7,9 +7,12 @@ import { componentLoader } from './fixtures/load-component.js';
 import { loadModule } from './fixtures/load-module.js';
 import { heldBytes } from '../src/lib/network-cache.js';
 
-// The offline panel itself, to read what a state says to the player.
-const Status = await componentLoader()('app/OfflineStatus.svelte');
+// The offline panel itself, and the page's line of a new version, to read
+// what a state says to the player.
+const load = componentLoader();
+const Status = await load('app/OfflineStatus.svelte'), Line = await load('app/UpdateLine.svelte');
 const panel = offline => render(Status, { props: { offline, downloadAi: () => {} } }).body;
+const updateLine = (offline, mode = 'play') => render(Line, { props: { ready: offline.updateReady, mode, take: async () => '' } }).body;
 
 const NETWORK = { url: 'https://model.invalid/g1', version: '0.1.1', sha256: '1'.repeat(64), bytes: 116 };
 const NEXT = { url: 'https://model.invalid/g2', version: '0.1.2', sha256: '2'.repeat(64), bytes: 117 };
@@ -17,7 +20,9 @@ const NEXT = { url: 'https://model.invalid/g2', version: '0.1.2', sha256: '2'.re
 /** A service worker speaking the real message contract: it saves the game and
  * the runtime, reports whether the network is stored, and never fetches it.
  * It answers about `network`, whatever version a page names; which network a
- * version names is the real worker's business (offline.test.js). */
+ * version names is the real worker's business (offline.test.js). Asked to
+ * take over, it answers `info.takes`, and nothing where that is not given, as
+ * a worker of a build from before it could be asked. */
 function fakeWorker({ calls, asked, network, stored, info, faults, label = '' }) {
   return {
     scriptURL: 'https://test.invalid/mahjong/sw.js',
@@ -27,9 +32,11 @@ function fakeWorker({ calls, asked, network, stored, info, faults, label = '' })
       assert.deepEqual([...packing], ['half']);
       calls.push(label + type);
       asked.push([label + type, version]);
+      if (type === 'MAHJONG_TAKE_OVER' && info.takes === undefined) return;
       queueMicrotask(() => {
         const reply = () => ({ ...info, aiReady: info.runtime && stored.has(network.url), network });
-        if (type === 'MAHJONG_PREPARE_CORE' && faults.core) port.postMessage(faults.core === true ? { error: 'Connection lost' } : faults.core);
+        if (type === 'MAHJONG_TAKE_OVER') port.postMessage({ value: info.takes });
+        else if (type === 'MAHJONG_PREPARE_CORE' && faults.core) port.postMessage(faults.core === true ? { error: 'Connection lost' } : faults.core);
         else if (type === 'MAHJONG_PREPARE_AI' && faults.ai) port.postMessage({ error: 'AI interrupted', storage: faults.storage });
         else {
           if (type === 'MAHJONG_PREPARE_CORE') info.coreReady = true;
@@ -63,8 +70,8 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
   const changes = new Set();
   const installer = () => ({ state: 'installing', addEventListener: (_, listener) => changes.add(listener),
     removeEventListener: (_, listener) => changes.delete(listener) });
-  const nextWorker = info => fakeWorker({ calls, asked, network: NEXT, stored, faults: {},
-    info: { coreReady: true, runtime: false, hasModel: true, ...info }, label: 'next:' });
+  const nextWorker = info => Object.assign(new EventTarget(), { state: 'installed' }, fakeWorker({ calls, asked, network: NEXT, stored, faults: {},
+    info: { coreReady: true, runtime: false, hasModel: true, ...info }, label: 'next:' }));
   const registration = { scope: 'https://test.invalid/mahjong/', active: installs ? null : active,
     installing: installs || updating ? installer() : null,
     addEventListener() {}, async update() {}, waiting: waiting && nextWorker(waiting) };
@@ -81,6 +88,12 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
     registration.waiting = nextWorker(updating);
     for (const listener of [...changes]) listener();
   }
+  /** The waiting worker takes over, as far as `state`. */
+  const takeOver = (next, state) => {
+    if (state === 'activating') registration.waiting = null;
+    next.state = state;
+    next.dispatchEvent(new Event('statechange'));
+  };
   // Without control, the page is a first visit's before its worker claims it,
   // or one a hard reload loaded past the worker.
   const serviceWorker = Object.assign(new EventTarget(), {
@@ -138,10 +151,10 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
       onProgress?.({ bytes: 1, total: 2 });
       stored.add(url);
       return new Uint8Array(1);
-    } }, ['startOffline', 'refreshOffline', 'prepareOfflineAi', 'prepareNetwork', 'networkReleased', 'watchOffline'], { 'import.meta.env.DEV': 'false' });
+    } }, ['startOffline', 'refreshOffline', 'prepareOfflineAi', 'prepareNetwork', 'networkReleased', 'watchOffline', 'takeUpdate'], { 'import.meta.env.DEV': 'false' });
   api.watchOffline(value => latest = value);
   return { api, calls, asked, info, faults, stored, saves, navigator, retries, state: () => latest,
-    registrations: () => registrations, finishInstall, finishUpdate, installFailed, claim };
+    registrations: () => registrations, finishInstall, finishUpdate, installFailed, claim, waiting: () => registration.waiting, takeOver };
 }
 const settle = async () => { for (let i = 0; i < 20; i++) await setImmediate(); };
 /** Settles until `met()` holds, for work that takes several messages. */
@@ -363,7 +376,47 @@ test('an update already installing when the page begins to watch is reported, an
   assert.equal(c.state().updateReady, true);
   assert.deepEqual(c.calls.filter(call => call.startsWith('next:')), ['next:MAHJONG_STATUS', 'next:MAHJONG_PREPARE_AI']);
   assert.deepEqual(c.saves, [{ url: NEXT.url, expect: NEXT, requireStored: true }]);
-  assert.match(panel(c.state()), /A new version is downloaded/);
+  assert.match(updateLine(c.state()), /A new version is ready\./);
+});
+
+test('a new version is said on the page, and takes over at the player\'s word alone: the page loads again once it has', async () => {
+  const c = coordinator({ coreReady: true, waiting: { takes: true } });
+  assert.doesNotMatch(updateLine(c.state()), /new version|<button/, 'nothing waits yet');
+  await c.api.startOffline();
+  await settle();
+  assert.match(updateLine(c.state()), /A new version is ready\..*<button[^>]*>Update<\/button>/s);
+  assert.doesNotMatch(panel(c.state()), /new version/i, 'in the open, not in the folded section');
+  for (const mode of ['play', 'watch', 'physical', 'guided']) {
+    assert.match(updateLine(c.state(), mode), mode === 'watch' ? /title="[^"]*the watched game ends/ : /title="[^"]*is kept/, mode);
+  }
+  assert.equal(c.calls.includes('next:MAHJONG_TAKE_OVER'), false, 'nobody has asked');
+  const next = c.waiting();
+  let loads = 0;
+  const again = () => { loads++; };
+  assert.equal(await c.api.takeUpdate(again), '');
+  assert.equal(c.calls.at(-1), 'next:MAHJONG_TAKE_OVER');
+  c.takeOver(next, 'activating');
+  assert.equal(loads, 0, 'not before the new version is there to load it');
+  c.takeOver(next, 'activated');
+  assert.equal(loads, 1);
+  // Taken over already, there is only the page left to load.
+  assert.equal(await c.api.takeUpdate(again), '');
+  assert.equal(loads, 2);
+});
+
+test('a new version refused for the other windows open says so, and one that does not answer says what helps; neither loads the page', async () => {
+  for (const [takes, said] of [[false, 'Close the other Mahjong windows first.'], [undefined, 'Close every Mahjong window, then open it again.']]) {
+    const c = coordinator({ coreReady: true, waiting: { takes }, impatient: true });
+    await c.api.startOffline();
+    const next = c.waiting();
+    let loads = 0;
+    assert.equal(await c.api.takeUpdate(() => { loads++; }), said);
+    assert.equal(loads, 0);
+    // Refused, nothing the worker does later loads the page by itself; one that
+    // takes over after all, having not answered, has the page load again.
+    c.takeOver(next, 'activated');
+    assert.equal(loads, takes === false ? 0 : 1);
+  }
 });
 
 test('a page a hard reload loaded past its worker says to reload, not that storage is unavailable', async () => {

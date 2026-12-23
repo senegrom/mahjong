@@ -128,7 +128,7 @@ function worker({ files = bodies, caches = storage(), config = manifest(files), 
       return new Response(files[name], { status: name in files ? 200 : 404 });
     },
   });
-  return { caches, counts, config, events,
+  return { caches, counts, config, events, self,
     async install() { let work; events.install({ waitUntil(p) { work = p; } }); await work; },
     async activate() { let work; events.activate({ waitUntil(p) { work = p; } }); await work; },
     // version is the one the asking page's player picked, as offline.js names it.
@@ -387,6 +387,35 @@ test('a worker whose install fails tells its own pages why, and whether storage 
   posts.length = 0;
   await worker({ clients }).install();
   assert.deepEqual(posts, []);
+});
+test('a version that waits takes over only for a page that is the site\'s one window', async () => {
+  let open;
+  const clients = { async claim() {}, async matchAll(options) {
+    assert.deepEqual({ ...options }, { type: 'window', includeUncontrolled: true });
+    return open;
+  } };
+  const page = (id, url = base) => ({ id, url }), mine = page('mine');
+  const w = worker({ clients });
+  let skipped = 0;
+  w.self.skipWaiting = async () => { skipped++; };
+  const ask = async () => {
+    let work, reply;
+    w.events.message({ origin: new URL(base).origin, source: mine, data: { type: 'MAHJONG_TAKE_OVER' },
+      ports: [{ postMessage(data) { reply = data; } }], waitUntil(p) { work = p; } });
+    await work;
+    return { ...reply };
+  };
+  await w.install();
+  assert.equal(skipped, 0, 'never by itself');
+  for (const other of [page('second'), page('watching', `${base}?mode=watch`)]) {
+    open = [mine, other];
+    assert.deepEqual(await ask(), { value: false });
+  }
+  assert.equal(skipped, 0);
+  // Another project's page on the same origin is no window of this one.
+  open = [mine, page('elsewhere', 'https://test.invalid/plateloader/')];
+  assert.deepEqual(await ask(), { value: true });
+  assert.equal(skipped, 1);
 });
 test('production inventory classifies the external model/runtime package', async t => {
   const root = await mkdtemp(join(tmpdir(), 'mahjong-offline-build-'));

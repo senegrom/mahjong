@@ -2,13 +2,14 @@
   import './lib/app/controls.css';
   import AppSettings from './lib/app/AppSettings.svelte';
   import OpponentDialog from './lib/app/OpponentDialog.svelte';
+  import UpdateLine from './lib/app/UpdateLine.svelte';
   import MatchTable from './lib/app/MatchTable.svelte';
   import PlayerHand from './lib/app/PlayerHand.svelte';
   import TurnChoices from './lib/app/TurnChoices.svelte';
   import { onMount, setContext, tick, untrack } from 'svelte';
   import init, { Game, PhysicalAnalysis, review_facts } from './wasm/riichi.js';
   import { preloadTiles } from './lib/tile-preload.js';
-  import { INITIAL_OFFLINE, startOffline, watchOffline, prepareOfflineAi, refreshOffline } from './lib/offline.js';
+  import { INITIAL_OFFLINE, startOffline, watchOffline, prepareOfflineAi, refreshOffline, takeUpdate } from './lib/offline.js';
   import ScoreScreen from './lib/ScoreScreen.svelte';
   import Standings from './lib/Standings.svelte';
   import Review from './lib/Review.svelte';
@@ -535,13 +536,18 @@
       notice = 'This browser is not keeping your settings, so another trained network cannot be loaded here.';
       return false;
     }
+    loadAgain();
+    return true;
+  }
+
+  // Loads the page again in the mode it is in.
+  function loadAgain() {
     const address = new URL(location.href);
     if (mode === 'play') address.searchParams.delete('mode');
     else address.searchParams.set('mode', mode);
     // The same address with a fragment would only scroll, not load again.
     if (address.href === location.href) location.reload();
     else location.replace(address.href);
-    return true;
   }
 
   // Deals a new match: at the table named, which is the player's own pick
@@ -1058,6 +1064,7 @@
   <!-- A screen reader hears a status line only once it knows it, so this one
        waits in the page, empty and out of sight, before its words arrive. -->
   <p class={notice ? 'notice' : 'visually-hidden'} data-notice role="status">{notice}</p>
+  <UpdateLine ready={offline.updateReady} {mode} take={() => takeUpdate(loadAgain)} />
 
   <OpponentDialog bind:customDialog bind:draftOpponents opponents={returnTable ?? opponents} {trainedAvailable}
     {ready} {saveConflict} {startCustomTable} />

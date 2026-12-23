@@ -128,6 +128,15 @@ async function waitForHeldRequest(name) {
     await new Promise(done => setTimeout(done, 25));
   }
 }
+/** Publishes the next version of the site: this build with its page changed,
+ * and the worker's inventory of it. */
+async function publishNext(change) {
+  const config = structuredClone(manifest), html = Buffer.from(change(await readFile(resolve(dist, 'index.html'), 'utf8')));
+  const entry = config.entries.find(e => e.url === 'index.html');
+  entry.hash = createHash('sha256').update(html).digest('hex'); entry.bytes = html.length; config.version += '-test';
+  overrides.set('index.html', html);
+  overrides.set('sw.js', Buffer.from(source.replace('/* OFFLINE_CONFIG */ null', JSON.stringify(config))));
+}
 function releaseHeldResponses() {
   holdPath = null;
   for (const done of heldResponses) done();
@@ -344,14 +353,50 @@ try {
   await check('UI-only upgrades reuse the entire AI download and do not interrupt a running match',async()=>{
     const b=await launch(await profile()),p=await page(b);await hand(p);await ready(p);await play(p,2);
     const previous=await saved(p), modelLoads=count.get(modelPath), runtimeLoads=count.get(runtimePath);
-    const config=structuredClone(manifest),html=Buffer.concat([await readFile(resolve(dist,'index.html')),Buffer.from('\n<!-- offline update test -->')]);
-    const entry=config.entries.find(e=>e.url==='index.html');entry.hash=createHash('sha256').update(html).digest('hex');entry.bytes=html.length;config.version+='-test';
-    overrides.set('index.html',html);overrides.set('sw.js',Buffer.from(source.replace('/* OFFLINE_CONFIG */ null',JSON.stringify(config))));
+    await publishNext(html=>`${html}\n<!-- offline update test -->`);
     await p.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();await r.update();});
     await p.waitForFunction(async()=>Boolean((await navigator.serviceWorker.getRegistration())?.waiting),{timeout:120000});
     assert.equal(count.get(modelPath),modelLoads);assert.equal(count.get(runtimePath),runtimeLoads);
     assert.deepEqual((await saved(p)).commands,previous.commands);await play(p,3);
     assert.deepEqual(p.errors,[]);
+  });
+  await check('a new version is offered on the page in every mode, waits for the other windows to close, and is loaded when Update is pressed, the match kept', async () => {
+    const b = await launch(await profile()), p = await page(b, { strength: 'club' });
+    await hand(p); await p.waitForSelector('[data-core-ready=true]'); await play(p, 2);
+    const says = words => p.waitForFunction(words => document.querySelector('[data-update] p').textContent === words, { timeout: 60000 }, words);
+    await says('');
+    const old = await p.title(), match = await saved(p);
+    await publishNext(html => html.replace('</title>', ', the next version</title>'));
+    await p.evaluate(async () => { await (await navigator.serviceWorker.getRegistration()).update(); });
+    await says('A new version is ready.');
+    for (const mode of [2, 3, 4, 1]) {
+      await p.click(`.game-modes button:nth-child(${mode})`);
+      await p.waitForSelector(`.game-modes button:nth-child(${mode})[aria-pressed=true]`);
+      const box = await (await p.$('[data-update] button')).boundingBox();
+      assert.ok(box?.height >= 44 && box.x >= 0 && box.x + box.width <= 390, `Update can be pressed in mode ${mode}`);
+    }
+    await p.screenshot({ path: resolve(output, 'offline-update-line.png') });
+    // A reload brings nothing new, nor does anything but the button.
+    await p.reload({ waitUntil: 'domcontentloaded' }); await hand(p);
+    await says('A new version is ready.');
+    assert.equal(await p.title(), old);
+    // Another window would be left without its version's files.
+    const other = await b.newPage();
+    await other.goto(`http://127.0.0.1:${server.address().port}/mahjong/?mode=physical`, { waitUntil: 'domcontentloaded' });
+    await other.waitForSelector('.physical-play');
+    await p.bringToFront(); await p.click('[data-update] button');
+    await says('Close the other Mahjong windows first.');
+    assert.ok(await p.evaluate(() => document.activeElement.matches('[data-update] button')), 'the button keeps focus');
+    assert.deepEqual([await p.title(), await other.title()], [old, old]);
+    await other.close();
+    await Promise.all([p.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 60000 }), p.click('[data-update] button')]);
+    await hand(p);
+    assert.equal(await p.title(), `${old}, the next version`);
+    const kept = await saved(p);
+    assert.deepEqual([kept.seed, kept.commands], [match.seed, match.commands]);
+    assert.equal(await p.$('[data-update] button'), null);
+    await p.waitForSelector('[data-core-ready=true]'); await play(p, 1);
+    assert.deepEqual(p.errors, []);
   });
 } finally {
   for(const b of [...browsers])await close(b);

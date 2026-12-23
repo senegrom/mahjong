@@ -79,6 +79,13 @@ export interface OfflineStatusProps {
    * card, 'wasm' otherwise (gpu-batches.js, policyRuntime). */
   runtime?: 'webgpu' | 'wasm' | null;
 }
+export interface UpdateLineProps {
+  /** A new version has installed and waits (OfflineState.updateReady). */
+  ready?: boolean; mode: GameMode;
+  /** Has it take over: '' as the page is about to load again, or else what to
+   * tell the player (offline.js takeUpdate). */
+  take: () => Promise<string>;
+}
 export interface SettingsProps extends OfflineStatusProps {
   mode?: GameMode; settingsOpen?: boolean;
   hints?: boolean; confirmDiscards?: boolean; shortcuts?: boolean;

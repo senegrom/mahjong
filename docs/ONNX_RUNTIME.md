@@ -362,8 +362,10 @@ for a player who had picked an older network (before 1110, 0.1.410, or
 update's own page saves the new default once it runs, while connected. A new
 version never plays a network it does not list, even one an earlier version
 left saved.
-Normal waiting-worker activation is retained: there is no forced mid-match
-upgrade.
+A version that waits takes over once every window has closed, or when the
+player presses **Update** in the site's only window ([how a new version reaches
+a player](OFFLINE_PLAY.md#how-a-new-version-reaches-a-player)): there is no
+forced mid-match upgrade.
 
 Only the active worker prunes: at activation and after its page has saved its
 network. At activation no page has spoken, and only what the build no longer

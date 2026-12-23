@@ -154,7 +154,8 @@ async function pruneNetworks(version, saved = false) {
   });
 }
 async function pruneObsoleteContent() {
-  // Activation happens only after the old worker no longer owns live clients.
+  // Activation happens only after the old worker no longer owns live clients,
+  // or at the word of the one that is left, which then loads again (takeOver).
   // Old version-specific bodies are then safe to remove. Metadata is retained,
   // so a user who requested Trained once keeps that preference across upgrades.
   const cache = await caches.open(CACHE);
@@ -165,23 +166,30 @@ async function pruneObsoleteContent() {
     if (url.pathname.startsWith(prefix) && !keep.has(request.url)) await cache.delete(request);
   }
 }
-/** Tells this installation's pages, controlled or not: a worker whose
- * install fails is gone before a page could ask it why. Other projects'
- * pages on the same origin are not told. */
+/** This installation's windows, controlled or not; other projects' pages on
+ * the same origin are none of them. */
+const windows = async () => (await self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
+  .filter(client => client.url.startsWith(scope.href));
+/** Tells this installation's pages: a worker whose install fails is gone
+ * before a page could ask it why. */
 async function tellPages(message) {
-  try {
-    for (const client of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) {
-      if (client.url.startsWith(scope.href)) client.postMessage(message);
-    }
-  } catch { /* Nobody to tell. */ }
+  try { for (const client of await windows()) client.postMessage(message); } catch { /* Nobody to tell. */ }
+}
+/** The player's word that this version replace the one that runs (offline.js
+ * takeUpdate). Refused while a window beside the one that asks is open: the
+ * files it was built with go with the old worker. */
+async function takeOver(asking) {
+  if ((await windows()).some(client => client.id !== asking?.id)) return false;
+  void self.skipWaiting();
+  return true;
 }
 self.addEventListener('install', event => {
   // The game only: an install still running when the browser's event deadline
   // passes is discarded, so the trained network is never part of one. A page
   // saves it by itself, beside this install, when Trained is wanted (or the
   // previous version's page saves it while this one waits). Failed updates
-  // leave the active worker and every verified asset intact. Normal
-  // waiting-worker lifecycle: no forced upgrade during a live match.
+  // leave the active worker and every verified asset intact. One that has
+  // installed waits for the player (takeOver), or for every window to close.
   //
   // An install that fails says why before it goes (offline.js): a device
   // with no room is not helped by being told to reconnect, and is not tried
@@ -207,7 +215,7 @@ self.addEventListener('message', event => {
   if (event.origin !== scope.origin) return;
   const port = event.ports[0];
   const groupOf = { MAHJONG_PREPARE_AI: 'ai', MAHJONG_PREPARE_CORE: 'core' };
-  if (!port || !['MAHJONG_STATUS', 'MAHJONG_NETWORK_SAVED', ...Object.keys(groupOf)].includes(event.data?.type)) return;
+  if (!port || !['MAHJONG_STATUS', 'MAHJONG_NETWORK_SAVED', 'MAHJONG_TAKE_OVER', ...Object.keys(groupOf)].includes(event.data?.type)) return;
   const progress = value => port.postMessage({ progress: value });
   // The version the asking page's player picked; a page of a build from
   // before networks were picked names none, and plays the default.
@@ -216,6 +224,7 @@ self.addEventListener('message', event => {
   const packings = Array.isArray(event.data.packing) ? event.data.packing.filter(packing => typeof packing === 'string') : [];
   const work = (async () => {
     if (event.data.type === 'MAHJONG_STATUS') return status(version, packings);
+    if (event.data.type === 'MAHJONG_TAKE_OVER') return takeOver(event.source);
     if (event.data.type === 'MAHJONG_NETWORK_SAVED') { await pruneNetworks(version, true); return status(version, packings); }
     if (event.data.type === 'MAHJONG_PREPARE_AI') {
       // Remembered across upgrades: later versions' pages save their own

@@ -199,31 +199,12 @@ never completes it; play still works online. Storage is scoped to this app;
 other projects on the same GitHub Pages origin are untouched.
 The service worker responds cache-first and caches neither unknown URLs nor
 error responses. A page whose own saved copy is lost while a newer version is
-published is loaded as the server has it. Equal content is stored once, including unchanged files
-across application updates. The runtime is served from a folder named by a
-hash of its files (`ort/<hash>/`), so no address ever holds two versions'
-bytes in a browser, CDN or service-worker cache. A version
+published is loaded as the server has it. Equal content is stored once,
+including unchanged files across application updates. The runtime is served from
+a folder named by a hash of its files (`ort/<hash>/`), so no address ever holds
+two versions' bytes in a browser, CDN or service-worker cache. A version
 whose runtime was never saved cannot fetch it once a later deploy has removed
-its folder; Trained opponents then wait for that version's windows to close so
-the update takes over.
-
-Updates wait until existing Mahjong windows close. An update installs with the
-game and graphics alone, never the network, and on a slow link it resumes over
-several attempts like a first install. The panel says when one has installed,
-whether the browser found it before the page began to watch for one or after.
-When Trained AI was ever requested, the
-update's runtime and network are saved while you play; if that does not
-finish, the update saves them itself once it starts, with the status panel
-showing progress (see [cache lifetime and
-upgrades](ONNX_RUNTIME.md#cache-lifetime-and-upgrades)). The update plays the
-network you picked while it still lists it, and its own default otherwise. An
-update that makes a new network the default forgets every earlier pick and
-plays that default, which is saved ahead only if you had picked nothing;
-otherwise the update saves it once it runs while connected. Until the network
-it plays is saved, **Offline: game ready** is shown and Trained
-opponents need a connection. Check for **Offline: game + AI ready** after an
-update before flying. The previous network stays stored until the new one is
-saved. No downloaded model is replaced merely because a newer UI was published.
+its folder; Trained opponents then wait for the update to take over.
 
 The app requests persistent storage where supported, once a trained AI has
 been saved, and reports whether the browser granted it; at every start it
@@ -252,6 +233,39 @@ recorded when the network was verified and stored. The network is checked in
 full again each time it is loaded to play (see [verification and
 memory](ONNX_RUNTIME.md#verification-and-memory)).
 
+## How a new version reaches a player
+
+The page is loaded from its saved copy, so a version published since does not
+show, however often it is reloaded. The browser looks for one as the page
+loads, and the page asks again once it has started. An update installs beside
+the version that runs, with the game and graphics alone, never the network, and
+on a slow link it resumes over several attempts like a first install. Then it
+waits, and the page says so in a line of its own, in every mode: **A new version
+is ready.**, with a button, **Update**, whether the browser found it before the
+page began to watch for one or after. Nothing changes by itself.
+
+Pressed, **Update** has the waiting version take over, and the page loads again
+in the mode it was in: a match, a guided game and a physical table come back as
+they were, and a watched game ends. The files of the version it replaces go with
+that version's worker, so the waiting version counts the site's windows and
+refuses while another is open, a tab or the installed app beside a tab; the line
+then says **Close the other Mahjong windows first.** Closing every window brings
+the new version too, the next time one is opened.
+
+When Trained AI was ever requested, the update's runtime and network are saved
+while you play; if that does not finish, the update saves them itself once it
+starts, with the status panel showing progress (see [cache lifetime and
+upgrades](ONNX_RUNTIME.md#cache-lifetime-and-upgrades)). The update plays the
+network you picked while it still lists it, and its own default otherwise. An
+update that makes a new network the default forgets every earlier pick and
+plays that default, which is saved ahead only if you had picked nothing;
+otherwise the update saves it once it runs while connected. Until the network
+it plays is saved, **Offline: game ready** is shown and Trained opponents need a
+connection. So take an update before a flight, not on it, and check for
+**Offline: game + AI ready** after it. The previous network stays stored until
+the new one is saved. No downloaded model is replaced merely because a newer UI
+was published.
+
 ## Verification
 
 Run `npm run verify` in `web` for the checks of CI's npm audit and web app jobs.
@@ -264,7 +278,8 @@ preload cancellation and retry.
 `scripts/offline-check.mjs`, part of `npm run test:browser`, exercises the real
 production service worker and the default network, including a browser-process restart with HTTP cache cleared, disabled
 network access, all graphics reloaded offline, continued mixed-opponent play,
-interrupted downloads and version updates. It also checks that the optional
+interrupted downloads and version updates, the page's own line and **Update**
+with a second window open and without. It also checks that the optional
 button downloads only trained-AI bytes without changing the match, and that
 missing tile and icon entries are repaired on reconnect without downloading
 AI. Unit tests independently cover hash/length validation, quotas, eviction,
