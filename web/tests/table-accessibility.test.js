@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { parse } from 'svelte/compiler';
 import { render } from 'svelte/server';
-import { RELOAD_TO_CONTINUE, meldWords, openHands } from '../src/lib/ui.js';
+import { HELD_ELSEWHERE, RELOAD_TO_CONTINUE, meldWords, openHands } from '../src/lib/ui.js';
 import { TILE_TYPES, tileShorthand, tileWords } from '../src/lib/tiles.js';
 import { componentLoader, moduleUrl } from './fixtures/load-component.js';
 import { text } from './fixtures/markup-text.js';
@@ -170,8 +170,10 @@ test("the turn's prompt says its sentence alone, in a live region, and the hand'
   const [attributes, keys] = help(turn);
   assert.equal(keys, 'Focus your hand to use arrows and Enter.');
   // A call that another player's beat is said before what comes next.
-  assert.deepEqual(prompt(await choices({ overtaken: "West's pon came first." })), ["West's pon came first. Your turn. Choose a tile to discard.", '']);
-  assert.deepEqual(prompt(await choices({ overtaken: "West's pon came first.", busy: true, thinking: true })), ['Trained opponents are thinking…', '']);
+  assert.deepEqual(prompt(await choices({ overtaken: "West's pon took the tile." })), ["West's pon took the tile. Your turn. Choose a tile to discard.", '']);
+  assert.deepEqual(prompt(await choices({ overtaken: "West's pon took the tile.", busy: true, thinking: true })), ['Trained opponents are thinking…', '']);
+  // Another window has the match: the prompt says what the page tells it to.
+  assert.deepEqual(prompt(await choices({ saveConflict: HELD_ELSEWHERE })), ['Another window is playing this match.', '']);
   assert.match(attributes, /class="visually-hidden[^"]*"/);
   assert.doesNotMatch(attributes, /role=|aria-live/, 'the description is no live region');
   const hand = await html('app/PlayerHand.svelte', { view, engine: null, closed: false, hints: false, busy: false, blocked: false,

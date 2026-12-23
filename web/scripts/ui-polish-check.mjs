@@ -393,8 +393,13 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
   for(const name of await p.$$('.yaku-name')){await name.hover();await p.waitForSelector('.yaku-note');assert.equal(await at(),rest,'Next hand stays where it was');}
   const low=await open(result,320,256);await low.waitForSelector('.screen');
   assert.equal(await low.$eval('.screen .buttons',el=>getComputedStyle(el).position),'static');
-  assert.equal(await (await open(result,390,844)).$eval('.screen .buttons',el=>getComputedStyle(el).position),'sticky','as ever on a phone');
   assert.deepEqual([...p.errors,...low.errors],[]);
+  // On a phone, held sideways too, Next hand is in view as the result opens.
+  for(const [width,height] of [[390,844],[667,375],[568,320]]){
+   const phone=await open(result,width,height);await phone.waitForFunction(()=>document.activeElement?.matches('.screen'));
+   assert.ok(await phone.$eval('.screen .primary',el=>{const box=el.getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;}),`Next hand is in view at ${width}x${height}`);
+   assert.deepEqual(phone.errors,[]);
+  }
  });
  await check('the browser\'s Back closes the game\'s review, and does not leave the site',async()=>{
   const p=await open(result,390,844,trainedReviews),shown=()=>p.$('.game-review').then(Boolean);
@@ -414,7 +419,12 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
   const client=await p.createCDPSession();await client.send('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'},{name:'prefers-reduced-motion',value:'reduce'}]});
   await p.waitForFunction(()=>matchMedia('(forced-colors: active)').matches);
   assert.equal(await p.$eval('.hand .tile',el=>getComputedStyle(el).forcedColorAdjust),'none');
-  assert.deepEqual(await p.$$eval('.game-modes button',els=>els.map(el=>`${el.getAttribute('aria-pressed')} ${getComputedStyle(el).outlineStyle}`)),['true solid','false none','false none','false none']);
+  const outlined=()=>p.$$eval('.game-modes button',els=>els.map(el=>`${el.getAttribute('aria-pressed')} ${getComputedStyle(el).outlineStyle} ${getComputedStyle(el).outlineOffset}`));
+  const none='false none 0px';
+  assert.deepEqual((await outlined()).map(words=>words.replace(/none .*/,'none 0px')),['true solid -3px',none,none,none]);
+  // The keyboard's own ring takes the mark's place where focus is.
+  await p.keyboard.press('Tab');await p.focus('.game-modes button');
+  assert.notEqual((await outlined())[0],'true solid -3px','focus shows on the mode in use');
   assert.deepEqual(p.errors,[]);
  });
 }finally{await browser?.close();if(server.listening)await new Promise(done=>server.close(done));await report('UI-polish browser checks',resolve(output,'ui-polish-report.json'));}

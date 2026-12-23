@@ -252,12 +252,15 @@ export function land(heading, scroll, block = 'nearest') {
 }
 
 /** What play says wherever a press can do nothing because another window has
- * taken the match on (App's saveConflict): in the turn's prompt while a hand
+ * saved a newer match (App's saveConflict): in the turn's prompt while a hand
  * is played, and beside the result's and the standings' buttons, which
  * cannot be pressed meanwhile. The page's own alert, with its Reload latest
  * match, is at the top of the page, above the screen from the result at
- * desktop width and under the result's sheet on a phone. */
+ * desktop width and under the result's sheet on a phone. While the other
+ * window's move is still under way reloading is no help, and the same places
+ * say so instead. */
 export const RELOAD_TO_CONTINUE = 'Reload the latest match to continue here.';
+export const HELD_ELSEWHERE = 'Another window is playing this match.';
 
 /** Where a hand's result is a sheet over the table and the hand, as
  * ScoreScreen's styles have it: on a phone held upright, and on a small one
@@ -480,13 +483,14 @@ export function waitsLeft(view, counts) {
 }
 
 /** What the player is told where another player's call beat theirs to a
- * discard, such as "West's pon came first.", and otherwise ''. `before` is the
+ * discard, such as "West's pon took the tile.", and otherwise ''. A pon and a
+ * kan go before a chii, however quick it was (EMA 3.3.1). `before` is the
  * view the player called at, and `view` the one play came to. */
 export function overtaken(before, view) {
   if (!before.pending_discard || view.phase === 'over' || view.seats[0].melds.length > before.seats[0].melds.length) return '';
   for (const [index, seat] of view.seats.entries()) {
     const set = index && seat.melds[before.seats[index].melds.length];
-    if (set && set.claimed_tile === before.pending_discard) return `${SEAT_NAMES[seat.seat]}'s ${CALL_WORDS[set.kind].toLowerCase()} came first.`;
+    if (set && set.claimed_tile === before.pending_discard) return `${SEAT_NAMES[seat.seat]}'s ${CALL_WORDS[set.kind].toLowerCase()} took the tile.`;
   }
   return '';
 }

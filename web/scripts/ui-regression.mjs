@@ -673,6 +673,10 @@ try {
     await over.focus('.screen .primary');await over.keyboard.press('Enter');
     await over.waitForFunction(()=>!document.querySelector('.screen'));
     assert.ok(await inHand(over),`Next hand leaves focus on ${await focusedAt(over)}`);noErrors(over);
+    const ended=await open(finalSave,{shortcuts:false});
+    await ended.focus('.standings .primary');await ended.keyboard.press('Enter');
+    await ended.waitForFunction(()=>!document.querySelector('.standings'));
+    assert.ok(await inHand(ended),`Play again leaves focus on ${await focusedAt(ended)}`);noErrors(ended);
   });
   await check('on a phone the result can be put aside for the table again after the hand\'s review has been opened',async()=>{
     const page=await open(endSave,{width:390,height:844}),aside=()=>page.$eval('.screen',n=>n.classList.contains('minimized'));
@@ -691,8 +695,10 @@ try {
     const lost=contexts.at(-1),shown=(await lost.pages()).at(-1);
     await shown.waitForSelector('.failure .recovery-actions button');
     assert.match(await shown.$eval('.failure p',n=>n.textContent),/could not be restored.*New game/);
-    await shown.click('.failure .recovery-actions button');await shown.waitForSelector('.hand');
+    await shown.focus('.failure .recovery-actions button');await shown.keyboard.press('Enter');await shown.waitForSelector('.hand');
     assert.equal(await shown.$('.failure'),null);
+    await shown.waitForFunction(()=>document.querySelector('.hand')?.contains(document.activeElement),{timeout:5000})
+      .catch(async()=>assert.fail(`New game leaves focus on ${await focusedAt(shown)}`));
     await shown.goto(`${url}?mode=watch`,{waitUntil:'domcontentloaded'});await shown.waitForSelector('.agent-watch');
     await shown.click('.game-modes button');await shown.waitForSelector('.hand');
     assert.equal(await shown.evaluate(()=>location.search),'','a reload would open Play');

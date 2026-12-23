@@ -115,9 +115,9 @@
   // that could not be replayed for its review or a file that could not be
   // saved, answers false: the result stays as it was, the button too, with
   // focus, and the line after the buttons says why (failure). Where the
-  // result is not a sheet, that line may fall below the screen, so it is
-  // brought into view; on a phone it stays at the foot of the sheet with the
-  // buttons. Says whether the press was done.
+  // buttons scroll with the result, that line may fall below the screen, so
+  // it is brought into view; on a phone it stays at the foot of the sheet
+  // with them. Says whether the press was done.
   let failureLine = $state(null);
   // A button that has focus as another window takes the match on is
   // disabled under it, and focus would fall to the page: it goes on to the
@@ -129,7 +129,7 @@
   });
   function done(answer) {
     if (answer !== false) return true;
-    void tick().then(() => { if (!matchMedia(RESULT_SHEET).matches) failureLine?.scrollIntoView({ block: 'nearest' }); });
+    void tick().then(() => { if (buttonRow && getComputedStyle(buttonRow).position !== 'sticky') failureLine?.scrollIntoView({ block: 'nearest' }); });
     return false;
   }
 
@@ -478,9 +478,10 @@
     .buttons .primary { flex: 1 1 145px; }
     @keyframes result-up { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: none; } }
   }
-  /* On a screen this low, a phone's at 400 per cent zoom, the buttons' rows
-     would cover all but fifty pixels of the sheet: they scroll with it. */
-  @media (max-width: 760.98px) and (max-height: 420px) {
+  /* On a screen this low, a laptop's at 400 per cent zoom, the buttons' rows
+     would cover all but fifty pixels of the sheet: they scroll with it. A
+     phone held sideways is higher, and keeps Next hand in view. */
+  @media (max-width: 760.98px) and (max-height: 300px) {
     .buttons { position: static; background: none; }
   }
   /* On a phone the final hand's buttons read "Review hand", "Save hand",
@@ -496,8 +497,9 @@
 
   /* Under a mouse the words come and go as it passes over the names, so they
      lie over what is below them: in the page they pushed Next hand down, off
-     a laptop's screen, and back as the mouse left. */
-  @media (hover: hover) and (pointer: fine) {
+     a laptop's screen, and back as the mouse left. Under a finger they open
+     in their place. */
+  @media not all and (pointer: coarse) {
     .yaku li { position: relative; }
     .yaku-note { position: absolute; z-index: 3; top: calc(100% + 2px); left: 0; right: 0; margin: 0; padding: 8px 10px; border: 1px solid rgba(216,161,42,.45);
       border-radius: 8px; background: var(--felt-deep); box-shadow: 0 8px 24px rgba(0,0,0,.4); opacity: 1; pointer-events: none; }

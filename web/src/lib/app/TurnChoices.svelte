@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { TurnChoicesProps } from './types';
   import Tile from '../Tile.svelte';
-  import { RELOAD_TO_CONTINUE, callLabel, callTiles, partedNote, pressedByKeyboard, quadOnOffer, repeatedClick } from '../ui.js';
+  import { callLabel, callTiles, partedNote, pressedByKeyboard, quadOnOffer, repeatedClick } from '../ui.js';
   import { tileWords, SEAT_NAMES as NAMES } from '../tiles.js';
 
   // All actions return to App's guarded match session. The controls do not
@@ -30,7 +30,7 @@
   // share beside them, which changes a hundred times: a screen reader reads
   // out every change of a live region.
   let waiting = $derived(partedNote(busy && thinking && !failure && !saveConflict ? loadNote : ''));
-  let said = $derived(saveConflict ? RELOAD_TO_CONTINUE
+  let said = $derived(saveConflict ? saveConflict
     : failure ? 'Choose a recovery option above to continue.'
     : busy ? (!thinking ? 'Playing the turn…'
       : waiting.words || (pendingOpponent ? `${pendingOpponent.position} Trained opponent is thinking…` : 'Trained opponents are thinking…'))

@@ -265,8 +265,8 @@ player's name, for as long as it lasts, and a screen reader is told once as it
 begins; that a discard or a riichi would make it so is not said beforehand.
 
 A call the player makes and another player's beats, a chii to a pon, say, is
-said at the head of the turn's prompt until they next choose ("West's pon came
-first."), and the hand's history lists only the call that was made.
+said at the head of the turn's prompt until they next choose ("West's pon took
+the tile."), and the hand's history lists only the call that was made.
 
 Arrow keys skip disabled hand tiles, and the marker follows successful focus.
 After a keyboard discard, the hand regains focus for the next decision unless

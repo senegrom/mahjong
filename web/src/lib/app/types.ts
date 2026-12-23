@@ -161,7 +161,9 @@ export interface PlayerHandProps {
 }
 export interface TurnChoicesProps {
   view: GameView; shownDora: Tile[]; busy: boolean; thinking: boolean;
-  failure: string; saveConflict: string; loadNote: string;
+  failure: string; loadNote: string;
+  /** What to say where another window has the match, '' where none has. */
+  saveConflict: string;
   pendingOpponent: PendingOpponent | null; myTurn: boolean;
   confirmDiscards: boolean; shortcuts: boolean; touch: boolean;
   selectedTile: Tile | null; callChoices: LegalChoice[];
@@ -173,7 +175,7 @@ export interface TurnChoicesProps {
    * the network's download for two seconds (MEANWHILE_AFTER_MS) and while
    * it still is, and null otherwise (App). */
   onclub?: (() => void) | null;
-  /** Whose call beat the player's last one, such as "West's pon came first.",
+  /** Whose call beat the player's last one, such as "West's pon took the tile.",
    * until they next choose; '' for none. */
   overtaken?: string;
 }

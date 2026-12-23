@@ -24,9 +24,9 @@
   import { policyRuntime, reportRuntime } from './lib/gpu-batches.js';
   import { watchModelAvailability } from './lib/model-availability.js';
   import { MatchSession, readSettings, writeSettings } from './lib/session.js';
-  import { MEANWHILE_AFTER_MS, RELOAD_TO_CONTINUE, RESULT_SHEET, acceptsHandKey, handKeyActs, heldPress, endsGame, land, moveHandFocus, openHands, overtaken, pressedByKeyboard, repeatedClick, startupWords,
+  import { HELD_ELSEWHERE, MEANWHILE_AFTER_MS, RELOAD_TO_CONTINUE, RESULT_SHEET, acceptsHandKey, handKeyActs, heldPress, endsGame, land, moveHandFocus, openHands, overtaken, pressedByKeyboard, repeatedClick, startupWords,
     waitIsDownload, waitingNote } from './lib/ui.js';
-  import { MatchStore } from './lib/save-store.js';
+  import { MatchStore, PLAYING_ELSEWHERE } from './lib/save-store.js';
   import { gameFileName, matchLabels, playerNames, saveLogFile } from './lib/game-log.js';
   import { TILE_FACE_CONTEXT, normalizeTileFace } from './lib/tile-faces.js';
   import { DEFAULT_OPPONENT, normalizeOpponents, opponentPreset, OPPONENT_TYPES, sameOpponents, standInFor, tableAfterStandIn,
@@ -91,6 +91,8 @@
   let failure = $state('');
   let storageWarning = $state('');
   let saveConflict = $state('');
+  // The same beside whatever cannot be pressed for it.
+  let conflictLine = $derived(!saveConflict ? '' : saveConflict === PLAYING_ELSEWHERE ? HELD_ELSEWHERE : RELOAD_TO_CONTINUE);
   let notice = $state('');
   let loadNote = $state('');
   // What the opponent's worker last said of the network while it loads it,
@@ -546,6 +548,7 @@
   // holds, that is the table it stands in for, and the stand-in ends, unless
   // the network is not at hand and its download is under way: then the
   // stand-in again, which goes on holding (opponents.js).
+  let dealing = Promise.resolve();
   function start(strength = null) {
     if (saveConflict) return;
     let table = strength ?? opponents;
@@ -571,7 +574,7 @@
     loadNote = '';
     session = new MatchSession(Game, Date.now() % 2 ** 31, table, callbacks);
     if (session.opponents.includes('neural') || returnTable) downloadAi();
-    void session.run();
+    dealing = session.run();
   }
 
   function startFresh(strength = null) {
@@ -579,6 +582,17 @@
     if (session?.progressed && !confirm('Leave this unfinished match and deal a new one?')) return false;
     start(strength);
     return true;
+  }
+
+  // Play again, and New game beside a failure, go as they are pressed: focus
+  // goes on to the new hand where the keyboard pressed them.
+  async function dealOn(event) {
+    const byKeyboard = pressedByKeyboard(event);
+    if (!startFresh()) return;
+    const owner = session;
+    await dealing;
+    await tick();
+    if (byKeyboard && session === owner && !failure && (!document.activeElement || document.activeElement === document.body)) handElement?.focus({ preventScroll: true });
   }
 
   function configureTable() {
@@ -1068,12 +1082,12 @@
             <button class="app-control" onclick={continueThisOpponent} disabled={busy}>Use Club for {pendingOpponent.position.toLowerCase()} opponent only</button>
           {/if}
           <button class="app-control" onclick={continueClub} disabled={busy}>{difficulty === 'custom' ? 'Use Club for all Trained opponents' : 'Continue with Club opponents'}</button>
-          <button class="app-control" onclick={() => startFresh()} disabled={!ready || Boolean(saveConflict)}>New game</button>
+          <button class="app-control" onclick={dealOn} disabled={!ready || Boolean(saveConflict)}>New game</button>
         </div>
       {:else if ready && !session && !saveConflict}
         <!-- A match that could not be restored: on a phone the page's own New
              game is inside the settings. -->
-        <div class="recovery-actions"><button class="app-control" onclick={() => startFresh()}>New game</button></div>
+        <div class="recovery-actions"><button class="app-control" onclick={dealOn}>New game</button></div>
       {/if}
     </section>
   {/if}
@@ -1118,20 +1132,20 @@
                be pressed, and each set's own line says to reload, as the
                turn's prompt does while a hand is played. -->
           {#if standings}
-            <Standings {standings} onagain={() => start()} onsave={() => saveGame('standings')} onreview={() => reviewGame('standings')}
-              failure={saveConflict ? RELOAD_TO_CONTINUE : failures.standings} blocked={Boolean(saveConflict)} bind:heading={standingsHeading} />
+            <Standings {standings} onagain={dealOn} onsave={() => saveGame('standings')} onreview={() => reviewGame('standings')}
+              failure={conflictLine || failures.standings} blocked={Boolean(saveConflict)} bind:heading={standingsHeading} />
           {/if}
           {#if view.phase === 'over' && view.outcome}
             <ScoreScreen outcome={view.outcome} seats={view.seats} {tenpaiHands} {winPayers} lastHand={endsGame(view)} dora={shownDora} {hints} {busy}
               bets={view.riichi_sticks ?? 0} onnext={nextHand} blocked={Boolean(saveConflict)}
-              onreview={showReview} reviewed={notes !== null} failure={saveConflict ? RELOAD_TO_CONTINUE : failures.result} onlog={saveLog} ongame={() => saveGame('result')}
+              onreview={showReview} reviewed={notes !== null} failure={conflictLine || failures.result} onlog={saveLog} ongame={() => saveGame('result')}
               ongamereview={() => reviewGame('result')} gameReviewOpen={reviewingGame} {standingsFocused} {standingsFailures} finalHand={Boolean(standings)}
               onstandings={() => land(standingsHeading, true, 'start')}
               onchip={shown => { resultChip = shown; }} />
             {#if notes !== null}<Review {notes} {hints} engine={session?.engine} {trainedAvailable} {offline} {workerNote} held={workerHolds} bind:adviser={reviewAdviser} bind:heading={reviewHeading}
               onask={() => notesAsking.begin()} hideAnswers={reviewHideMove} />{/if}
           {:else}
-            <TurnChoices {view} {shownDora} {busy} {thinking} {failure} {saveConflict}
+            <TurnChoices {view} {shownDora} {busy} {thinking} {failure} saveConflict={conflictLine}
               loadNote={waitingNote(loadNote, offline, { held: workerHolds })} onclub={offerMeanwhile ? playClubMeanwhile : null}
               {pendingOpponent} {myTurn} {confirmDiscards} {shortcuts} {touch}
               {selectedTile} {callChoices} {choose} overtaken={beaten} discard={tile => confirmation(() => discard(tile))}

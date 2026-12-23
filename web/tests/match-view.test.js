@@ -37,12 +37,15 @@ test('a payment is worded by who paid it: shares, the discarder, and whoever is 
 });
 
 test('points are written one way in every browser: commas, and the true minus for a debt', () => {
-  assert.equal(points(30000), '30,000');
-  assert.equal(points(0), '0');
-  assert.equal(points(-8800), '−8,800');
-  // The browser's own language would write "30.000" in German.
-  assert.equal(points(1234567), '1,234,567');
-  assert.equal((30000).toLocaleString('de'), '30.000', 'the control: this is what a German browser made of it');
+  const own = Number.prototype.toLocaleString;
+  // A browser set to German: a number that names no language is written in it.
+  Number.prototype.toLocaleString = function (language = 'de', options) { return own.call(this, language, options); };
+  try {
+    assert.equal((30000).toLocaleString(), '30.000', 'the control');
+    assert.deepEqual([30000, 0, -8800, 1234567].map(points), ['30,000', '0', '−8,800', '1,234,567']);
+    assert.deepEqual([2000, -2000, 0].map(signed), ['+2,000', '−2,000', '0']);
+    assert.equal(winValue({ by: 'self-draw', payments: { total: 8000, from_dealer: 4000, from_each_other: 2000 } }), '2,000 / 4,000');
+  } finally { Number.prototype.toLocaleString = own; }
 });
 
 test('the game ends at South 4 unless the dealer deals again', () => {
@@ -63,8 +66,8 @@ test('a call that another beat is said by whose it was', () => {
     { seat: 'south', melds: mine }, { seat: 'west', melds: west }, { seat: 'north', melds: [] }, { seat: 'east', melds: [] }] });
   const set = (kind, tile) => ({ kind, tiles: [], claimed_tile: tile }), old = set('pon', '1z');
   const before = table([], [old], 'call');
-  assert.equal(overtaken(before, table([], [old, set('pon', '7m')])), "West's pon came first.");
-  assert.equal(overtaken(before, table([], [old, set('claimed-kan', '7m'), set('chii', '2s')])), "West's kan came first.");
+  assert.equal(overtaken(before, table([], [old, set('pon', '7m')])), "West's pon took the tile.");
+  assert.equal(overtaken(before, table([], [old, set('claimed-kan', '7m'), set('chii', '2s')])), "West's kan took the tile.");
   assert.equal(overtaken(before, table([set('chii', '7m')], [old])), '', 'the call was made');
   assert.equal(overtaken(before, table([], [old, set('pon', '7m')], 'over')), '', 'the result says what happened');
   assert.equal(overtaken(before, table([], [old, set('pon', '9s')])), '', 'a set made of another tile later');
@@ -108,6 +111,52 @@ test('after a hand is over every tile in sight is counted once, the one it was w
     } finally { match.dispose(); }
   }
   assert.ok(rons > 5, `${rons} wins on a discard`);
+});
+
+test('a wait that another player won on counts the tile won on as seen, where the engine still has it unseen', () => {
+  // Played by Club, whose hands wait: in each of these games a hand ends by a
+  // ron on a tile the player was waiting on too.
+  let shared = 0;
+  for (const seed of [1, 3, 4, 5]) {
+    const match = new MatchSession(Game, seed, 'club');
+    try {
+      match.advance(false);
+      for (let step = 0; step < 60 && !match.over; step++) {
+        const view = match.view, win = view.outcome?.wins[0];
+        if (view.phase === 'over') {
+          if (win?.by === 'discard' && !/robs/.test(view.outcome.line) && view.waits.includes(win.winning_tile)) {
+            shared++;
+            assert.deepEqual(waitsLeft(view, unseenTileCounts(view)),
+              view.waits_left.map((left, index) => left - Number(view.waits[index] === win.winning_tile)), `seed ${seed}: ${win.winning_tile}`);
+          }
+          match.apply({ type: 'next' });
+        } else {
+          const pick = match.engine.agent_pick('club');
+          match.apply({ type: 'choose', kind: pick.kind, tile: pick.tile ?? null });
+        }
+        match.advance(false);
+      }
+    } finally { match.dispose(); }
+  }
+  assert.ok(shared >= 4, `${shared} such hands`);
+});
+
+test('a chii that a pon beat is not in the history, and the player is told whose pon it was', () => {
+  const match = new MatchSession(Game, 193, 'club');
+  try {
+    match.advance(false);
+    const play = (kind, tile = null) => { match.apply({ type: 'choose', kind, tile }); match.advance(false); };
+    play('discard', '6s'); play('pass'); play('discard', '8m'); play('discard', '1s'); play('discard', '9s');
+    const before = match.view, said = match.events.length;
+    assert.equal(before.seats[0].seat, 'north');
+    assert.ok(match.choices.some(choice => choice.kind === 'chii' && choice.tile === '6m'));
+    play('chii', '6m');
+    const since = match.events.slice(said);
+    assert.equal(since[0], 'East calls a triplet');
+    assert.ok(!since.some(line => /^North calls/.test(line)), since.join('; '));
+    assert.equal(match.view.seats[0].melds.length, before.seats[0].melds.length);
+    assert.equal(overtaken(before, match.view), "East's pon took the tile.");
+  } finally { match.dispose(); }
 });
 
 test('the result sheet, the standings and the advisers share one way of writing their figures', () => {

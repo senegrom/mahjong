@@ -278,7 +278,8 @@
         Focus your hand first. An arrow key brings the marker up on the tile you drew, the arrows
         move it along your hand, and Enter throws the marked tile. The
         numbers 1 to 9 throw a tile directly and 0 throws the one you just
-        drew. Press r to focus the riichi choices and t to win on your own draw. These never run while you are using another control.
+        drew. With Select before discarding on, the first press selects and
+        the second throws. Press r to focus the riichi choices and t to win on your own draw. These never run while you are using another control.
         In a review, ← and → step, Shift+← and Shift+→ change hand, s shows the answer, 1 to 9 and 0 pick a tile while it is hidden,
         and Esc goes back, from any control but a form field. Shortcuts can be turned off in Options.
       </dd>
@@ -389,7 +390,14 @@
     /* Wide enough to show the Trained network with its version, "Trained 0.1.3000", whole: a select cuts its
        text off where its right padding, which holds the chevron, begins. Those sixteen characters take about
        13.5 digit widths (ch) in the fonts phones and desktops draw them in; 44px is the padding and border. */
-    .opponents select { min-height: 44px; width: calc(14ch + 44px); max-width: calc(14ch + 44px); padding: 5px 30px 5px 12px; font-size: .82rem; }
+    .opponents select { --menu-end: 30px; min-height: 44px; width: calc(14ch + 44px); max-width: calc(14ch + 44px); padding: 5px 30px 5px 12px; font-size: .82rem; }
+    /* On the narrowest phones the site's name gives the menu the room its
+       words of 16 pixels need (app.css). */
+    @media (max-width: 359.98px) {
+      .bar { gap: 6px; }
+      h1 { font-size: .9rem; letter-spacing: .06em; }
+      .opponents select { --menu-end: 26px; padding-left: 8px; }
+    }
     .settings-trigger {
       display: inline-flex;
       width: 44px;
