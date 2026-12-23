@@ -37,9 +37,10 @@ test('each reviewed game is entered once, the newest last, and only the last fif
   assert.equal(games.length, TREND_GAMES);
   assert.equal(games.at(-1).id, `g${TREND_GAMES + 4}`);
   assert.equal(JSON.parse(kept.values.get(TREND_KEY)).version, 1);
-  // A refused write still answers with the games, for this page.
+  // A refused write still answers with the game, but the next has no trace of it.
   const refusing = { getItem: () => null, setItem: () => { throw new Error('quota'); } };
   assert.deepEqual(recordTrend(refusing, game('x', 1)).map(entry => entry.id), ['x']);
+  assert.deepEqual(recordTrend(refusing, game('y', 1)).map(entry => entry.id), ['y']);
   assert.deepEqual(recordTrend(refusing, { id: 'bad' }), []);
 });
 

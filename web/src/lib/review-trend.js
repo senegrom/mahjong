@@ -46,12 +46,13 @@ export function readTrend(storage) {
 }
 
 /** Enters one reviewed game, replacing an earlier entry for the same game
- * judged alike, and returns the games as they now stand, whether or not they
- * could be kept. */
+ * judged alike, and returns the games as they now stand. A game the storage
+ * refuses is in this answer and nowhere else: the next game is entered among
+ * those the storage has. */
 export function recordTrend(storage, game) {
   const games = [...readTrend(storage).filter(other => other.id !== game.id || !alike(other, game)), game]
     .filter(entry).slice(-TREND_GAMES);
-  try { storage?.setItem(TREND_KEY, JSON.stringify({ version: VERSION, games })); } catch { /* Kept for this page only. */ }
+  try { storage?.setItem(TREND_KEY, JSON.stringify({ version: VERSION, games })); } catch { /* Not kept. */ }
   return games;
 }
 
