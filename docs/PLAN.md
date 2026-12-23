@@ -75,7 +75,7 @@ Riichi and furiten
   are all visible elsewhere is still tenpai. Noten penalty 3,000 in total,
   split as in section 3.4.2. Riichi players must reveal; a tenpai player may
   declare noten. The guided physical-scoring UI offers this; the engine's own
-  exhaustive draw does not (see 1.2).
+  exhaustive draw does not (see 1.2), so there every waiting hand is revealed.
 
 Scoring
 

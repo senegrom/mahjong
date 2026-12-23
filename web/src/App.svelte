@@ -24,7 +24,7 @@
   import { policyRuntime, reportRuntime } from './lib/gpu-batches.js';
   import { watchModelAvailability } from './lib/model-availability.js';
   import { MatchSession, readSettings, writeSettings } from './lib/session.js';
-  import { MEANWHILE_AFTER_MS, RELOAD_TO_CONTINUE, RESULT_SHEET, acceptsHandKey, handKeyActs, heldPress, land, moveHandFocus, pressedByKeyboard, repeatedClick, startupWords,
+  import { MEANWHILE_AFTER_MS, RELOAD_TO_CONTINUE, RESULT_SHEET, acceptsHandKey, handKeyActs, heldPress, land, moveHandFocus, openHands, pressedByKeyboard, repeatedClick, startupWords,
     waitIsDownload, waitingNote } from './lib/ui.js';
   import { MatchStore } from './lib/save-store.js';
   import { gameFileName, matchLabels, playerNames, saveLogFile } from './lib/game-log.js';
@@ -109,6 +109,9 @@
   let recovery = $state(false);
   let trainedAvailable = $state(false);
   let standings = $state(null);
+  // The hands the waiting players lay open at an exhaustive draw, which the
+  // result shows and the table turns face up; none at any other time.
+  let tenpaiHands = $state.raw([]);
   // How many hands the game's log holds: the finished ones only.
   let loggedHands = $state(0);
   let notes = $state(null);
@@ -328,6 +331,7 @@
     }
     pendingOpponent = owner.pendingOpponent;
     standings = owner.over ? owner.engine.standings() : null;
+    tenpaiHands = view.phase === 'over' ? owner.tenpaiHands : [];
     loggedHands = owner.engine.game_log_hands();
     if (!thinking) loadNote = '';
   }
@@ -1038,7 +1042,7 @@
     <!-- Hidden rather than closed while the review is open, so the result
          and the standings come back as they were left. -->
     <div class="match-view" class:away={reviewingGame && matchReview}>
-      <MatchTable {view} {hints} {thinking} {pendingOpponent} />
+      <MatchTable {view} {hints} {thinking} {pendingOpponent} hands={openHands(view, tenpaiHands)} />
 
       <div class="play-area" class:ended={view.phase === 'over' || Boolean(standings)}>
         <PlayerHand {view} engine={session?.engine} closed={session?.closed ?? false}
@@ -1062,7 +1066,7 @@
               failure={saveConflict ? RELOAD_TO_CONTINUE : failures.standings} blocked={Boolean(saveConflict)} bind:heading={standingsHeading} />
           {/if}
           {#if view.phase === 'over' && view.outcome}
-            <ScoreScreen outcome={view.outcome} seats={view.seats} dora={shownDora} {hints} {busy}
+            <ScoreScreen outcome={view.outcome} seats={view.seats} {tenpaiHands} dora={shownDora} {hints} {busy}
               bets={view.riichi_sticks ?? 0} onnext={nextHand} blocked={Boolean(saveConflict)}
               onreview={showReview} reviewed={notes !== null} failure={saveConflict ? RELOAD_TO_CONTINUE : failures.result} onlog={saveLog} ongame={() => saveGame('result')}
               ongamereview={() => reviewGame('result')} gameReviewOpen={reviewingGame} {standingsFocused} {standingsFailures} finalHand={Boolean(standings)}

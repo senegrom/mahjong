@@ -167,6 +167,10 @@ export class MatchSession {
   get view() { return this.engine.view(); }
   get choices() { return this.engine.choices(); }
   get over() { return this.engine.game_is_over(); }
+  /** The hands laid open at an exhaustive draw, each `{ seat, hand, melds,
+   * waits }`, and none at any other time (the engine's tenpai_hands). They
+   * are no part of the view, which a save is compared with word for word. */
+  get tenpaiHands() { return this.engine.tenpai_hands(); }
   get difficulty() { return opponentPreset(this.opponents); }
   get needsRecovery() { return !this.closed && Boolean(this.failure) && this.engine.needs_opponent_move(); }
   get pendingOpponent() {

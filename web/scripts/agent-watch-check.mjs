@@ -326,9 +326,15 @@ try {
         await watch.step();
         await caughtUp(page, watch);
       }
-      const { outcome, riichi_sticks: bets } = watch.match.view;
+      const { outcome, riichi_sticks: bets, seats } = watch.match.view, hands = watch.match.tenpaiHands;
       assert.equal(outcome.kind, 'draw', 'the fixture must end in a draw');
       assert.ok(bets > 0, 'the fixture must leave riichi bets on the table');
+      assert.ok(hands.length > 1 && hands.some(hand => hand.seat === seats[0].seat), 'the followed agent and another must be waiting');
+      // Every waiting hand is laid open, the followed agent's by its name.
+      const names = { east: 'East', south: 'South', west: 'West', north: 'North' };
+      assert.deepEqual(await page.$$eval('.agent-watch [data-open-hand]', els => els.map(el => ({ name: el.querySelector('h3').textContent,
+        hand: [...el.querySelector('.tiles').children].filter(child => child.matches('.tile')).map(tile => tile.dataset.tile) }))),
+      hands.map(({ seat, hand }) => ({ name: seat === seats[0].seat ? 'Followed agent' : names[seat], hand })));
       const shown = await page.$eval('.agent-watch .screen', el => ({ text: el.textContent,
         first: el.querySelector('.changes tbody th').textContent.trim() }));
       assert.equal(shown.first, 'Followed agent');

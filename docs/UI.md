@@ -207,6 +207,17 @@ who did not declare riichi. In a multiple-winner result the bonus belongs only
 to eligible winners. A zero ura-dora bonus still shows the revealed indicators;
 a yakuman result explains that dora do not add to its value.
 
+At an exhaustive draw every waiting player's hand is laid open, as the rules
+have those in riichi and those who announce tenpai do (EMA section 3.4.2).
+The result shows each under its seat's wind, or You, with its called sets beside
+it and what it was waiting on, and the table turns those hands face up in their
+seats, where the others stay face down; Watch's result shows them too. On a
+phone a hand's concealed tiles keep one row, each as wide as the result leaves
+room for. The engine gives these hands in a call of their own, `tenpai_hands`,
+which answers nothing until a hand has ended so. They are no part of its view: a
+saved match is compared with the view word for word as it is restored, so
+anything new there would refuse every match saved before it.
+
 Score explanations show the reading the scorer chose, set by set, in normal and
 physical play alike, with the winning tile shown once. A triplet completed by
 ron is shown open and one completed by tsumo concealed, and each dragon or wind

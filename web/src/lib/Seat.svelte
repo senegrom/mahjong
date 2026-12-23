@@ -15,8 +15,9 @@
    *
    * A review shows the table as it stood at a past decision, this seat's
    * concealed tiles face up: `hand` is them, `{ hand, drawn }` with the tile
-   * just drawn held apart; in play it is null, and they stay face down.
-   * There `position` names where the opponent sat, such as "Right", and
+   * just drawn held apart. In play it is null, and they stay face down, until
+   * the player lays a waiting hand open at an exhaustive draw (App).
+   * In a review `position` names where the opponent sat, such as "Right", and
    * `note` says what the seat was doing, such as "Discarded". `offered`
    * says that the last tile in the seat's discards is the one another player
    * is answering at that decision, which the row outlines (Discards).
@@ -268,7 +269,7 @@
     background: rgba(0, 0, 0, .3);
   }
   .revealed {
-    --tile-width: min(var(--hand-cap), calc((100cqi - 19px) / 7));
+    --tile-width: var(--hand-cap);
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
@@ -277,15 +278,20 @@
     padding: 0;
     list-style: none;
   }
+  /* Unguarded, a browser without container units would take the width for no
+     width at all, and draw each tile as large as its picture. */
+  @supports (width: 1cqi) {
+    .revealed { --tile-width: min(var(--hand-cap), calc((100cqi - 19px) / 7)); }
+  }
   .revealed li { display: flex; }
   .revealed .drawn { margin-inline-start: 5px; }
   /* Where a row of fourteen would draw them under 18 pixels wide, on a rack
      under 271 pixels, the tiles take two rows of seven instead, and are
      larger: the list is held to the width of seven, with 12 pixels for the
      six gaps between them, the drawn tile's own and one to spare, so that
-     the drawn tile ends the second row. Only a rack under 96 pixels, which
-     no screen leaves a seat, would wrap them again rather than draw them
-     under 12. */
+     the drawn tile ends the second row. A rack under 96 pixels wraps them
+     again rather than draw them under 12: play's own table leaves a seat no
+     more on a phone 320 pixels wide, where hands are laid open at a draw. */
   @container (width < 271px) {
     .revealed {
       --tile-width: max(24px, min(var(--hand-cap), calc((100cqi - 12px) * 2 / 7)));

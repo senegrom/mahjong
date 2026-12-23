@@ -51,6 +51,15 @@ const initialMatch=make(11); const initial=initialMatch.snapshot(); initialMatch
 const callSave=findFixture(m=>m.view.phase==='call'&&m.choices.some(c=>c.kind==='pon'||c.kind==='chii'));
 const safeSave=findFixture(m=>heldSafeCount(m.view)>0 && m.view.safe.length!==heldSafeCount(m.view));
 const endSave=findFixture(m=>m.view.phase==='over');
+// An exhaustive draw where two opponents or more were waiting, and the last
+// turn before it.
+const atDraw=m=>m.view.phase==='over'&&m.view.outcome.kind==='draw'&&m.view.outcome.tenpai.filter(seat=>seat!==m.view.seats[0].seat).length>=2;
+const drawSave=findFixture(atDraw);
+const beforeDrawSave=findFixture(m=>{
+  if(m.view.phase==='over') return false;
+  const next=MatchSession.restore(Game,JSON.stringify(m.snapshot()));
+  try { step(next,chooseSimple(next)); return atDraw(next); } finally { next.dispose(); }
+});
 const dormant=make(1,'neural'); const neuralSave=dormant.snapshot(); dormant.dispose();
 
 function chooseOpen(match) {
@@ -572,6 +581,38 @@ try {
     const colors=await page.$eval('.screen .primary',node=>{const style=getComputedStyle(node);return [style.color,style.backgroundColor];});
     const ratio=contrast(...colors); assert.ok(ratio>=4.5,`${ratio} ${colors}`);
     await shot(page,'phone-dark-result'); noErrors(page);
+  });
+  for(const [width,height] of [[390,844],[320,568],[1366,650]]) await check(`an exhaustive draw at ${width}x${height} lays every waiting hand open, in the result and at the table, and none before it`,async()=>{
+    // What the page shows: the hands in the result, and each opponent's rack.
+    const laidOpen=page=>page.evaluate(()=>{
+      const tiles=el=>[...el.querySelectorAll('.tile')].map(tile=>tile.dataset.tile);
+      return {
+        result:[...document.querySelectorAll('.screen [data-open-hand]')].map(hand=>({seat:hand.dataset.openHand,waits:tiles(hand.querySelector('.waits')),
+          hand:[...hand.querySelector('.tiles').children].filter(el=>el.matches('.tile')).map(tile=>tile.dataset.tile),
+          rows:new Set([...hand.querySelector('.tiles').children].filter(el=>el.matches('.tile')).map(tile=>Math.round(tile.getBoundingClientRect().bottom))).size,
+          sets:[...hand.querySelectorAll('.meld')].map(tiles)})),
+        racks:Object.fromEntries([...document.querySelectorAll('.match-view .board [data-seat-hand]')].map(rack=>[rack.dataset.seatHand,tiles(rack)])),
+        faceDown:document.querySelectorAll('.match-view .board .held').length,
+        wide:document.documentElement.scrollWidth-innerWidth};
+    });
+    const match=MatchSession.restore(Game,JSON.stringify(drawSave));
+    try {
+      const hands=match.tenpaiHands,others=hands.filter(hand=>hand.seat!==match.view.seats[0].seat);
+      const page=await open(drawSave,{width,height});await page.waitForSelector('.screen');
+      const shown=await laidOpen(page);
+      assert.deepEqual(shown.result.map(({seat,hand,waits})=>({seat,hand,waits})),hands.map(({seat,hand,waits})=>({seat,hand,waits})));
+      assert.deepEqual(shown.result.map(hand=>hand.sets.map(set=>[...set].sort())),hands.map(hand=>hand.melds.map(meld=>[...meld.tiles].sort())));
+      assert.ok(shown.result.every(hand=>hand.rows===1),`each hand's concealed tiles take one row: ${JSON.stringify(shown.result.map(hand=>hand.rows))}`);
+      assert.deepEqual(shown.racks,Object.fromEntries(others.map(({seat,hand})=>[seat,hand])));
+      assert.equal(shown.faceDown,3-others.length);assert.ok(shown.wide<=1,`${shown.wide} pixels too wide`);
+      await shot(page,`exhaustive-draw-${width}x${height}`,false);noErrors(page);
+      // On a phone the result steps aside for the table, the hands still up.
+      if(width<761) { await page.click('.screen .quiet');await page.waitForSelector('.result-chip');assert.deepEqual((await laidOpen(page)).racks,shown.racks);
+        await shot(page,`exhaustive-draw-table-${width}x${height}`,false); }
+    } finally { match.dispose(); }
+    const playing=await open(beforeDrawSave,{width,height});
+    const before=await laidOpen(playing);
+    assert.deepEqual([before.result,before.racks,before.faceDown],[[],{},3],'nobody\'s tiles are shown while the hand is played');noErrors(playing);
   });
   await check('history is expandable and keeps chronological event order',async()=>{
     const page=await open(duplicateSave); await page.click('.history summary');

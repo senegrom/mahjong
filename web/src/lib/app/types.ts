@@ -114,12 +114,15 @@ export interface OpponentDialogProps {
   opponents: Opponent[]; trainedAvailable: boolean; ready: boolean;
   saveConflict: string; startCustomTable: () => void;
 }
-/** One seat's concealed tiles at a past decision, as a review shows them. */
+/** One seat's concealed tiles face up: at a past decision, as a review shows
+ * them, or laid open at an exhaustive draw. */
 export interface HiddenHand { seat: SeatName; player: number; hand: Tile[]; drawn: Tile | null }
 export interface MatchTableProps {
   view: GameView; hints: boolean; thinking: boolean; pendingOpponent: PendingOpponent | null;
-  /** A review's face-up tiles for every seat, in the order of view.seats, or null to keep them face down. */
-  hands?: HiddenHand[] | null;
+  /** The seats' tiles to draw face up, in the order of view.seats: every
+   * seat's in a review, and in play those laid open at an exhaustive draw,
+   * with null for a seat that shows none. Null keeps them all face down. */
+  hands?: (HiddenHand | null)[] | null;
   /** What each seat was doing at a review's decision, in the same order, such as "To play". */
   notes?: string[] | null;
   /** A table drawn for a review names each opponent by where they sat, and on a

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { parse } from 'svelte/compiler';
 import { render } from 'svelte/server';
-import { RELOAD_TO_CONTINUE, meldWords } from '../src/lib/ui.js';
+import { RELOAD_TO_CONTINUE, meldWords, openHands } from '../src/lib/ui.js';
 import { TILE_TYPES, tileShorthand, tileWords } from '../src/lib/tiles.js';
 import { componentLoader, moduleUrl } from './fixtures/load-component.js';
 import { text } from './fixtures/markup-text.js';
@@ -490,6 +490,46 @@ test('Watch calls its first seat the followed agent, and its draw keeps the riic
   for (const markup of [draw, standings]) assert.doesNotMatch(markup, /\bYou\b/);
   // Play keeps calling it you.
   assert.match(await sheet(ended([], 'Exhaustive draw')), /<th scope="row"[^>]*>You<\/th>/);
+});
+
+// What two players show at an exhaustive draw: the dealer, whose hand is all
+// concealed, and West, who has called a set.
+const shown = [
+  { seat: 'east', hand: ['1m', '2m', '3m', '4p', '5p', '6p', '7s', '8s', '9s', '2z', '2z', '3p', '4p'], melds: [], waits: ['2p', '5p'] },
+  { seat: 'west', hand: ['1s', '1s', '1s', '5m', '6m', '7m', '9m', '9m', '7p', '8p'], waits: ['6p', '9p'],
+    melds: [{ kind: 'pon', tiles: ['5z', '5z', '5z'], from: 'left', claimed_tile: '5z' }] },
+];
+
+test('at an exhaustive draw the result lays every waiting hand open, by whose it is and what it was waiting on', async () => {
+  const hands = markup => [...markup.matchAll(/<article class="open-hand[^"]*" data-open-hand="(\w+)">([^]*?)<\/article>/g)].map(([, seat, inner]) => {
+    const [, heading, waits] = /<h3[^>]*>([^<]*)<\/h3>\s*<span class="waits[^"]*">([^]*?)<\/span>\s*<\/div>/.exec(inner);
+    const tiles = /<div class="tiles[^"]*" role="group" aria-label="([^"]*)">([^]*)<\/div>\s*$/.exec(inner);
+    return { seat, heading, waits: shownTiles(waits).map(tile => tile.label), named: tiles[1], tiles: shownTiles(tiles[2]).map(tile => tile.label) };
+  });
+  const outcome = { ...ended([], 'Exhaustive draw'), tenpai: ['east', 'west'] };
+  const drawn = hands(await sheet(outcome, { tenpaiHands: shown, dora: ['5p'] }));
+  assert.deepEqual(drawn.map(hand => [hand.seat, hand.heading, hand.named]),
+    [['east', 'You', 'You: the hand laid open'], ['west', 'West', 'West: the hand laid open']]);
+  assert.deepEqual(drawn[0].tiles, shown[0].hand.map(tile => `${tileWords(tile)}${tile === '5p' ? ', dora' : ''}`));
+  assert.deepEqual(drawn[1].tiles, [...shown[1].hand, '5z', '5z', '5z'].map(tileWords), 'the called set beside the concealed tiles');
+  assert.deepEqual(drawn.map(hand => hand.waits), [['2 circles', '5 circles, dora'], ['6 circles', '9 circles']]);
+  // Watch names its followed seat by its own word.
+  assert.equal(hands(await sheet(outcome, { tenpaiHands: shown, playerLabel: 'Followed agent' }))[0].heading, 'Followed agent');
+});
+
+test("play's table turns up the hands laid open at a draw and keeps the others face down", async () => {
+  const view = { phase: 'over', round: 'east', kyoku: 1, wall: 0, counters: 0, riichi_sticks: 0, dora_indicators: ['1z'], dora_types: [],
+    outcome: { kind: 'draw' }, seats: [seat('east', 0), seat('south', 1), seat('west', 2, { hand_size: 10 }), seat('north', 3)] };
+  const table = hands => html('app/MatchTable.svelte', { view, hints: true, thinking: false, pendingOpponent: null, hands });
+  const racks = markup => [...markup.matchAll(/<ul class="revealed[^"]*" role="list" aria-label="([^"]*)" data-seat-hand="(\w+)">([^]*?)<\/ul>/g)]
+    .map(([, name, wind, inner]) => [name, wind, shownTiles(inner).map(tile => tile.label)]);
+  const down = markup => [...markup.matchAll(/role="img" aria-label="(\d+) tiles in hand"/g)].map(match => Number(match[1]));
+  const open = await table(openHands(view, shown));
+  assert.deepEqual(racks(open), [["West's tiles (Club)", 'west', shown[1].hand.map(tileWords)]]);
+  assert.deepEqual(down(open), [13, 13], 'South and North show nothing');
+  const played = await table(openHands(view, []));
+  assert.deepEqual(racks(played), []);
+  assert.deepEqual(down(played), [10, 13, 13]);
 });
 
 test("once another window has taken the match on, the result's and the standings' buttons cannot be pressed, and each set's own line says to reload", async () => {
