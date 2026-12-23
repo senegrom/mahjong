@@ -1072,7 +1072,8 @@ its changes did of how many were tried ("A faster hand (7 of 7 tried): if
 your white dragon had been a 2 circles (your hand a step closer to waiting
 and one safe tile fewer): your west wind 99.6%, the 7 characters 0.2%."), and
 what moved nothing ("Not moved by the score (±16,000) or the round."); or the
-pair that does ("No single change does it. Two together: …"); or "Nothing
+pair that does ("No single change does it. Two together: …"), a score or a
+round it names then left out of what moved nothing; or "Nothing
 asked makes it throw your west wind." with the nearest change. The search
 judges a changed table by the network's own answer, so one where a last-hand
 rule would decide, a riichi any of whose tiles would keep the player first or

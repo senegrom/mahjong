@@ -121,7 +121,7 @@ const TIER_WORDS = {
   'honour, 3 seen': 'an honour with every other copy in sight', 'honour, 2 seen': 'an honour with two other copies in sight',
   'honour, 1 seen': 'an honour with one other copy in sight', 'honour, none seen': 'an honour nobody has thrown',
   'suji 1/9': 'a terminal on suji', 'suji 2/8': 'on suji', 'suji 3-7': 'on suji', 'no-suji 1/9': 'a terminal with no suji',
-  'half-suji 4-6': 'a middle tile on half suji', 'no-suji 2/8': 'a tile with no suji', 'no-suji 3/7': 'a tile with no suji',
+  'half-suji 4-6': 'a middle tile on half suji', 'no-suji 2/8': 'a 2 or 8 with no suji', 'no-suji 3/7': 'a 3 or 7 with no suji',
   'no-suji 4-6': 'a middle tile with no suji',
 };
 
@@ -134,7 +134,9 @@ function factsOf(raw, position) {
   for (const d of raw.discards) {
     const tier = d.tiers.map(exposure => exposure.tier).sort((a, b) => TIERS.indexOf(b) - TIERS.indexOf(a))[0] ?? null;
     tiles[d.tile] = { tile: d.tile, shanten: d.shanten, acceptance: d.acceptance, tier, unseen: d.unseen, ownRiver: d.own_river,
-      dora: d.dora, honour: d.tile[1] === 'z', single: d.held === 1, pairBreak: d.valued && d.held >= 2,
+      dora: d.dora, honour: d.tile[1] === 'z', single: d.held === 1,
+      // What throwing it breaks of a valued honour: one of four breaks nothing.
+      breaks: d.valued ? { 2: 'pair', 3: 'triplet' }[d.held] ?? null : null,
       // Waiting, the tiles that would improve the hand are those it wins on.
       waitsLeft: d.shanten === 0 ? d.acceptance : 0,
       forms: { regular: d.forms.regular, 'seven pairs': d.forms.seven_pairs, 'thirteen orphans': d.forms.thirteen_orphans } };
@@ -744,6 +746,7 @@ function searchSaid({ changes, pairs, thresholds, A, P, F0, unseen }) {
   const one = changes.filter(change => !change.refused && change.cost === 1 && !change.removesPreferred);
   const flips = one.filter(change => change.flips), table = tableSaid(one, thresholds, A, P);
   const said = { lead: '', detail: '', items: [], still: '' };
+  let named = [];
   if (flips.length || table) {
     said.lead = `One change and it throws ${your(P)}:`;
     for (const idea of IDEAS) {
@@ -764,15 +767,17 @@ function searchSaid({ changes, pairs, thresholds, A, P, F0, unseen }) {
       const also = deltaWords(pair.delta, A, P, unseen);
       said.lead = 'No single change does it. Two together:';
       said.detail = `if ${pair.words}${also.length ? ` (${list(also)})` : ''}: ${weightsAfter(pair, A, P)}.`;
+      named = pair.family.split('+');
     } else {
       said.lead = `Nothing asked makes it throw ${your(P)}.`;
       said.detail = near ? `Nearest: if ${near.words}: ${weightsAfter(near, A, P)}.` : '';
     }
   }
   // A family one of whose changes a last-hand rule would decide is not said
-  // to move nothing: there Trained AI's move is not the network's.
+  // to move nothing: there Trained AI's move is not the network's. Nor is one
+  // the pair just named, which with its other half did.
   const tried = changes.filter(change => !change.refused);
-  const still = ['scores', 'round'].filter(family => tried.some(change => change.family === family)
+  const still = ['scores', 'round'].filter(family => !named.includes(family) && tried.some(change => change.family === family)
     && !tried.some(change => change.family === family && change.flips) && !changes.some(change => change.family === family && change.ruled));
   // The score's reach is said where both of its largest steps were asked; at
   // East 1 a step its hands cannot have given is not (firstHandGives).
@@ -823,11 +828,12 @@ function differences(A, P, F) {
   }
   if (A.ownRiver !== P.ownRiver) add('furiten', A.ownRiver ? 'ai' : 'you', 1, `You had already thrown ${an(A.ownRiver ? A.tile : P.tile)}, so a wait on it would be furiten.`);
   if (A.dora !== P.dora) add('value', A.dora < P.dora ? 'ai' : 'you', Math.abs(A.dora - P.dora), `${capital(A.dora > P.dora ? a : p)} is dora.`, { dora: true });
-  if (A.pairBreak !== P.pairBreak) add('value', P.pairBreak ? 'ai' : 'you', 1, `${capital(A.pairBreak ? a : p)} breaks a pair of a valued honour.`);
+  if (!A.breaks !== !P.breaks) add('value', P.breaks ? 'ai' : 'you', 1, `${capital(A.breaks ? a : p)} breaks a ${A.breaks ?? P.breaks} of a valued honour.`);
   if (A.honour && P.honour && A.single && P.single && A.unseen !== P.unseen) {
     const [dead, live] = A.unseen < P.unseen ? [A, P] : [P, A];
+    const few = dead.unseen ? `Only ${dead.unseen} ${dead.unseen === 1 ? 'copy' : 'copies'}` : 'No copy';
     add('liveness', dead === A ? 'ai' : 'you', Math.abs(A.unseen - P.unseen),
-      `Only ${dead.unseen} ${dead.unseen === 1 ? 'copy' : 'copies'} of ${the(dead.tile)} ${dead.unseen === 1 ? 'is' : 'are'} unseen; ${the(live.tile)} has ${live.unseen}.`);
+      `${few} of ${the(dead.tile)} ${dead.unseen > 1 ? 'are' : 'is'} unseen; ${the(live.tile)} has ${live.unseen}.`);
   }
   return out;
 }
