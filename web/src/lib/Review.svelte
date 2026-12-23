@@ -55,7 +55,9 @@
       return notes.map((note, index) => ({ ...note, forced: engine.review_choices(index).length === 1 }));
     } catch { return notes; }
   });
-  let activeNotes = $derived(reviewer === 'strong' ? trainedNotes ?? [] : clubNotes);
+  // Each decision by its number in the hand, one to the hand's last, which
+  // the filter leaves as it is: the number the review of the game gives it.
+  let activeNotes = $derived((reviewer === 'strong' ? trainedNotes ?? [] : clubNotes).map((note, index) => ({ ...note, number: index + 1 })));
   // A first Trained review can be what downloads the network.
   let download = $derived(waitingNote(workerNote, offline, { held }));
 
@@ -224,7 +226,7 @@
         <li class:agreed={note.agreed && !hiding}>
           {#if note.call_tile}<p class="call-context">Response to <Tile tile={note.call_tile} size="tiny" dora={hints && (note.dora_types ?? []).includes(note.call_tile)} /> from {note.call_from}</p>{/if}
           <div class="moves">
-            <span class="turn">{note.turn}</span>
+            <span class="number">{note.number}</span>
             <span class="played">
               {#if note.played_tile}
                 <Tile tile={note.played_tile} size="small" dora={hints && (note.dora_types ?? []).includes(note.played_tile)} />
@@ -447,7 +449,7 @@
   }
 
   /* Half the ivory was 4.4 to 1 on the dark theme's list; 0.6 is 5.8. */
-  .turn {
+  .number {
     font-variant-numeric: tabular-nums;
     opacity: 0.6;
     min-width: 1.4em;

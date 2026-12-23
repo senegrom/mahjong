@@ -539,7 +539,9 @@ move, here as in the review of the game. Its notes say which moves were the
 only ones; Club's do not, so the page asks the engine how many moves were open
 at each, while the hand is still there to ask.
 
-The decisions are a list, which says so in so many words, since Safari does
+The decisions are numbered one to the hand's last, as the review of the game
+numbers them, whichever of them the filter leaves out. They are a list, which
+says so in so many words, since Safari does
 not tell VoiceOver that a list drawn without markers is one. It scrolls in a
 box of its own, at most 42% of the screen tall, and nothing in it takes focus,
 so the box itself does, named "decisions", for a keyboard to scroll it: Safari

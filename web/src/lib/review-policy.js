@@ -89,7 +89,7 @@ function reviewedNote(engine, index, note, choices, mask, { first, second, final
   const played = weighted.find(choice => sameMove(choice, { kind: note.played_kind, tile: note.played_tile }));
   if (!played) throw new Error('The recorded move is missing from this decision');
   return {
-    turn: note.turn, played: note.played, played_kind: note.played_kind, played_tile: note.played_tile,
+    played: note.played, played_kind: note.played_kind, played_tile: note.played_tile,
     call_tile: note.call_tile, call_from: note.call_from,
     dora_types: note.dora_types, advised: preferred.label, advised_tile: preferred.tile,
     agreed: sameMove(played, preferred),

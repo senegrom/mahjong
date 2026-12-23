@@ -481,6 +481,14 @@ test("the line that says Trained AI is reviewing never changes as the review goe
   assert.equal(reviewSource.slice(line.fragment.nodes[0].start, line.fragment.nodes.at(-1).end), '{progress}', 'the status line holds the words alone');
 });
 
+test("each decision is numbered by its place among the hand's, as the review of the game numbers it, and not by the table's discards or by its place in the list", () => {
+  // Of a hand's five decisions the second and the fourth differ, and are the
+  // only two listed. The table's discards had come to 6 and 60 by then.
+  const [differs] = differing, agrees = { ...differs, agreed: true };
+  const html = review([agrees, { ...differs, turn: 6 }, agrees, { ...differs, turn: 60 }, agrees]);
+  assert.deepEqual([...html.matchAll(/<span class="number[^"]*">([^<]*)<\/span>/g)].map(([, number]) => number), ['2', '4']);
+});
+
 test("an only move is left out of the count of decisions matched, as the review of the game leaves it out, and its line says so in place of an answer", () => {
   const same = (turn, tile, words) => ({ turn, played: `discards the ${words}`, played_kind: 'discard', played_tile: tile,
     advised: `discards the ${words}`, advised_tile: tile, agreed: true, reason: 'the move the adviser would have made' });

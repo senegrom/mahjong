@@ -1040,8 +1040,12 @@ try{
    const button=await resultButton(p,'View table / my hand');await button.focus();await p.keyboard.press('Enter');
    await p.waitForSelector('.review .summary');
    assert.equal((await p.$eval('.review .summary',el=>el.textContent)).replace(/\s+/g,' ').trim(),`${matched} of ${counted} decisions with a choice matched Club.`,where);
+   // Each is numbered by its place in the hand, whatever the filter leaves out.
+   const numbers=()=>p.$$eval('.review li .number',els=>els.map(el=>Number(el.textContent)));
+   assert.deepEqual(await numbers(),expected.flatMap((row,index)=>row.agreed?[]:[index+1]),`the numbers of those that differ ${where}`);
    await p.$$eval('.review .tabs button',buttons=>buttons.find(button=>button.textContent.includes('Every decision')).click());
    await p.waitForFunction(count=>document.querySelectorAll('.review li').length===count,{},expected.length);
+   assert.deepEqual(await numbers(),expected.map((_,index)=>index+1),`one to the hand's last ${where}`);
    assert.equal(await p.$$eval('.review .tabs button',buttons=>buttons.find(button=>button.textContent.includes('Every decision')).textContent.trim()),
     `Every decision (${expected.length})`,`every decision is still listed ${where}`);
    assert.deepEqual(await p.$$eval('.review li',els=>els.map(el=>el.querySelector('.only')?.textContent.trim()??null)),
