@@ -803,7 +803,7 @@ test('a waiting update\'s network waits for this version\'s own', async () => {
 });
 
 test('one network download at a time: a retry waits for a waiting update\'s download under way', async () => {
-  // Each transfer holds a whole network, 116 MB, until it is stored.
+  // Each transfer holds a whole network, 59 MB, until it is stored.
   const c = coordinator({ coreReady: true, aiRequested: true, held: false, waiting: { aiRequested: true } });
   let running = 0, most = 0, ownTries = 0, release;
   c.faults.transfer = async url => {

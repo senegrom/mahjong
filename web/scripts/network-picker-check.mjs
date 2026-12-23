@@ -9,8 +9,8 @@
  * that stays. On a phone a seat's badge says Trained without the version, and
  * the opponents menu shows the version whole, not cut off before its chevron.
  * The networks' host is unreachable for the whole browser and the page's own
- * requests for a network are answered here, so nothing downloads 116 MB: what
- * is checked is which address each page asks for. */
+ * requests for a network are answered here, so none is downloaded: what is
+ * checked is which address each page asks for. */
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';

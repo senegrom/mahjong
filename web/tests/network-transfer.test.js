@@ -64,7 +64,7 @@ test('bytes for the runtime must have the right size AND digest; the stored reco
   assert.equal(f.fetches(), 1);
 });
 
-test('a stored-network check reads the record, never the 116 MB body', async t => {
+test('a stored-network check reads the record, never the 59 MB body', async t => {
   const f = fixture(t, { cached: good, headers: record });
   for (let i = 0; i < 3; i++) assert.equal(await hasStoredNetwork(url, expect), true);
   assert.equal(f.reads(), 0);
