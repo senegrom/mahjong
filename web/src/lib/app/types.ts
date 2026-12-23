@@ -153,21 +153,29 @@ export interface PlayerHandProps {
   listed?: boolean;
   /** What the player was doing at a review's decision, such as "To play". */
   note?: string;
+  /** Whether the arrow keys mark a tile and preview its discard. */
+  keys?: boolean;
   /** A review's words over each tile, by its place in the hand, such as
    * ['You', 'AI'], a line kept for them on every tile; null, as in play, for none. */
   tags?: string[][] | null;
 }
 export interface TurnChoicesProps {
   view: GameView; shownDora: Tile[]; busy: boolean; thinking: boolean;
-  failure: string; saveConflict: string; loadNote: string;
+  failure: string; loadNote: string;
+  /** What to say where another window has the match, '' where none has. */
+  saveConflict: string;
   pendingOpponent: PendingOpponent | null; myTurn: boolean;
   confirmDiscards: boolean; shortcuts: boolean; touch: boolean;
   selectedTile: Tile | null; callChoices: LegalChoice[];
-  choose: (choice: LegalChoice) => void | Promise<void>;
+  /** Makes a choice; `byKeyboard` says the keyboard pressed it. */
+  choose: (choice: LegalChoice, byKeyboard?: boolean) => void | Promise<void>;
   discard: (tile: Tile) => void; oncancel: () => void;
   /** Gives this match's Trained seats to Club, offered as "Play Club
    * meanwhile": given only once what a Trained opponent waits for has been
    * the network's download for two seconds (MEANWHILE_AFTER_MS) and while
    * it still is, and null otherwise (App). */
   onclub?: (() => void) | null;
+  /** Whose call beat the player's last one, such as "West's pon took the tile.",
+   * until they next choose; '' for none. */
+  overtaken?: string;
 }

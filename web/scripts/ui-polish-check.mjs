@@ -341,4 +341,91 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
   assert.ok(foot.chipHeight>=44);
   assert.deepEqual(over.errors,[]);
  });
+ const site=()=>`http://127.0.0.1:${server.address().port}/mahjong/`;
+ const MODES={play:'.hand',watch:'.agent-watch',physical:'.physical-play',guided:'.guided-play'};
+ // A screen of one of the modes, its folded parts open.
+ async function modeAt(mode,width,height,prepare=null){
+  const p=await open(start.snapshot,width,height,prepare);
+  if(mode!=='play'){await p.goto(`${site()}?mode=${mode}&opponents=club`,{waitUntil:'networkidle0'});await p.waitForSelector(MODES[mode]);}
+  await p.evaluate(()=>document.querySelectorAll('main details').forEach(details=>{details.open=true;}));
+  return p;
+ }
+ await check('on a phone every field has words of 16 pixels or more, and every menu is drawn by the page, in every mode',async()=>{
+  for(const mode of Object.keys(MODES)){
+   const p=await modeAt(mode,390,844);
+   const fields=await p.$$eval('main select, main textarea, main input:not([type=checkbox]):not([type=radio])',els=>els.map(el=>{const style=getComputedStyle(el);
+    return {name:el.getAttribute('aria-label')||el.labels?.[0]?.textContent.trim().slice(0,30),px:parseFloat(style.fontSize),menu:el.tagName==='SELECT'?`${style.appearance} ${style.backgroundImage.startsWith('url(')} ${parseFloat(style.paddingRight)>=30}`:null};}));
+   assert.ok(fields.length>0,`${mode} has fields`);
+   assert.deepEqual(fields.filter(field=>field.px<16),[],mode);
+   assert.deepEqual(fields.filter(field=>field.menu!==null&&field.menu!=='none true true'),[],mode);
+   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`${mode} fits the screen's width`);
+   assert.deepEqual(p.errors,[]);
+  }
+ });
+ await check('tabbing back up a narrow or zoomed page leaves no focused control behind the bar',async()=>{
+  for(const [mode,width,height] of [['play',683,384],['physical',390,844]]){
+   const p=await modeAt(mode,width,height);
+   await p.evaluate(()=>{window.scrollTo(0,document.documentElement.scrollHeight);window.passed=new Set();[...document.querySelectorAll('main summary, main button')].filter(el=>el.getBoundingClientRect().width&&!el.disabled).at(-1).focus();});
+   let stops=0;const behind=[];
+   for(;stops<160;stops++){
+    await p.keyboard.down('Shift');await p.keyboard.press('Tab');await p.keyboard.up('Shift');
+    const at=await p.evaluate(()=>{
+     const el=document.activeElement;if(!el||el===document.body||window.passed.has(el))return null;window.passed.add(el);
+     const bar=document.querySelector('.bar'),box=el.getBoundingClientRect(),roof=getComputedStyle(bar).position==='sticky'?bar.getBoundingClientRect().bottom:0;
+     return {name:(el.getAttribute('aria-label')||el.textContent||'').trim().slice(0,30),behind:!bar.contains(el)&&box.top<roof-1,roof};
+    });
+    if(!at)break;
+    assert.ok(at.roof>0,'the bar stays at the top of this screen');
+    if(at.behind)behind.push(at.name);
+   }
+   assert.ok(stops>15,`${mode}: ${stops} controls`);assert.deepEqual(behind,[],mode);assert.deepEqual(p.errors,[]);
+  }
+ });
+ await check('a call\'s last button stops clear of the foot of a phone\'s screen',async()=>{
+  const p=await open(call,320,568);await p.waitForSelector('.call-options button');
+  await p.waitForFunction(()=>{const boxes=[...document.querySelectorAll('.call-options button')].map(el=>el.getBoundingClientRect());return boxes.every(box=>box.bottom<=innerHeight-9.5);},{timeout:5000})
+   .catch(async()=>assert.fail(`the buttons end at ${await p.$$eval('.call-options button',els=>els.map(el=>el.getBoundingClientRect().bottom).join(' '))} of 568`));
+  assert.deepEqual(p.errors,[]);
+ });
+ await check('pointing at a yaku moves nothing, and at 400 per cent zoom the result\'s buttons scroll with it',async()=>{
+  const p=await open(result,1366,650);await p.waitForSelector('.yaku-name');
+  const at=()=>p.$eval('.screen .primary',el=>el.getBoundingClientRect().top+scrollY),rest=await at();
+  for(const name of await p.$$('.yaku-name')){await name.hover();await p.waitForSelector('.yaku-note');assert.equal(await at(),rest,'Next hand stays where it was');}
+  const low=await open(result,320,256);await low.waitForSelector('.screen');
+  assert.equal(await low.$eval('.screen .buttons',el=>getComputedStyle(el).position),'static');
+  assert.deepEqual([...p.errors,...low.errors],[]);
+  // On a phone, held sideways too, Next hand is in view as the result opens.
+  for(const [width,height] of [[390,844],[667,375],[568,320]]){
+   const phone=await open(result,width,height);await phone.waitForFunction(()=>document.activeElement?.matches('.screen'));
+   assert.ok(await phone.$eval('.screen .primary',el=>{const box=el.getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;}),`Next hand is in view at ${width}x${height}`);
+   assert.deepEqual(phone.errors,[]);
+  }
+ });
+ await check('the browser\'s Back closes the game\'s review, and does not leave the site',async()=>{
+  const p=await open(result,390,844,trainedReviews),shown=()=>p.$('.game-review').then(Boolean);
+  for(const way of ['the browser','the button','the browser']){
+   await p.$eval('.screen [data-review-game]',el=>el.click());await p.waitForSelector('.game-review');
+   if(way==='the browser')await p.evaluate(()=>history.back());
+   else await p.$$eval('.game-review header button',els=>els.find(el=>/^Back to the/.test(el.textContent.trim())).click());
+   await p.waitForFunction(()=>!document.querySelector('.game-review'));
+   await p.waitForFunction(()=>!history.state?.review);
+   assert.equal(await shown(),false);assert.ok(p.url().startsWith(site()),`${way}: ${p.url()}`);
+   assert.equal(await p.evaluate(()=>document.activeElement?.matches('[data-review-game]')),true,`${way} gives focus back to the button that opened it`);
+  }
+  assert.deepEqual(p.errors,[]);
+ });
+ await check('in high contrast a tile keeps its own colours, and the mode in use is outlined',async()=>{
+  const p=await open(riichi,390,844);
+  const client=await p.createCDPSession();await client.send('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'},{name:'prefers-reduced-motion',value:'reduce'}]});
+  await p.waitForFunction(()=>matchMedia('(forced-colors: active)').matches);
+  assert.equal(await p.$eval('.hand .tile',el=>getComputedStyle(el).forcedColorAdjust),'none');
+  // Waited for: under reduced motion a change of style is in effect a frame late.
+  const marked=on=>p.waitForFunction(on=>(getComputedStyle(document.querySelector('.game-modes [aria-pressed=true]')).outlineOffset==='-3px')===on,{timeout:5000},on).then(()=>true,()=>false);
+  assert.ok(await marked(true),'the mode in use is outlined');
+  assert.deepEqual(await p.$$eval('.game-modes button',els=>els.map(el=>`${el.getAttribute('aria-pressed')} ${getComputedStyle(el).outlineStyle}`)),['true solid','false none','false none','false none']);
+  // The keyboard's own ring takes the mark's place where focus is.
+  await p.keyboard.press('Tab');await p.focus('.game-modes button');
+  assert.ok(await marked(false),'focus shows on the mode in use');
+  assert.deepEqual(p.errors,[]);
+ });
 }finally{await browser?.close();if(server.listening)await new Promise(done=>server.close(done));await report('UI-polish browser checks',resolve(output,'ui-polish-report.json'));}

@@ -239,6 +239,41 @@ pub enum Phase {
     Over,
 }
 
+/// Who paid one winner, and how much.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct WinShares {
+    /// The winner.
+    pub winner: Wind,
+    /// What each player paid them for the hand, by seat: counters included,
+    /// riichi bets not.
+    pub shares: [i32; 4],
+    /// Who paid because they had fed the winner's Big Three Dragons or Big
+    /// Four Winds, where that is not the discarder, who pays anyway (EMA
+    /// section 3.3.7).
+    pub liable: Option<Wind>,
+}
+
+/// The answers to a discard that take it: every win declared on it, or else
+/// the one set call with the highest priority (EMA section 3.3.1). A pass
+/// takes nothing, and a call another beat was never made.
+pub fn standing_answers(answers: &[(Wind, Call)]) -> Vec<(Wind, Call)> {
+    let wins: Vec<(Wind, Call)> = answers
+        .iter()
+        .copied()
+        .filter(|(_, call)| matches!(call, Call::Ron))
+        .collect();
+    if !wins.is_empty() {
+        return wins;
+    }
+    answers
+        .iter()
+        .copied()
+        .filter(|(_, call)| !matches!(call, Call::Pass))
+        .max_by_key(|(_, call)| call.priority())
+        .into_iter()
+        .collect()
+}
+
 /// How a hand ended.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Outcome {
@@ -1044,15 +1079,8 @@ impl Hand {
             return Ok(());
         }
 
-        let best = answers
-            .iter()
-            .filter(|(_, call)| !matches!(call, Call::Pass))
-            .max_by_key(|(_, call)| call.priority());
-
-        match best {
+        match standing_answers(answers).first().copied() {
             Some((seat, call)) => {
-                let seat = *seat;
-                let call = *call;
                 self.mark_claimed(from);
                 self.take_call(seat, from, tile, call);
             }
@@ -1174,6 +1202,67 @@ impl Hand {
         dragons.or(winds)
     }
 
+    /// What each player pays `seat` for a win, by seat, counters included
+    /// and riichi bets not.
+    fn shares(&self, seat: Wind, score: &Score, discarder: Option<Wind>) -> [i32; 4] {
+        let payments = score.payments;
+        let mut shares = [0; 4];
+        match (discarder, self.liable_for(seat)) {
+            // Somebody answers for the hand they fed. On a self-draw they
+            // pay all of it; on another player's discard the two split it,
+            // and only the discarder pays for the counters (EMA section
+            // 3.3.7).
+            (None, Some(feeder)) => {
+                shares[feeder.index()] = if matches!(seat, Wind::East) {
+                    payments.from_each_other * 3
+                } else {
+                    payments.from_dealer + payments.from_each_other * 2
+                } as i32;
+            }
+            (Some(from), Some(feeder)) if feeder != from => {
+                let counters = (self.counters * 300) as i32;
+                let hand_value = payments.from_discarder as i32 - counters;
+                // Half each, with the odd hundred falling to the discarder,
+                // who also covers the counters.
+                let share = (hand_value / 200) * 100;
+                shares[feeder.index()] = share;
+                shares[from.index()] = hand_value - share + counters;
+            }
+            (Some(from), _) => shares[from.index()] = payments.from_discarder as i32,
+            (None, None) => {
+                for other in Wind::ALL {
+                    if other != seat {
+                        shares[other.index()] =
+                            if matches!(other, Wind::East) && !matches!(seat, Wind::East) {
+                                payments.from_dealer
+                            } else {
+                                payments.from_each_other
+                            } as i32;
+                    }
+                }
+            }
+        }
+        shares
+    }
+
+    /// Who paid each winner of a finished hand, in the order the outcome
+    /// names them. Empty where nobody won.
+    pub fn win_shares(&self) -> Vec<WinShares> {
+        let Some(Outcome::Win { winners, discarder }) = &self.outcome else {
+            return Vec::new();
+        };
+        winners
+            .iter()
+            .map(|(winner, score)| WinShares {
+                winner: *winner,
+                shares: self.shares(*winner, score, *discarder),
+                liable: self
+                    .liable_for(*winner)
+                    .filter(|feeder| Some(*feeder) != *discarder),
+            })
+            .collect()
+    }
+
     /// Everything `seat` can see of the tiles: their own hand and sets,
     /// everybody's called sets, every discard on the table, and the dora
     /// indicators that have been turned.
@@ -1284,51 +1373,9 @@ impl Hand {
             // MJAI deltas describe this event, not the whole hand. Previous
             // reach_accepted and hora events have already changed the ledger.
             let before = self.scores();
-            let payments = score.payments;
-            let liable = self.liable_for(*seat);
-            match (discarder, liable) {
-                // Somebody answers for the hand they fed. On a self-draw
-                // they pay all of it; on another player's discard the two
-                // split it, and only the discarder pays for the counters
-                // (EMA section 3.3.7).
-                (None, Some(feeder)) => {
-                    let whole = if matches!(seat, Wind::East) {
-                        payments.from_each_other * 3
-                    } else {
-                        payments.from_dealer + payments.from_each_other * 2
-                    } as i32;
-                    self.players[feeder.index()].score -= whole;
-                    self.players[seat.index()].score += whole;
-                }
-                (Some(from), Some(feeder)) if feeder != from => {
-                    let counters = (self.counters * 300) as i32;
-                    let hand_value = payments.from_discarder as i32 - counters;
-                    // Half each, with the odd hundred falling to the
-                    // discarder, who also covers the counters.
-                    let share = (hand_value / 200) * 100;
-                    let discarder_share = hand_value - share + counters;
-                    self.players[feeder.index()].score -= share;
-                    self.players[from.index()].score -= discarder_share;
-                    self.players[seat.index()].score += share + discarder_share;
-                }
-                (Some(from), _) => {
-                    self.players[from.index()].score -= payments.from_discarder as i32;
-                    self.players[seat.index()].score += payments.from_discarder as i32;
-                }
-                (None, None) => {
-                    for other in Wind::ALL {
-                        if other == *seat {
-                            continue;
-                        }
-                        let amount = if matches!(other, Wind::East) && !matches!(seat, Wind::East) {
-                            payments.from_dealer
-                        } else {
-                            payments.from_each_other
-                        } as i32;
-                        self.players[other.index()].score -= amount;
-                        self.players[seat.index()].score += amount;
-                    }
-                }
+            for (payer, share) in self.shares(*seat, score, discarder).into_iter().enumerate() {
+                self.players[payer].score -= share;
+                self.players[seat.index()].score += share;
             }
             self.players[seat.index()].score += awards[seat.index()];
             let scores = self.scores();
@@ -2132,6 +2179,32 @@ mod tests {
         assert_eq!(hand.players[0].score, before - paid);
     }
 
+    /// EMA 2025 section 3.3.1: every win on a discard counts, before any set
+    /// call; a triplet or a quad comes before a sequence; a pass is nothing.
+    #[test]
+    fn the_answers_that_take_a_discard_are_the_wins_or_the_first_call_by_priority() {
+        let chii = Call::Chii("3m".parse().unwrap());
+        let (south, west, north) = (Wind::South, Wind::West, Wind::North);
+        assert_eq!(standing_answers(&[]), []);
+        assert_eq!(standing_answers(&[(south, Call::Pass)]), []);
+        assert_eq!(
+            standing_answers(&[(south, chii), (west, Call::Pass)]),
+            [(south, chii)]
+        );
+        assert_eq!(
+            standing_answers(&[(south, chii), (west, Call::Pon)]),
+            [(west, Call::Pon)]
+        );
+        assert_eq!(
+            standing_answers(&[(south, chii), (west, Call::Kan), (north, Call::Pass)]),
+            [(west, Call::Kan)]
+        );
+        assert_eq!(
+            standing_answers(&[(south, Call::Ron), (west, Call::Pon), (north, Call::Ron)]),
+            [(south, Call::Ron), (north, Call::Ron)]
+        );
+    }
+
     /// EMA 2025 section 3.3.7: whoever feeds the last of three called
     /// dragon sets answers for the Big Three Dragons. On a self-draw they
     /// pay the whole yakuman alone; on another player's discard the two
@@ -2289,6 +2362,12 @@ mod tests {
                 hand.just_claimed = None;
                 hand.act(Action::Tsumo).unwrap();
                 assert_eq!(moved(&hand, &before), [0, 32600, -32600, 0]);
+                let paid = WinShares {
+                    winner: Wind::South,
+                    shares: [0, 0, 32600, 0],
+                    liable: Some(Wind::West),
+                };
+                assert_eq!(hand.win_shares(), [paid], "West alone pays");
             } else {
                 // North deals in: North pays half and the counters.
                 hand.players[3].hand = "4m".parse().unwrap();

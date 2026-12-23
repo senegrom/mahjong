@@ -3,7 +3,7 @@
   import Tile from './Tile.svelte';
   import Melds from './Melds.svelte';
   import { tilesFor, noteFor, isCircumstance } from './yaku.js';
-  import { RESULT_SHEET, signed, winValue } from './ui.js';
+  import { RESULT_SHEET, paymentWords, points, signed, winValue } from './ui.js';
   import { SEAT_NAMES as NAMES } from './tiles.js';
 
   let {
@@ -12,6 +12,11 @@
     // The hands laid open at an exhaustive draw, each `{ seat, hand, melds,
     // waits }` (MatchSession.tenpaiHands).
     tenpaiHands = [],
+    // Who paid each win, in the order of outcome.wins (MatchSession.winPayers).
+    winPayers = [],
+    // Whether the hand is the game's last (endsGame): the riichi bets a draw
+    // leaves on the table then go to the winner of the game (EMA 3.7).
+    lastHand = false,
     onnext,
     // Opens the hand's review, and answers false when it could not be
     // built.
@@ -59,6 +64,10 @@
     onchip = null,
   } = $props();
 
+  // What becomes of the riichi bets a draw leaves on the table.
+  let betsWords = $derived(`${bets} riichi bet${bets > 1 ? 's' : ''} ${lastHand || finalHand
+    ? `go${bets > 1 ? '' : 'es'} to the winner of the game.` : `stay${bets > 1 ? '' : 's'} on the table for the next winner.`}`);
+
   // Whether the sheet has stepped aside, on a phone, leaving its chip. A
   // result drawn with the standings already there is a finished match that
   // the page was loaded on: the sheet starts stepped aside for them, as it
@@ -80,9 +89,11 @@
   const stopAsking = () => { asking = null; };
   const showing = (win, yaku) => asking?.win === win && asking?.yaku === yaku;
   let primaryWin = $derived(outcome?.wins?.[0] ?? null);
-  let primaryValue = $derived(primaryWin ? winValue(primaryWin) : '');
+  let primaryValue = $derived(primaryWin ? winValue(primaryWin, winPayers[0]) : '');
   // Who holds a hand laid open, as the table of changes below names them.
   const holder = seat => (seat === seats[0]?.seat ? playerLabel : NAMES[seat]);
+  // A payment's words, "8,000 from West", or "from you" in play.
+  const paidWords = (win, paid) => (paid ? paymentWords(win, paid, seat => (seat === seats[0]?.seat && playerLabel === 'You' ? 'you' : NAMES[seat])) : win.payment);
 
   // The result takes focus as it is drawn. Where it is drawn as a sheet that
   // has already stepped aside for the standings, a finished match shown
@@ -104,9 +115,9 @@
   // that could not be replayed for its review or a file that could not be
   // saved, answers false: the result stays as it was, the button too, with
   // focus, and the line after the buttons says why (failure). Where the
-  // result is not a sheet, that line may fall below the screen, so it is
-  // brought into view; on a phone it stays at the foot of the sheet with the
-  // buttons. Says whether the press was done.
+  // buttons scroll with the result, that line may fall below the screen, so
+  // it is brought into view; on a phone it stays at the foot of the sheet
+  // with them. Says whether the press was done.
   let failureLine = $state(null);
   // A button that has focus as another window takes the match on is
   // disabled under it, and focus would fall to the page: it goes on to the
@@ -118,7 +129,7 @@
   });
   function done(answer) {
     if (answer !== false) return true;
-    void tick().then(() => { if (!matchMedia(RESULT_SHEET).matches) failureLine?.scrollIntoView({ block: 'nearest' }); });
+    void tick().then(() => { if (buttonRow && getComputedStyle(buttonRow).position !== 'sticky') failureLine?.scrollIntoView({ block: 'nearest' }); });
     return false;
   }
 
@@ -130,6 +141,16 @@
   // to the review.
   function reviewTable(event) {
     if (done(onreview?.(event))) minimized = true;
+  }
+
+  // Puts the sheet aside where no button that opens something does it: once
+  // the hand's review is open, and in Watch, which has none. The chip takes
+  // its place, and focus.
+  let chip = $state(null);
+  async function stepAside() {
+    minimized = true;
+    await tick();
+    chip?.focus({ preventScroll: true });
   }
 
   // The chip goes as it brings the result back, so focus goes with it to the
@@ -163,7 +184,7 @@
 </script>
 
 {#if minimized}
-  <button class="result-chip" onclick={showResult}>Show result · {outcome.line}</button>
+  <button class="result-chip" bind:this={chip} onclick={showResult}>Show result · {outcome.line}</button>
 {/if}
 
 <section class="screen" class:minimized aria-label="how the hand ended" tabindex="-1" bind:this={sheet} use:reveal>
@@ -180,7 +201,7 @@
       </div>
     {/if}
     {#if outcome.kind === 'draw' && bets > 0}
-      <p class="bets">{bets} riichi bet{bets > 1 ? 's' : ''} stay{bets > 1 ? '' : 's'} on the table for the next winner.</p>
+      <p class="bets">{betsWords}</p>
     {/if}
   </header>
 
@@ -199,11 +220,11 @@
     </article>
   {/each}
 
-  {#each outcome.wins as win (win.seat)}
+  {#each outcome.wins as win, index (win.seat)}
     <article class="win">
       <div class="win-heading">
         <h3>{NAMES[win.seat]} — {win.by === 'self-draw' ? 'Tsumo' : 'Ron'}</h3>
-        <span>{win.han} han{#if win.fu} · {win.fu} minipoints{/if}</span>
+        <span>{win.han} han{win.fu ? ` · ${win.fu} minipoints` : ''}</span>
       </div>
       <div class="tiles">
         {#each win.hand as tile, index (tile + index)}
@@ -262,7 +283,7 @@
           {#if win.ura_indicators?.length}<li class="ura-count"><span>Ura-dora</span><b>{win.ura_dora ?? 0}</b></li>{/if}
         </ul>
         <p class="total"><b>{win.han}</b> han{#if win.fu}<span class="fu">, {win.fu} minipoints</span>{/if}{#if win.limit}<span class="limit">{win.limit}</span>{/if}</p>
-        <p class="payment">{win.payment}{#if win.bets > 0}, and {win.bets.toLocaleString()} in bets from the table{/if}</p>
+        <p class="payment">{paidWords(win, winPayers[index])}{#if win.bets > 0}, and {points(win.bets)} in bets from the table{/if}</p>
       </div>
     </article>
   {/each}
@@ -273,7 +294,7 @@
       {#each seats as seat, index (seat.seat)}
         <tr><th scope="row">{index === 0 ? playerLabel : NAMES[seat.seat]}</th>
           <td class:up={outcome.changes[index] > 0} class:down={outcome.changes[index] < 0}>{signed(outcome.changes[index] ?? 0)}</td>
-          <td class="after">{seat.score.toLocaleString()}</td></tr>
+          <td class="after">{points(seat.score)}</td></tr>
       {/each}
     </tbody>
   </table>
@@ -281,7 +302,8 @@
   <div class="buttons" bind:this={buttonRow}>
     {#if finalHand}<span class="final-caption">Final hand</span>
     {:else}<button disabled={busy || blocked} class="primary" onclick={onnext}>Next hand</button>{/if}
-    {#if onreview && !reviewed}<button class="quiet" disabled={blocked} onclick={reviewTable}>{#if finalHand}Review <span class="qualifier">final</span> hand{:else}View table <span class="qualifier">/ my hand</span>{/if}</button>{/if}
+    {#if onreview && !reviewed}<button class="quiet" disabled={blocked} onclick={reviewTable}>{#if finalHand}Review <span class="qualifier">final</span> hand{:else}View table <span class="qualifier">/ my hand</span>{/if}</button>
+    {:else}<button class="quiet aside" onclick={stepAside}>View table</button>{/if}
     {#if onlog}<button class="quiet" disabled={blocked} onclick={() => done(onlog())} title="The hand as an mjai event log, which replayers and other riichi programs read">Save <span class="qualifier">{finalHand ? 'final' : 'this'}</span> hand</button>{/if}
     <!-- At the end the standings offer the whole game, its review and its
          file, close and all. On a phone this sheet covers them, so it offers
@@ -390,9 +412,11 @@
   /* Beside the standings, which offer the same review and file, they are not
      repeated. */
   .buttons .whole-game { display: none; }
+  /* Nothing is covered where the result is not a sheet. */
+  .buttons .aside { display: none; }
 
   @media (max-width: 760.98px) {
-    .buttons .whole-game { display: block; }
+    .buttons .whole-game, .buttons .aside { display: block; }
     .screen {
       position: fixed;
       left: 0;
@@ -454,6 +478,12 @@
     .buttons .primary { flex: 1 1 145px; }
     @keyframes result-up { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: none; } }
   }
+  /* On a screen this low, a laptop's at 400 per cent zoom, the buttons' rows
+     would cover all but fifty pixels of the sheet: they scroll with it. A
+     phone held sideways is higher, and keeps Next hand in view. */
+  @media (max-width: 760.98px) and (max-height: 300px) {
+    .buttons { position: static; background: none; }
+  }
   /* On a phone the final hand's buttons read "Review hand", "Save hand",
      "Review game" and "Save game", and the other hands' "View table", "Save
      hand", "Review game" and "Save game". The full labels take a third row
@@ -463,6 +493,16 @@
   @media (max-width: 480px) {
     .buttons button { padding-inline: 12px; }
     .qualifier, .so-far, .whole { display: none; }
+  }
+
+  /* Under a mouse the words come and go as it passes over the names, so they
+     lie over what is below them: in the page they pushed Next hand down, off
+     a laptop's screen, and back as the mouse left. Under a finger they open
+     in their place. */
+  @media not all and (pointer: coarse) {
+    .yaku li { position: relative; }
+    .yaku-note { position: absolute; z-index: 3; top: calc(100% + 2px); left: 0; right: 0; margin: 0; padding: 8px 10px; border: 1px solid rgba(216,161,42,.45);
+      border-radius: 8px; background: var(--felt-deep); box-shadow: 0 8px 24px rgba(0,0,0,.4); opacity: 1; pointer-events: none; }
   }
 
   /* Under a finger a yaku's name, which is pressed for what it means, and the

@@ -115,7 +115,6 @@
       {#if trainedAvailable || opponents.includes('neural')}<option value="neural">Trained {network}</option>{/if}
       <option value="custom">Custom table</option>
     </select>
-    <svg class="select-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
   </label>{/if}
   <button class="app-control settings-trigger" aria-label="Game settings" aria-expanded={settingsOpen} aria-controls="game-preferences"
     bind:this={settingsTrigger} onclick={() => settingsOpen = !settingsOpen}>
@@ -279,7 +278,8 @@
         Focus your hand first. An arrow key brings the marker up on the tile you drew, the arrows
         move it along your hand, and Enter throws the marked tile. The
         numbers 1 to 9 throw a tile directly and 0 throws the one you just
-        drew. Press r to focus the riichi choices and t to win on your own draw. These never run while you are using another control.
+        drew. With Select before discarding on, the first press selects and
+        the second throws. Press r to focus the riichi choices and t to win on your own draw. These never run while you are using another control.
         In a review, ← and → step, Shift+← and Shift+→ change hand, s shows the answer, 1 to 9 and 0 pick a tile while it is hidden,
         and Esc goes back, from any control but a form field. Shortcuts can be turned off in Options.
       </dd>
@@ -287,7 +287,8 @@
       <dt>Rules</dt>
       <dd>
         The European Mahjong Association's Riichi Competition Rules, 2025
-        edition, in force since 1 January 2026.
+        edition, in force since 1 January 2026. Unlike there, riichi needs
+        1,000 points in hand.
       </dd>
     </dl>
   </div>
@@ -322,9 +323,8 @@
   .edit-table { font-size: .8rem; padding: 4px 8px; }
   .bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid #ffffff28; padding-bottom: 8px; }
   h1 { margin: 0; font-size: 1.1rem; letter-spacing: .16em; text-transform: uppercase; }
-  .opponents { position: relative; margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: .85rem; }
-  .opponents select { appearance: none; padding-right: 34px; border-color: #ffffff24; border-radius: 12px; background: #ffffff09; }
-  .select-chevron { position: absolute; right: 12px; width: 14px; height: 14px; pointer-events: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; opacity: .7; }
+  .opponents { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: .85rem; }
+  .opponents select { padding-right: 34px; border-color: #ffffff24; border-radius: 12px; background-color: #ffffff09; }
   .restart { font-size: .85rem; }
   .preferences { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; min-width: 0; }
   .preferences :global(details[open]) { flex-basis: 100%; order: 1; }
@@ -390,7 +390,14 @@
     /* Wide enough to show the Trained network with its version, "Trained 0.1.3000", whole: a select cuts its
        text off where its right padding, which holds the chevron, begins. Those sixteen characters take about
        13.5 digit widths (ch) in the fonts phones and desktops draw them in; 44px is the padding and border. */
-    .opponents select { min-height: 44px; width: calc(14ch + 44px); max-width: calc(14ch + 44px); padding: 5px 30px 5px 12px; font-size: .82rem; }
+    .opponents select { --menu-end: 30px; min-height: 44px; width: calc(14ch + 44px); max-width: calc(14ch + 44px); padding: 5px 30px 5px 12px; font-size: .82rem; }
+    /* On the narrowest phones the site's name gives the menu the room its
+       words of 16 pixels need (app.css). */
+    @media (max-width: 359.98px) {
+      .bar { gap: 6px; }
+      h1 { font-size: .9rem; letter-spacing: .06em; }
+      .opponents select { --menu-end: 26px; padding-left: 8px; }
+    }
     .settings-trigger {
       display: inline-flex;
       width: 44px;

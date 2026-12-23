@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MatchStore, SaveConflict, LEGACY_SAVE_KEY } from '../src/lib/save-store.js';
+import { MatchStore, PLAYING_ELSEWHERE, SaveConflict, LEGACY_SAVE_KEY } from '../src/lib/save-store.js';
 import { MatchSession, SAVE_KEY } from '../src/lib/session.js';
 const snapshot = (moves = 0) => ({version:1,format:7,seed:11,difficulty:'club',commands:Array.from({length:moves},()=>({type:'choose',kind:'discard',tile:'1m'})),state:String(moves)});
 function environment() {
@@ -22,6 +22,16 @@ test('only one window can execute a match transaction at a time',async()=>{
  const first=a.run(async()=>{a.save(snapshot(1));await blocked;});
  await assert.rejects(b.run(()=>{ran=true;}),SaveConflict);assert.equal(ran,false);
  release();await first;
+});
+test('a window is told to reload where a newer match is saved, and to wait where another window is still at its move',async()=>{
+ const env=environment(),told=[],note=message=>told.push(message);const a=make(env),b=make(env,{onConflict:note}),c=make(env,{onConflict:note});for(const store of [a,b,c])store.read();
+ let release;const blocked=new Promise(resolve=>release=resolve);
+ const first=a.run(async()=>{a.save(snapshot(1));await blocked;});
+ await assert.rejects(b.run(()=>{}),error=>error.message===PLAYING_ELSEWHERE);
+ release();await first;
+ await assert.rejects(c.run(()=>{}),SaveConflict);
+ assert.match(PLAYING_ELSEWHERE,/wait until its move is done, then reload/);
+ assert.deepEqual(told,[PLAYING_ELSEWHERE,'Another window has saved a newer match. Reload the latest match here before continuing.']);
 });
 test('no-op restoration does not rewrite records or increment their revision',async()=>{
  const env=environment();const a=make(env);a.read();await a.run(()=>a.save(snapshot()));

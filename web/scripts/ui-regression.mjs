@@ -639,6 +639,10 @@ try {
     const page=await open(initial,{confirm:true});await page.click('.hand button');
     await page.keyboard.press('Tab');const tile=await page.evaluate(()=>document.activeElement.dataset.tile);
     assert.ok(tile);assert.equal(await page.$('.confirm-discard'),null);
+    // Select before discarding holds for the keys too: the first press selects.
+    await page.keyboard.press('Enter');await page.waitForSelector('.confirm-discard');
+    assert.equal(await page.$eval('.hand [aria-pressed=true]',n=>n.dataset.tile),tile);
+    assert.equal((await saved(page)).commands.length,0,'nothing is thrown yet');
     await page.keyboard.press('Enter');
     await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key)).commands.length>0,{},SAVE_KEY);
     assert.equal((await saved(page)).commands.find(c=>c.type==='choose').tile,tile);noErrors(page);
@@ -649,6 +653,55 @@ try {
     const snapshot=await saved(page);assert.ok(snapshot.commands.some(c=>c.type==='choose'&&c.kind==='pass'));
     const south=JSON.parse(snapshot.state)[0].seats.find(s=>s.seat==='south');
     assert.ok(south.melds.some(m=>m.kind==='chii'&&m.claimed_tile==='2m'));noErrors(page);
+  });
+  await check('with Select before discarding on, a digit selects its tile and a second press throws it',async()=>{
+    const page=await open(turnAgainSave,{confirm:true}),before=(await saved(page)).commands.length;
+    await page.focus('.hand');const tile=await page.$eval('.hand [data-hand-index="2"]',n=>n.dataset.tile);
+    await page.keyboard.press('3');await page.waitForSelector('.confirm-discard');
+    assert.deepEqual([await page.$eval('.hand [aria-pressed=true]',n=>n.dataset.handIndex),(await saved(page)).commands.length],['2',before]);
+    await page.keyboard.press('3');await more(page,before);
+    assert.deepEqual(await chosen(page,before),[tile]);noErrors(page);
+  });
+  await check('with the hand\'s keys off, Pass and Next hand pressed by keyboard hand focus to the hand, not the page',async()=>{
+    const inHand=page=>page.waitForFunction(()=>document.querySelector('.hand')?.contains(document.activeElement),{timeout:5000}).then(()=>true,()=>false);
+    const call=await open(callSave,{shortcuts:false});
+    await call.focus('[data-choice=pass]');await call.keyboard.press('Enter');
+    await call.waitForFunction(()=>!document.querySelector('[data-choice=pass]')||document.activeElement!==document.querySelector('[data-choice=pass]'));
+    if(!await call.$('.screen')) assert.ok(await inHand(call),`Pass leaves focus on ${await focusedAt(call)}`);
+    noErrors(call);
+    const over=await open(endSave,{shortcuts:false});
+    await over.focus('.screen .primary');await over.keyboard.press('Enter');
+    await over.waitForFunction(()=>!document.querySelector('.screen'));
+    assert.ok(await inHand(over),`Next hand leaves focus on ${await focusedAt(over)}`);noErrors(over);
+    const ended=await open(finalSave,{shortcuts:false});
+    await ended.focus('.standings .primary');await ended.keyboard.press('Enter');
+    await ended.waitForFunction(()=>!document.querySelector('.standings'));
+    assert.ok(await inHand(ended),`Play again leaves focus on ${await focusedAt(ended)}`);noErrors(ended);
+  });
+  await check('on a phone the result can be put aside for the table again after the hand\'s review has been opened',async()=>{
+    const page=await open(endSave,{width:390,height:844}),aside=()=>page.$eval('.screen',n=>n.classList.contains('minimized'));
+    await page.click('.screen .quiet');await page.waitForSelector('.result-chip');
+    for(const time of ['first','second']) {
+      await page.click('.result-chip');await page.waitForFunction(()=>!document.querySelector('.screen').classList.contains('minimized'));
+      await page.$eval('.screen .aside',n=>n.scrollIntoView());await page.click('.screen .aside');await page.waitForSelector('.result-chip');
+      assert.equal(await aside(),true,`the ${time} time`);
+      assert.equal(await page.evaluate(()=>document.activeElement?.className.includes('result-chip')),true,'the chip that brings it back has focus');
+    }
+    noErrors(page);
+  });
+  await check('a save that cannot be opened offers New game beside the reason, and Play forgets the mode a link opened',async()=>{
+    const page=await open({...initial,state:'no such position'},{width:390,height:844}).catch(()=>null);
+    assert.equal(page,null,'no hand is drawn for it');
+    const lost=contexts.at(-1),shown=(await lost.pages()).at(-1);
+    await shown.waitForSelector('.failure .recovery-actions button');
+    assert.match(await shown.$eval('.failure p',n=>n.textContent),/could not be restored.*New game/);
+    await shown.focus('.failure .recovery-actions button');await shown.keyboard.press('Enter');await shown.waitForSelector('.hand');
+    assert.equal(await shown.$('.failure'),null);
+    await shown.waitForFunction(()=>document.querySelector('.hand')?.contains(document.activeElement),{timeout:5000})
+      .catch(async()=>assert.fail(`New game leaves focus on ${await focusedAt(shown)}`));
+    await shown.goto(`${url}?mode=watch`,{waitUntil:'domcontentloaded'});await shown.waitForSelector('.agent-watch');
+    await shown.click('.game-modes button');await shown.waitForSelector('.hand');
+    assert.equal(await shown.evaluate(()=>location.search),'','a reload would open Play');
   });
   await check('a result left behind by another window\'s move cannot be pressed, and says to reload beside its buttons',async()=>{
     const a=await open(endSave);const b=await open(endSave,{sharedContext:a.browserContext()});

@@ -4,7 +4,7 @@
   import HandTile from '../HandTile.svelte';
   import Discards from '../Discards.svelte';
   import Melds from '../Melds.svelte';
-  import { heldSafeCount, analyzeDiscards, shapeWords, unseenTileCounts } from '../ui.js';
+  import { heldSafeCount, analyzeDiscards, points, shapeWords, unseenTileCounts, waitsLeft } from '../ui.js';
   import { tileWords, SEAT_NAMES as NAMES } from '../tiles.js';
 
   // Selection and keyboard focus stay owned by App across turn changes.
@@ -18,7 +18,7 @@
   let {
     view, engine, closed, hints, busy, blocked, discardChoices, confirmDiscards, picked, selected,
     canDiscard, selectTile, syncHandFocus, handElement = $bindable(null), controls = null,
-    handLabel = 'your tiles', listed = false, note = '', tags = null,
+    handLabel = 'your tiles', listed = false, note = '', tags = null, keys = false,
   }: PlayerHandProps = $props();
   let me = $derived(view?.seats[0]);
   let handTiles = $derived(me ? [...me.hand, ...(me.drawn ? [me.drawn] : [])] : []);
@@ -34,16 +34,26 @@
     ? analyzeDiscards(engine, discardChoices) : new Map());
   let discardHint = $derived(previewTile ? discardHints.get(previewTile) ?? null : null);
   let displayWaits = $derived(discardHint?.waits ?? view?.waits ?? []);
-  let displayLeft = $derived(discardHint?.waits_left ?? view?.waits_left ?? []);
   let remainingByTile = $derived(hints && view ? unseenTileCounts(view) : new Map());
+  let displayLeft = $derived(discardHint?.waits_left ?? waitsLeft(view, remainingByTile));
+  // A hand of fourteen that some discard leaves waiting: how to see the
+  // waits without throwing a tile. A press throws one unless Select before
+  // discarding is on, and the arrow keys preview each where the hand's keys
+  // are on.
+  let readyWords = $derived(confirmDiscards ? 'Select a discard to see its waits'
+    : keys ? `${shapeWords(0)}: the arrow keys show each discard's waits` : shapeWords(0));
+  // Marked for as long as it lasts, and said once as it begins.
+  let furiten = $derived(hints && view?.furiten && view.phase !== 'over');
 </script>
 
 <section class="mine" class:turn={myTurn} class:listed class:over={view.phase === 'over'} aria-label="your seat">
   <header>
     <strong>You are {NAMES[me.seat]}</strong>
-    <span class="score">{me.score.toLocaleString()}</span>
+    <span class="score">{points(me.score)}</span>
     {#if me.seat === 'east'}<span class="my-dealer">Dealer</span>{/if}
     {#if me.riichi}<span class="riichi">Riichi</span>{/if}
+    {#if furiten}<span class="furiten" title="One of your waits is among your discards, or you let a winning tile pass. Your own draw can still win.">Furiten · no ron</span>{/if}
+    {#if !listed}<span class="visually-hidden" role="status">{furiten ? 'You are furiten: no win on a discard.' : ''}</span>{/if}
     {#if note}<span class="note">{note}</span>{/if}
     {#if hints}
       <span class="hint">
@@ -54,7 +64,7 @@
             <span class="wait"><Tile tile={wait} size="tiny" dora={shownDora.includes(wait)} /><span class="remaining" class:none={displayLeft[index] === 0} role="img" aria-label="{displayLeft[index]} unseen">{displayLeft[index]}</span></span>
           {/each}
         {:else if (discardHint?.shanten ?? view.shanten) === 0}
-          Select a discard to see its waits
+          {readyWords}
         {:else}
           {#if discardHint}After discarding {tileWords(previewTile)}: {/if}
           {shapeWords(discardHint?.shanten ?? view.shanten)}
@@ -62,11 +72,10 @@
       </span>
     {/if}
   </header>
-  {#if hints && (safeCount || view.dora.length || view.furiten)}
+  {#if hints && (safeCount || view.dora.length)}
     <div class="hand-facts">
       {#if safeCount}<span class="safe-note">{safeCount} held tile{safeCount === 1 ? '' : 's'} safe against declared riichi</span>{/if}
       {#if view.dora.length}<span class="dora-note">{view.dora.length} dora han in hand</span>{/if}
-      {#if view.furiten}<span class="furiten">Furiten — self-draw wins only</span>{/if}
     </div>
   {/if}
   <!-- A tile is a toggle only while a press selects it for confirmation.
@@ -96,7 +105,8 @@
   .mine { display: grid; gap: 10px; padding: 10px 12px; border-radius: 12px; background: #0004; border: 1px solid #d8a12a60; min-width: 0; }
   .mine header { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: .9rem; }
   .score { font-variant-numeric: tabular-nums; }
-  .riichi, .furiten { color: var(--warning-text); font-weight: 600; }
+  .riichi { color: var(--warning-text); font-weight: 600; }
+  .furiten { padding: 1px 8px; border: 1px solid var(--warning-text); border-radius: 999px; background: rgba(255,184,164,.14); color: var(--warning-text); font-size: .76rem; font-weight: 700; }
   /* As a review's seats say it: a word beside the gold edge of the turn. */
   .note { padding: 1px 7px; border-radius: 999px; background: rgba(216,161,42,.16); color: var(--gold-text); font-size: .7rem; font-weight: 650; }
   .hint { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-left: auto; font-size: .85rem; }

@@ -171,6 +171,9 @@ export class MatchSession {
    * waits }`, and none at any other time (the engine's tenpai_hands). They
    * are no part of the view, which a save is compared with word for word. */
   get tenpaiHands() { return this.engine.tenpai_hands(); }
+  /** Who paid each win of the finished hand, `{ payers: [{ seat, points }],
+   * liable }`, in the order of the outcome's wins; none where nobody won. */
+  get winPayers() { return this.engine.win_payers(); }
   get difficulty() { return opponentPreset(this.opponents); }
   get needsRecovery() { return !this.closed && Boolean(this.failure) && this.engine.needs_opponent_move(); }
   get pendingOpponent() {

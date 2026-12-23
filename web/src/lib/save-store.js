@@ -13,6 +13,11 @@ const LOCK = 'riichi.saved-match.writer';
 
 export class SaveConflict extends Error {}
 
+/** What the page says where another window holds the lock, for as long as its
+ * own move takes, which may be the network's whole download: reloading here
+ * before it is done only meets the lock again. */
+export const PLAYING_ELSEWHERE = 'Another window is playing this match. Close it, or wait until its move is done, then reload here.';
+
 export class MatchStore {
   constructor(storage, locks, { onConflict = () => {}, onWarning = () => {}, id = () => crypto.randomUUID() } = {}) {
     this.storage = storage;
@@ -50,8 +55,7 @@ export class MatchStore {
     this.onWarning('This browser cannot safely save shared matches. You can play in this window, but keep it open to avoid losing progress.');
   }
 
-  conflict() {
-    const message = 'Another window is playing or has saved a newer match. Reload the latest match here before continuing.';
+  conflict(message = 'Another window has saved a newer match. Reload the latest match here before continuing.') {
     this.onConflict(message);
     throw new SaveConflict(message);
   }
@@ -78,7 +82,7 @@ export class MatchStore {
       let entered = false;
       try {
         return await this.locks.request(LOCK, { mode: 'exclusive', ifAvailable: true }, async (lock) => {
-          if (!lock) this.conflict();
+          if (!lock) this.conflict(PLAYING_ELSEWHERE);
           entered = true;
           this.assertCurrent();
           this.writing = true;

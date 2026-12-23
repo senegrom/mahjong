@@ -9,7 +9,7 @@
   import AgentSelect from './AgentSelect.svelte';
   import Tile from './Tile.svelte';
   import HandTile from './HandTile.svelte';
-  import { analyzeDiscards, heldSafeCount, land, pressedByKeyboard, shapeWords, unseenTileCounts, waitingNote } from './ui.js';
+  import { analyzeDiscards, endsGame, heldSafeCount, land, points, pressedByKeyboard, shapeWords, unseenTileCounts, waitingNote, waitsLeft } from './ui.js';
   import Discards from './Discards.svelte';
   import Melds from './Melds.svelte';
   import ScoreScreen from './ScoreScreen.svelte';
@@ -35,6 +35,8 @@
   let standings = $state(null);
   // The hands laid open at an exhaustive draw, which the result shows.
   let tenpaiHands = $state.raw([]);
+  // Who paid each win of the hand just ended, for the result to say.
+  let winPayers = $state.raw([]);
   // The final standings' heading, which takes focus as the game ends, and
   // whether the keyboard sent it there, for the result to step aside for it.
   let standingsHeading = $state(null);
@@ -59,7 +61,7 @@
   let safeCount = $derived(heldSafeCount(view));
   let recommendedHint = $derived(recommendedTile ? discardHints.get(recommendedTile) : null);
   let displayWaits = $derived(recommendedHint?.waits ?? view?.waits ?? []);
-  let displayLeft = $derived(recommendedHint?.waits_left ?? view?.waits_left ?? []);
+  let displayLeft = $derived(recommendedHint?.waits_left ?? waitsLeft(view, remainingByTile));
   let hintShanten = $derived(recommendedHint?.shanten ?? view?.shanten);
   // A Trained seat may be waiting for the network's first download.
   let download = $derived(watch?.lineup.some(isTrained) ? waitingNote(workerNote, offline, { held }) : '');
@@ -82,6 +84,7 @@
     log = owner.match.events;
     standings = owner.match.over ? owner.match.engine.standings() : null;
     tenpaiHands = view.phase === 'over' ? owner.match.tenpaiHands : [];
+    winPayers = view.phase === 'over' ? owner.match.winPayers : [];
     loggedHands = owner.match.engine.game_log_hands();
   }
   // The whole game from East 1, as Play saves it. The engine leaves out a
@@ -179,7 +182,7 @@
     <div class="watch-table">
       {#each view.seats as seat, index (index)}
         <section class:followed={index === 0} class:turn={seat.turn}>
-          <header><strong>{index === 0 ? 'Following' : positions[index]} · {SEAT_NAMES[seat.seat]}</strong><span>{agentName(watch.lineup[index])} · {seat.score.toLocaleString()}{seat.riichi ? ' · Riichi' : ''}</span></header>
+          <header><strong>{index === 0 ? 'Following' : positions[index]} · {SEAT_NAMES[seat.seat]}</strong><span>{agentName(watch.lineup[index])} · {points(seat.score)}{seat.riichi ? ' · Riichi' : ''}</span></header>
           {#if index === 0}
             <div class="tiles hand" role="group" aria-label="Followed agent hand">
               {#each [...seat.hand, ...(seat.drawn ? [seat.drawn] : [])] as tile, slot (slot)}
@@ -212,7 +215,7 @@
     <!-- The first seat is the followed agent, not the person watching. -->
     {#if standings}<Standings {standings} onagain={start} onsave={saveGame} playerLabel={positions[0]} bind:heading={standingsHeading} />{/if}
     {#if view.phase === 'over' && view.outcome}
-      <ScoreScreen outcome={view.outcome} seats={view.seats} {tenpaiHands} finalHand={Boolean(standings)} {busy} {hints} dora={shownDora}
+      <ScoreScreen outcome={view.outcome} seats={view.seats} {tenpaiHands} {winPayers} lastHand={endsGame(view)} finalHand={Boolean(standings)} {busy} {hints} dora={shownDora}
         bets={view.riichi_sticks ?? 0} playerLabel={positions[0]} onnext={play} ongame={saveGame} {standingsFocused} {onchip} />
     {/if}
     <details><summary>Hand history · {log.length} events</summary>{#each log as line, index (index)}<p class="log-line">{line}</p>{/each}</details>

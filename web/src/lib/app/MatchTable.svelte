@@ -6,6 +6,7 @@
   import Melds from '../Melds.svelte';
   import { SEAT_NAMES as NAMES } from '../tiles.js';
   import { OPPONENT_POSITIONS } from '../opponents.js';
+  import { points } from '../ui.js';
 
   // A review draws the table as it stood at a past decision: `hands` puts
   // each seat's concealed tiles face up, in the order of view.seats, `notes`
@@ -78,7 +79,7 @@
   <header><h2 id="{uid}-title">All discards and called sets</h2><button class="app-control" onclick={() => tableDialog?.close()}>Close</button></header>
   <div class="inspection-grid">
     {#each view.seats as seat, index (index)}
-      <section><h3>{index === 0 ? 'You' : OPPONENT_POSITIONS[index - 1]} · {NAMES[seat.seat]} · {seat.score.toLocaleString()}</h3>
+      <section><h3>{index === 0 ? 'You' : OPPONENT_POSITIONS[index - 1]} · {NAMES[seat.seat]} · {points(seat.score)}</h3>
         <Discards discards={seat.discards} dora={shownDora} />
         {#if seat.melds.length}<Melds melds={seat.melds} dora={shownDora} />{/if}
         {#if seat.discards.length === 0}<p>No discards yet.</p>{/if}
