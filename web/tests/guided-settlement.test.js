@@ -161,9 +161,9 @@ test('real scorer: first-turn blessings are retained and yakuman ignores dora', 
   assert.ok(names(heaven).includes('Blessing of Heaven'));
   assert.equal(heaven.winners[0].limit, 'yakuman'); assert.equal(heaven.winners[0].dora, 0);
   assert.deepEqual(heaven.deltas, [48000,-16000,-16000,-16000]);
-  // Under 66 tiles no first turn is left: a flag still set from a new table
+  // Under 65 tiles no first turn is left: a flag still set from a new table
   // makes no blessing of a hand entered later, and no yaku of none.
-  for (const wall of [65, 30]) assert.equal(names(score({ ...e, position: { ...e.position, wall } })).includes('Blessing of Man'), false);
+  for (const wall of [64, 30]) assert.equal(names(score({ ...e, position: { ...e.position, wall } })).includes('Blessing of Man'), false);
   const bare = structuredClone(e); bare.position.players[3].hand = parseTiles('123789m345s22z68s'); bare.position.pending = '7s';
   bare.position.players[0].discards[0].tile = '7s';
   assert.deepEqual(names(score(bare)), ['Blessing of Man']);

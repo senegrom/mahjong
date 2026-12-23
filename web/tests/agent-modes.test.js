@@ -146,12 +146,18 @@ test('ron, pass, furiten, tsumo and riichi use the engine legality for a physica
   assert.equal(declared.players[0].riichi, 'double', 'an unbroken first-turn declaration is double riichi');
   assert.ok(declared.players[0].discards.at(-1).riichi);
   // Entered in mid-hand with the flag of a new table, it is an ordinary one:
-  // North's first draw leaves 66 tiles, and no first turn is left under that.
-  for (const [wall, kind] of [[66, 'double'], [65, 'riichi'], [30, 'riichi']]) {
+  // North's first draw leaves 66 tiles, 65 by a count one short, and no first
+  // turn is left under that.
+  const north = structuredClone(ready);
+  for (const seat of [0, 1, 2]) north.players[seat].discards = [{ tile: '9p', order: seat, drawn: false, riichi: false, claimed: false }];
+  Object.assign(north, { turn: 2, phase: 'call', pending: '9p', drawn: null });
+  for (const [wall, kind] of [[66, 'double'], [65, 'double'], [64, 'riichi'], [30, 'riichi']]) {
     assert.equal(recordChoice({ ...ready, wall }, riichi, options).players[0].riichi, kind, `${wall} tiles left`);
     // An unknown hand's draw is taken first.
-    assert.equal(recordDiscard({ ...ready, wall: wall + 1 }, 3, '9p', true).players[3].riichi, kind);
+    assert.equal(recordDiscard({ ...north, wall: wall + 1 }, 3, '9p', true).players[3].riichi, kind);
   }
+  // Nor is it one where the seats before have not all thrown.
+  assert.equal(recordDiscard({ ...ready, wall: 67 }, 3, '9p', true).players[3].riichi, 'riichi');
   // Recorded as it was declared: under 1,000 points the bet is borrowed (EMA 4.1.4).
   const poor = structuredClone(ready); poor.players[0].score = 900;
   assert.equal(inspect(poor, a => a.agent_choices()).some(c => c.kind === 'riichi'), false, 'no agent offers it');

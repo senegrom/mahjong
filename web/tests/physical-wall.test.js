@@ -228,8 +228,8 @@ test('the live wall counted from the sets and rivers is the engine\'s at every d
         decisions++;
         seen.add(`${view.phase} ${p.pending_kind}`);
         for (const player of p.players) for (const set of player.melds) seen.add(set.kind);
-        const choices = game.choices(), club = game.agent_pick('club'), first = kinds => choices.find(choice => kinds.includes(choice.kind));
-        const pick = (seed % 2 && first(['concealed-kan', 'extended-kan', 'kan', 'pon', 'chii'])) || first(['pass']) || (club.kind === 'discard' ? club : first(['discard']));
+        const choices = game.choices(), club = game.agent_pick('club'), first = (...kinds) => kinds.map(kind => choices.find(choice => choice.kind === kind)).find(Boolean);
+        const pick = (seed % 2 && first('concealed-kan', 'extended-kan', 'kan', 'pon', 'chii')) || first('pass') || (club.kind === 'discard' ? club : first('discard'));
         game.choose(pick.kind, pick.tile ?? null);
       }
     } finally { game.free(); }
