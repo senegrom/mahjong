@@ -232,6 +232,9 @@ self.addEventListener('fetch', event => {
   if (!entry) return; // Unknown resources never receive HTML disguised as JS/WASM.
   event.respondWith(ensure(entry, false).then(response => request.method === 'HEAD'
     ? new Response(null, { headers: response.headers }) : response)
+    // A page whose saved copy is lost once a newer version is published is
+    // that version's, whose files are all at the server.
+    .catch(error => { if (request.mode !== 'navigate') throw error; return fetch(request); })
     .catch(() => new Response('Not saved offline. Reconnect and finish the download.', { status: 503 })));
 });
 // Content-addressing reuses unchanged bodies during installation; activation

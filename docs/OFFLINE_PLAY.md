@@ -192,7 +192,8 @@ engine's 1.8 MB, within those minutes, a few tens of kilobits a second,
 never completes it; play still works online. Storage is scoped to this app;
 other projects on the same GitHub Pages origin are untouched.
 The service worker responds cache-first and caches neither unknown URLs nor
-error responses. Equal content is stored once, including unchanged files
+error responses. A page whose own saved copy is lost while a newer version is
+published is loaded as the server has it. Equal content is stored once, including unchanged files
 across application updates. The runtime is served from a folder named by a
 hash of its files (`ort/<hash>/`), so no address ever holds two versions'
 bytes in a browser, CDN or service-worker cache. A version

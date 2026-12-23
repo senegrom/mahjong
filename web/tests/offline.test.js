@@ -112,7 +112,7 @@ function worker({ files = bodies, caches = storage(), config = manifest(files), 
     AbortSignal: clock?.AbortSignal ?? AbortSignal,
     setTimeout: clock?.setTimeout ?? setTimeout, clearTimeout: clock?.clearTimeout ?? clearTimeout,
     fetch: async (url, init) => {
-      const address = new URL(url);
+      const address = new URL(url.url ?? url);
       const name = address.origin === new URL(base).origin ? address.pathname.slice('/mahjong/'.length) : address.href;
       counts.set(name, (counts.get(name) ?? 0) + 1);
       if (network) return network(name, init);
@@ -135,6 +135,12 @@ function worker({ files = bodies, caches = storage(), config = manifest(files), 
     async get(path, method = 'GET') {
       let response;
       events.fetch({ request: new Request(new URL(path, base), { method }), respondWith(p) { response = p; } });
+      return response;
+    },
+    /** The page itself loading: a Request that navigates only a browser can make. */
+    async navigate(path) {
+      let response;
+      events.fetch({ request: { method: 'GET', mode: 'navigate', url: new URL(path, base).href }, respondWith(p) { response = p; } });
       return response;
     },
   };
@@ -265,6 +271,23 @@ test('a message from another origin is not answered and changes nothing', async 
   assert.deepEqual(answers, []);
   assert.equal([...w.counts.keys()].some(name => name.startsWith('ort/')), false, 'no runtime fetched');
   assert.equal((await status(w)).aiRequested, false);
+});
+test('a page whose saved copy is lost is the one the server holds, a newer version\'s too; no other file is', async () => {
+  const lost = (w, name) => w.caches.stores.get('mahjong-offline-v1:/mahjong/').delete(base + '__offline_content__/' + sha(bodies[name]));
+  // The server names the page by its folder as well.
+  let site = bodies;
+  const w = worker({ network(name) { if (!site) throw new TypeError('Failed to fetch'); return new Response(site[name || 'index.html'], { status: (name || 'index.html') in site ? 200 : 404 }); } });
+  await w.install();
+  site = { 'index.html': '<html>Newer game</html>', 'app-2.js': 'newer', 'app.js': 'another' };
+  assert.equal(await (await w.navigate('')).text(), bodies['index.html'], 'saved, it is this version\'s');
+  lost(w, 'index.html'); lost(w, 'app.js');
+  for (const path of ['', '?mode=watch', 'index.html']) assert.equal(await (await w.navigate(path)).text(), site['index.html'], path);
+  assert.equal(await w.get('app-2.js'), undefined, 'whose own files the browser asks the server for');
+  assert.equal((await w.get('app.js')).status, 503, 'a file of this version is never another\'s');
+  site = null;
+  const offline = await w.navigate('');
+  assert.equal(offline.status, 503);
+  assert.match(await offline.text(), /Not saved offline/);
 });
 test('a file that keeps arriving is saved however long it takes; one that stops for a minute ends', async () => {
   // At 10 s a byte the white dragon takes 170 s: longer than the fixed 90 s
