@@ -2,7 +2,7 @@
  * to the runtime, verify the digest of the network at that address;
  * durability is separate from availability for online play. Whether one is
  * stored is read from the record its verified write left, never by reading
- * 116 MB again. Without an address, each call is about the network this page
+ * 59 MB again. Without an address, each call is about the network this page
  * plays (trained-network.js). */
 import { networkAt, networkUrl, playedNetwork } from './trained-network.js';
 import { hasStoredNetwork, verifiedNetworkBytes } from './network-transfer.js';

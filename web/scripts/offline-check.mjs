@@ -345,7 +345,7 @@ try {
       return Boolean(reg?.active);
     });
     // The network is saved at once, whatever becomes of the runtime, which is
-    // said incomplete once the network is in hand: its 116 MB are fetched
+    // said incomplete once the network is in hand: its 59 MB are fetched
     // once, and the retry fetches the runtime alone.
     assert.equal(count.get(modelPath),1);
     failPath=null;

@@ -500,7 +500,7 @@ export async function refreshOffline() {
  *
  * While it runs the phase is 'ai', and the progress is the percent of the
  * network received: what the table's note calls it, and nearly all of the
- * save, the runtime being four megabytes of its hundred and more. It is held
+ * save, the runtime being four megabytes of its sixty and more. It is held
  * at 99 until the runtime is saved too and the worker told, so that it never
  * says a save is whole that is not. Where the network itself stands is said
  * apart from the whole save, in `network` (OfflineState.network): the

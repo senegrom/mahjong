@@ -18,7 +18,7 @@ import { networkHeld } from './network-held.js';
 // its address never serves another version's bytes, from any cache.
 const runtimeBase = () => new URL(__RUNTIME_DIRECTORY__, document.baseURI).href;
 // Two phases, two deadlines. Loading the network into a fresh worker can mean
-// downloading 116 MB, which takes minutes on a slow link, so it is bounded by
+// downloading 59 MB, which takes minutes on a slow link, so it is bounded by
 // silence: a worker that reports nothing for this long has stalled. Only a
 // worker holding the network is given a decision's deadline, and only from
 // when it begins the decision. It answers its requests in turn, so a decision

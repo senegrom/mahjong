@@ -1,7 +1,7 @@
 /** Trained is the default opponent, watch agent, review adviser and guided
  * adviser, in the production build with its real service worker. The
  * network's host is made unreachable for the whole browser and the page's
- * availability probe is answered here, so no check downloads the 116 MB
+ * availability probe is answered here, so no check downloads the 59 MB
  * network: each one either never needs it or meets a download that fails,
  * which is exactly when the Club fallbacks must work. */
 import assert from 'node:assert/strict';

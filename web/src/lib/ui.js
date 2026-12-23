@@ -19,7 +19,7 @@ const megabytes = network => Math.round((network.storedBytes ?? network.bytes) /
 /** What the table says while a Trained opponent waits for the network. The
  * opponent's worker reports its own loading; before that worker starts, the
  * page is saving the network for offline play (on a first visit, the whole
- * 116 MB), and that download is the wait. It is read from where the network
+ * 59 MB), and that download is the wait. It is read from where the network
  * itself stands, `offline.network` (offline.js), never from the whole save's
  * phase: the opponent plays as soon as the network is in hand, while the
  * phase stays 'ai' until the runtime is saved too, and a first visit's
