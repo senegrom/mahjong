@@ -126,8 +126,10 @@
     // again.
     let asking = untrack(() => onask());
     const stopAsking = () => { asking?.(); asking = null; };
+    // An only move is not asked about, as in the review of the game: a hand
+    // in riichi is mostly those, and each cost a phone seconds.
     void reviewWithStrong(owner, source, analyzePolicy, {
-      signal: abort.signal, onProgress: count => { if (!abort.signal.aborted) completed = count; },
+      signal: abort.signal, skipForced: true, onProgress: count => { if (!abort.signal.aborted) completed = count; },
     }).then(rows => {
       if (abort.signal.aborted) return;
       cached = { source, engine: owner, rows };

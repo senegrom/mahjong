@@ -8,6 +8,7 @@ import init, { Game } from '../src/wasm/riichi.js';
 import { readBeliefs } from '../src/lib/beliefs.js';
 import { Asking } from '../src/lib/game-review.js';
 import { anyGate, countedBatches } from '../src/lib/review-insight-policy.js';
+import { reviewWithStrong } from '../src/lib/review-policy.js';
 import { MatchSession } from '../src/lib/session.js';
 import { reviewFallbackNote } from '../src/lib/ui.js';
 import { componentLoader } from './fixtures/load-component.js';
@@ -324,6 +325,32 @@ test("the hand's notes shut the review's gate before their first question, and o
     assert.deepEqual({ told: notes.context.told, requests: notes.requests.length, gate: asking.gate() }, { told: [], requests: 0, gate: null },
       JSON.stringify(Object.keys(state)));
   }
+});
+
+test("the hand's notes ask Trained AI nothing about a move that was the only one, and still say it was", async () => {
+  // A hand whose player declares riichi, after which each draw has to go.
+  const match = new MatchSession(Game, 1, 'club'), opened = mask => Array.from(mask).filter(Boolean).length;
+  try {
+    match.advance(false);
+    while (!match.engine.hand_is_over()) {
+      const advised = match.engine.agent_pick('club');
+      match.apply({ type: 'choose', kind: advised.kind, tile: advised.tile ?? null });
+      match.advance(false);
+    }
+    const { engine } = match, notes = engine.review(), only = notes.map((_, index) => opened(engine.review_mask_mortal(index)) === 1);
+    assert.ok(only.filter(Boolean).length >= 3, `${only.filter(Boolean).length} only moves`);
+    const asked = [], asking = askingNotes(new Asking(), { notes, engine, reviewWithStrong, analyzePolicy: async (_planes, mask) => {
+      asked.push(opened(mask));
+      const best = mask.lastIndexOf(1);
+      return { action: best, weights: Array.from(mask, (open, move) => Number(move === best)) };
+    } });
+    asking.run();
+    while (asking.context.reviewing) await turn();
+    assert.equal(asking.context.failure, '');
+    assert.deepEqual(asking.context.trainedNotes.map(note => note.forced), only);
+    assert.equal(asking.context.completed, notes.length, 'counted through to the last decision all the same');
+    assert.ok(asked.length && asked.every(count => count > 1), `moves open at each question: ${asked.join(' ')}`);
+  } finally { match.dispose(); }
 });
 
 test("the page gives the review of the game so far the gate that the hand's notes, the review's reasoning and a batch with the worker shut, and counts its batches with the reasoning's passes", async () => {

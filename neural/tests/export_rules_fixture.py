@@ -15,11 +15,11 @@ that, and silent-last outermost,
         late_rules.Account("silent-last"))
 
 and plays its move through `zoo.choose_in_mortal_space(..., preview_reach=True)`,
-greedy, with `skip_forced` off, as the page's opponents, adviser and hand's
-notes ask, and on, as the game's review asks. Each case keeps our move, the
-page's moves in Mortal's space, the rules that fired, in order, or the rule
-that refused codes no legal move can have, and the questions the page must
-ask, the renamed game's only where the plain answer hesitates.
+greedy, with `skip_forced` off, as the page's opponents and adviser ask, and
+on, as both its reviews ask. Each case keeps our move, the page's moves in
+Mortal's space, the rules that fired, in order, or the rule that refused codes
+no legal move can have, and the questions the page must ask, the renamed
+game's only where the plain answer hesitates.
 
 The cases: hand-written ones, one for each branch of the rules, the gate read
 before a win is struck and a reach with one tile among them; random ones,

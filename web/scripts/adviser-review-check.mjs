@@ -22,10 +22,11 @@ const networkUrl = `${MANIFEST.origin}/${MANIFEST.object}`;
 const match = new MatchSession(Game, 1, 'club');
 let snapshot, notes, first, choices, translations, reachTranslations, masks, reachMasks;
 try {
+  // The player follows Club, and declares a riichi, after which each draw is
+  // an only move.
   match.advance(false);
   for (let n = 0; n < 250 && match.view.phase !== 'over'; n++) {
-    const choice = match.choices.find(c => ['ron', 'tsumo'].includes(c.kind))
-      ?? match.choices.find(c => c.kind === 'pass') ?? match.choices.find(c => c.kind === 'discard') ?? match.choices[0];
+    const choice = match.engine.agent_pick('club');
     match.apply({ type: 'choose', kind: choice.kind, tile: choice.tile ?? null }); match.advance(false);
   }
   assert.equal(match.view.phase, 'over');
@@ -38,6 +39,7 @@ try {
   reachTranslations = notes.map((_, index) => Array.from({ length: 34 }, (_, action) =>
     match.engine.review_action_from_mortal(index, action, true)));
   masks = notes.map((_, index) => Array.from(match.engine.review_mask_mortal(index)));
+  assert.ok(masks.some(mask => mask.filter(Boolean).length === 1), 'the hand has an only move');
   reachMasks = notes.map((_, index) => Array.from(match.engine.review_mask_after_reach(index)));
 } finally { match.dispose(); }
 
@@ -69,8 +71,9 @@ async function strongResults(page) {
   const inference = await page.evaluate(() => window.reviewAnswers);
   let cursor = 0, again = 0;
   // A question's answer, and where it hesitates the mean of it and the
-  // renamed game's, the next answer.
+  // renamed game's, the next answer. An only move is not asked about.
   const asked = mask => {
+    if (mask.filter(Boolean).length === 1) return { action: mask.indexOf(1), weights: mask };
     const answer = inference[cursor++];
     assert.ok(answer, 'each historical decision needs a real trained answer');
     if (!hesitates(answer.weights)) return answer;
@@ -93,8 +96,7 @@ async function strongResults(page) {
     const weight = afterReach ? answer.weights[37]
       : answer.weights.reduce((sum, value, action) => sum
         + (action !== 37 && translations[index][action] === chosen ? value : 0), 0);
-    // An only move is asked all the same, and its line says that it was
-    // one in place of a preference, which could only be all of it.
+    // An only move's line says that it was one, in place of a preference.
     const only = masks[index].filter(Boolean).length === 1;
     assert.deepEqual([actual[index].weight, actual[index].only], only ? [null, 'Only move'] : [percent(Math.min(1, weight)), null]);
     assert.equal(actual[index].agreed, preferred.kind === notes[index].played_kind

@@ -534,9 +534,10 @@ out of the decisions matched, as the review of the game leaves it out of its
 own figure, so that the two give a hand the same one. The count then says what
 it counts ("1 of 4 decisions with a choice matched Club.", under **Every
 decision (13)**); a hand without such a move reads as before ("13 of 14
-decisions matched Trained AI 0.1.3000."). Trained AI's notes say which moves
-were the only ones; Club's do not, so the page asks the engine how many moves
-were open at each, while the hand is still there to ask.
+decisions matched Trained AI 0.1.3000."). Trained AI is not asked about an only
+move, here as in the review of the game. Its notes say which moves were the
+only ones; Club's do not, so the page asks the engine how many moves were open
+at each, while the hand is still there to ask.
 
 The decisions are a list, which says so in so many words, since Safari does
 not tell VoiceOver that a list drawn without markers is one. It scrolls in a
