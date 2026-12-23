@@ -5,7 +5,7 @@
   import { TableAdviser } from './table-adviser.js';
   import { analysisOf } from './physical-position.js';
   import { PhysicalStore } from './physical-store.js';
-  import { emptyGuided, guidedEvent, editGuided, undoGuided, GUIDED_FORMAT, parseGuided, visibleCounts, doraTiles, viewMelds } from './guided-game.js';
+  import { borrowedRiichi, emptyGuided, guidedEvent, editGuided, undoGuided, GUIDED_FORMAT, parseGuided, visibleCounts, doraTiles, viewMelds } from './guided-game.js';
   import { TILE_TYPES, WINDS, tileWords } from './tiles.js';
   import { land, pressedByKeyboard, waitingNote } from './ui.js';
   import TileEntry from './TileEntry.svelte';
@@ -57,6 +57,8 @@
       ...[...new Set(drawnHeld ? hand.filter((_, i) => i !== hand.lastIndexOf(drawnHeld)) : hand)].map(tile => ({ key: tile, words: tileWords(tile) }))]
     : (position.players[fixPlace]?.discards ?? []).map((discard, index) => ({ key: String(index),
       words: `${index + 1} · ${tileWords(discard.tile)}${discard.claimed ? ' · called' : ''}` })));
+  // What the player may declare that no agent advises: riichi under 1,000 points.
+  let borrowed = $derived(analysis ? borrowedRiichi(JSON.parse(JSON.stringify(position)), choicesOf) : []);
   // Trained advice may be waiting for the network's first download.
   let download = $derived(isTrained(state.agent) ? waitingNote(workerNote, offline, { held }) : '');
 
@@ -142,7 +144,7 @@
     if (blocked || !source || key !== decisionKey()) return;
     if (confirm && !window.confirm(`Record this physical move: ${choice.label}?`)) return;
     if (closed || blocked || source !== analysis || key !== decisionKey()) return;
-    step({ type: 'choice', choice, choices: JSON.parse(JSON.stringify(source.choices)) }, press);
+    step({ type: 'choice', choice, choices: JSON.parse(JSON.stringify([...source.choices, ...borrowed])) }, press);
   }
   function undo() {
     if (!blocked) { game = undoGuided(snapshot()); failure = ''; }
@@ -246,6 +248,7 @@
         {#if busy}<p role="status">Your adviser is thinking…{download ? ` ${download}` : ''}</p>{/if}
         {#if analysis}<AgentWeights {analysis} {dora} onchoose={choose} verb="Record" seats={others} disabled={busy || blocked} />
           <button class="primary record-best" onclick={press => choose(analysis.choice, press, false)}>Record suggested move</button>
+          {#if borrowed.length}<details class="borrowed"><summary>Declare riichi on a borrowed bet</summary><div class="buttons">{#each borrowed as choice (choice.tile)}<button onclick={press => choose(choice, press)}>{choice.label}</button>{/each}</div></details>{/if}
         {:else if !busy}<!-- Asking again takes these two buttons from the page as a step does. --><button onclick={press => { void analyze(); void arrive(press); }}>Retry advice</button>
           {#if failure && isTrained(state.agent)}<button data-guided-club onclick={press => { if (edit(s => { s.agent = 'club'; })) void arrive(press); }}>Use Club as adviser</button>{/if}{/if}
         <p>Record the move you play at the table. The hand, calls and discards update together.</p>
@@ -312,6 +315,7 @@
   .guided-play, .guided-controls { display: grid; gap: 14px; min-width: 0; grid-column: 1 / -1; }
   .guided-controls { border: 0; margin: 0; padding: 0; }
   .guided-heading, .buttons, .guide-meta, .hand-caption { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; justify-content: space-between; }
+  .borrowed .buttons { justify-content: start; }
   h2 { margin: 0; font-size: 1.15rem; } h3 { margin: 0; font-size: 1.25rem; line-height: 1.35; }
   /* The prompt's heading takes focus at each step, and a press by keyboard,
      the only press that moves the page to it, scrolls by as little as shows

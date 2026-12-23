@@ -232,7 +232,6 @@ export function recordDiscard(position, seat, tile, riichi = false) {
     remove(player.hand, tile);
   }
   if (riichi && player.riichi !== 'none') throw new Error('This player has already declared riichi');
-  if (riichi && player.score < 1000) throw new Error('Riichi needs 1,000 points');
   // An unknown hand's draw is counted with its discard, a replacement's too,
   // unless the table shows it counted or that the turn had none.
   const begun = p.turn === seat && p.phase === 'act' && (p.drawn || p.just_claimed);
@@ -243,6 +242,7 @@ export function recordDiscard(position, seat, tile, riichi = false) {
   const double = p.first_turns && player.discards.length === 0;
   const order = nextOrder(p);
   player.discards.push({ tile, order, drawn: p.turn === seat && p.drawn === tile, riichi, claimed: false });
+  // The bet may take the points below zero: the player borrows it (EMA 4.1.4).
   if (riichi) { player.riichi = double ? 'double' : 'riichi'; player.ippatsu = true; player.score -= 1000; p.riichi_sticks++; }
   else player.ippatsu = false;
   // The tile drawn on the turn of the declaration, where the hand is known:

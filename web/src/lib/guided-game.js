@@ -167,6 +167,17 @@ function forbiddenAfterCall(p, player) {
   return forbidden;
 }
 
+/** The riichi the player may declare on a borrowed bet, under 1,000 points
+ * (EMA 4.1.4). The engine's own list asks for the points (docs/PLAN.md 1.2),
+ * so it is asked of the same table with them in hand. */
+export function borrowedRiichi(position, choicesOf) {
+  const mine = position.players[position.seat];
+  if (position.phase !== 'act' || mine.riichi !== 'none' || !(mine.score < 1000)) return [];
+  const lent = structuredClone(position);
+  lent.players[lent.seat].score = 1000;
+  return choicesOf(lent).filter(choice => choice.kind === 'riichi');
+}
+
 /** The wins the player has let pass that its furiten flag stands on: each
  * other seat's discard, and each of their added or concealed kans, since the
  * player's own last discard, or in riichi since the declaration, less the one

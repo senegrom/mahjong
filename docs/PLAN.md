@@ -145,7 +145,9 @@ last two are deliberate choices of this game:
   the 1,000 points too (`libriichi`, `state/update.rs`), so neither Mortal
   nor any network trained here has met a table where a seat below 1,000 may
   declare, and the rulebook's reading would ask Trained AI for a decision it
-  has never seen, in a spot that is rare.
+  has never seen, in a spot that is rare. A real table goes by the rulebook:
+  the guided game and the physical table record a riichi declared on a
+  borrowed bet, the points going below zero, though no agent advises one.
 - **The deal and the wall are abstracted.** Tiles are dealt thirteen at a
   time rather than in blocks of four, and the wall is a shuffled sequence
   rather than a broken square. Under a shuffled wall, where the wall is

@@ -253,7 +253,9 @@ empty wall is refused and changes nothing. A refused move is said under the
 palette it was pressed in, not in the line under the toolbar, which is a
 screen above it on a phone. An unknown hand's own concealed or added kan takes
 one draw more than is counted: correct the wall count to the actual table
-then, as after any exceptional turn.
+then, as after any exceptional turn. A riichi is recorded as it was declared,
+under 1,000 points too: the player borrows the bet and goes below zero (EMA
+4.1.4), though no agent advises it.
 **Add an earlier discard** edits visible history without advancing play.
 
 Calls consume only held tiles and retain the claimed discard. Newly recorded
@@ -301,7 +303,9 @@ confirmation. After a discard or pass, report other calls or choose **No other
 calls · continue**. Calls wait for higher-priority responses before committing.
 Chii asks for its lowest tile; the offered tile is recorded automatically for
 both your calls and opponents' calls. Undo and saved snapshots retain it.
-Pon/chii is followed by a discard without an extra draw.
+Pon/chii is followed by a discard without an extra draw. Your own riichi under
+1,000 points, which no agent advises, is recorded from **Declare riichi on a
+borrowed bet**, shown under the advice whenever your hand may declare one.
 
 For concealed or added kan, use the kan entry at the opponent-turn prompt.
 Resolve robbery before recording the additional indicator and replacement.

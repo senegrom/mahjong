@@ -133,6 +133,13 @@ test('ron, pass, furiten, tsumo and riichi use the engine legality for a physica
   assert.equal(declared.riichi_sticks, 1); assert.equal(declared.players[0].score, 29000);
   assert.equal(declared.players[0].riichi, 'double', 'an unbroken first-turn declaration is double riichi');
   assert.ok(declared.players[0].discards.at(-1).riichi);
+  // Recorded as it was declared: under 1,000 points the bet is borrowed (EMA 4.1.4).
+  const poor = structuredClone(ready); poor.players[0].score = 900;
+  assert.equal(inspect(poor, a => a.agent_choices()).some(c => c.kind === 'riichi'), false, 'no agent offers it');
+  const borrowed = recordDiscard(poor, 0, '3z', true);
+  assert.deepEqual([borrowed.players[0].score, borrowed.players[0].riichi, borrowed.riichi_sticks], [-100, 'double', 1]);
+  borrowed.seat = 1; borrowed.players[1].hand = parseTiles('123p456s789m4455z');
+  inspect(borrowed, a => assert.ok(a.agent_choices().length > 0));
 });
 
 test('passing a complete shape without yaku still marks temporary furiten', () => {

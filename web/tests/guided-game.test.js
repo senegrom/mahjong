@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import init, { PhysicalAnalysis, settle_physical } from '../src/wasm/riichi.js';
 import { parseTiles, PHYSICAL_KEY } from '../src/lib/physical-position.js';
-import { emptyGuided, editGuided, guidedEvent, undoGuided, parseGuided, GUIDED_FORMAT, GUIDED_KEY, doraTiles } from '../src/lib/guided-game.js';
+import { borrowedRiichi, emptyGuided, editGuided, guidedEvent, undoGuided, parseGuided, GUIDED_FORMAT, GUIDED_KEY, doraTiles } from '../src/lib/guided-game.js';
 import { PhysicalStore } from '../src/lib/physical-store.js';
 
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
@@ -14,9 +14,9 @@ const inspect = (game, read = e => e.agent_choices()) => {
 const validate = position => { const engine = new PhysicalAnalysis(position); engine.free(); };
 const choicesOf = position => inspect({ state: { position } });
 const act = (g, e) => guidedEvent(g, e, validate, settle_physical, choicesOf);
-function start(seat = 3, tiles = '123m456p789s1123z', indicator = '7z') {
+function start(seat = 3, tiles = '123m456p789s1123z', indicator = '7z', scores = [30000, 30000, 30000, 30000]) {
   let g = emptyGuided();
-  g = editGuided(g, s => { s.position.seat = seat; });
+  g = editGuided(g, s => { s.position.seat = seat; s.position.players.forEach((player, i) => { player.score = scores[i]; }); });
   g = act(g, { type: 'setup' });
   g = editGuided(g, s => { s.position.players[seat].hand = parseTiles(tiles); });
   g = act(g, { type: 'hand' });
@@ -273,6 +273,46 @@ test('passing ron keeps furiten until my real draw and riichi pays exactly one s
   assert.equal(g.state.position.players[3].furiten, false);
   g = choose(g, 'tsumo');
   assert.equal(g.state.stage, 'over');
+});
+
+test('EMA 4.1.4: a riichi under 1,000 points is recorded on a borrowed bet, and its hand settles with the stick and the ura', () => {
+  const trained = g => inspect(g, engine => engine.agent_observation_mortal());
+  // East, on 900, declares on its first turn, and wins on South's discard.
+  let g = discard(start(1, '123m456p789s1123z', '9m', [900, 35000, 35000, 49100]), '9p', { riichi: true });
+  assert.equal(g.state.position.players[0].score, -100);
+  assert.equal(g.state.position.riichi_sticks, 1);
+  assert.ok(trained(g).length > 0, 'Trained is asked of such a table');
+  assert.deepEqual(parseGuided(GUIDED_FORMAT.encode(g), settle_physical), g);
+  g = choose(act(next(pass(g)), { type: 'draw', tile: '4s' }), 'discard', '4s');
+  g = act(g, { type: 'finish', kind: 'ron', result: 'East: Ron', winner: 0 });
+  const revealed = { winners: [0], hands: [parseTiles('23s456m234p55678p'), [], [], []], confirmed_no_furiten: true };
+  assert.throws(() => act(g, { type: 'settle', input: revealed }), /Enter every revealed ura/);
+  g = act(g, { type: 'settle', input: { ...revealed, ura: ['5z'] } });
+  const { winners: [east], after, sticks_after } = g.state.settlement;
+  assert.deepEqual(east.yaku.map(yaku => yaku.name).sort(), ['All Simples', 'Double Riichi', 'Ippatsu', 'Pinfu']);
+  assert.deepEqual(east.ura_indicators, ['5z']);
+  // The dealer's mangan is 12,000, and its own bet comes back.
+  assert.deepEqual([after, sticks_after], [[12900, 23000, 35000, 49100], 0]);
+
+  // The player, on 900: no agent offers it a riichi, and it may declare one.
+  g = act(next(pass(discard(start(1, '123m456p789s1122z', '9m', [35000, 900, 35000, 49100]), '9p'))), { type: 'draw', tile: '9s' });
+  const offered = choicesOf(g.state.position);
+  assert.equal(offered.some(choice => choice.kind === 'riichi'), false);
+  const borrowed = borrowedRiichi(g.state.position, choicesOf);
+  assert.deepEqual(borrowed.map(choice => choice.tile), ['9s']);
+  g = next(act(g, { type: 'choice', choice: borrowed[0], choices: [...offered, ...borrowed] }));
+  assert.deepEqual([g.state.position.players[1].score, g.state.position.riichi_sticks, g.state.position.players[1].riichi], [-100, 1, 'double']);
+  g = discard(g, '2z');
+  assert.ok(trained(g).length > 0);
+  g = choose(g, 'ron');
+  assert.throws(() => act(g, { type: 'settle', input: { winners: [1] } }), /Enter every revealed ura/);
+  g = act(g, { type: 'settle', input: { winners: [1], ura: ['1z'] } });
+  assert.equal(g.state.settlement.winners[0].ura_dora, 3, 'the south winds');
+  assert.equal(g.state.settlement.after[1], -100 + g.state.settlement.winners[0].hand_payment + 1000);
+  assert.equal(g.state.settlement.sticks_after, 0);
+  // With the points in hand the engine offers it itself, and at a discard there is none.
+  assert.deepEqual(borrowedRiichi(act(next(pass(discard(start(1, '123m456p789s1122z', '9m'), '9p'))), { type: 'draw', tile: '9s' }).state.position, choicesOf), []);
+  assert.deepEqual(borrowedRiichi(discard(start(1, '123m456p789s1122z', '9m', [35000, 900, 35000, 49100]), '9p').state.position, choicesOf), []);
 });
 
 test('EMA 2025: guided riichi and the real engine agree at one remaining live tile', () => {
