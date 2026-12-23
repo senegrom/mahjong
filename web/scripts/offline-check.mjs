@@ -239,8 +239,11 @@ try {
     await waitForHeldRequest(asset);
     assert.equal(await p.$('.hand'), null, 'No partially decoded selected face or missing foil artwork');
     // Every other picture of the face is in: the copy for offline play does
-    // not share the line with them, and begins only once the page is ready.
+    // not share the line with them, and begins only once the page is ready,
+    // also where the player leaves meanwhile and comes back, or reconnects.
     await p.waitForFunction(count => document.querySelector('.loading')?.textContent.includes(`${count - 1}/${count}`), { timeout: 60000 }, selectedImages.length);
+    await p.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('online')); });
+    await new Promise(done => setTimeout(done, 1000));
     assert.equal(count.get('sw.js') ?? 0, 0, 'the service worker is not there yet');
     releaseHeldResponses();
     await hand(p);

@@ -1,9 +1,11 @@
 /** Availability is a live capability, not the result of a single startup HEAD.
  * Offline status remains independently verified; a successful download can
  * enable Trained immediately without changing any selected opponents/advisers.
+ * `started` settles once the page has started, or failed to: what saves the
+ * game for offline play waits for it, and shares no slow line with it.
  */
 export function watchModelAvailability({ probe, watchOffline, refreshOffline, onChange,
-  events = window, page = document }) {
+  started = Promise.resolve(), events = window, page = document }) {
   let closed = false;
   let revision = 0;
   async function check() {
@@ -22,7 +24,7 @@ export function watchModelAvailability({ probe, watchOffline, refreshOffline, on
     if (closed || page.visibilityState !== 'visible') return;
     // A stalled offline-status request must not hold up an online probe.
     void check();
-    void Promise.resolve().then(() => { if (!closed) return refreshOffline(); }).catch(() => {});
+    void started.then(() => { if (!closed) return refreshOffline(); }).catch(() => {});
   };
   events.addEventListener('online', refresh);
   page.addEventListener('visibilitychange', refresh);

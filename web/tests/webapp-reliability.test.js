@@ -108,11 +108,11 @@ test('reset during preparation prevents stale work from entering a replacement r
   assert.equal(workers.length, 1); workers[0].answer(); await current;
 });
 
-function availability(t, probe, refreshOffline = async () => {}) {
+function availability(t, probe, refreshOffline = async () => {}, started = undefined) {
   const values = [], events = new EventTarget(), page = new EventTarget();
   page.visibilityState = 'visible';
   let publish, unsubscribed = false;
-  const stop = watchModelAvailability({ probe, refreshOffline, events, page,
+  const stop = watchModelAvailability({ probe, refreshOffline, started, events, page,
     watchOffline(callback) { publish = callback; callback({ aiReady: false }); return () => { unsubscribed = true; }; },
     onChange(value) { values.push(value); },
   });
@@ -136,6 +136,20 @@ test('verified downloads enable Trained immediately and supersede a stale negati
   assert.deepEqual(view.values, [true]);
   probe.resolve(false); await setImmediate();
   assert.deepEqual(view.values, [true]);
+});
+
+test('a player who comes back while the page still starts does not begin the save for offline play beside it', async t => {
+  const start = deferred();
+  let refreshes = 0, checks = 0;
+  const view = availability(t, async () => { checks++; return false; }, async () => { refreshes++; }, start.promise);
+  view.page.dispatchEvent(new Event('visibilitychange'));
+  view.events.dispatchEvent(new Event('online'));
+  await setImmediate();
+  assert.deepEqual([checks, refreshes], [3, 0], 'the host is looked at all the same');
+  start.resolve(); await setImmediate();
+  assert.equal(refreshes, 2);
+  view.events.dispatchEvent(new Event('online')); await setImmediate();
+  assert.equal(refreshes, 3, 'and at once from there on');
 });
 
 test('foreground checks retry independently of a failed offline refresh', async t => {
@@ -273,7 +287,7 @@ test('history is bounded and adviser preferences are outside position Undo', () 
 test('the UI wires live availability and every persisted field through the tested paths', () => {
   const app = read('../src/App.svelte');
   assert.match(app, /watchModelAvailability\(\{/);
-  assert.match(app, /probe: modelIsAvailable, watchOffline, refreshOffline/);
+  assert.match(app, /probe: modelIsAvailable, watchOffline, refreshOffline, started/);
   assert.match(app, /unwatchModel\(\)/);
   assert.doesNotMatch(physicalSource, /bind:(?:value|checked)=\{(?:position|player|meld|discard)\./);
   assert.equal((physicalSource.match(/type="number"/g) ?? []).length, 6);

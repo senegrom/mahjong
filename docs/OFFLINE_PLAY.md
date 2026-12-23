@@ -42,7 +42,8 @@ correctly remains incomplete until every required core file has been verified.
 A failed selected-set load stops startup rather than showing missing artwork.
 
 The service worker begins to save the game only once the page is ready, or has
-failed to start: beside the page's own start it shared a slow link with it, and
+failed to start, also where the player leaves meanwhile and comes back, or
+reconnects: beside the page's own start it shared a slow link with it, and
 a first table waited half as long again. It takes each file from the browser's
 own cache, where the page has just left a good part of them, and from the
 server, past that cache, where it is not there or its digest does not fit.

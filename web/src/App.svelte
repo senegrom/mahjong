@@ -417,8 +417,10 @@
   onMount(() => {
     let mounted = true;
     const unwatchOffline = watchOffline(value => { if (mounted) offline = value; });
+    let ended = () => {};
+    const started = new Promise(done => { ended = done; });
     const unwatchModel = watchModelAvailability({
-      probe: modelIsAvailable, watchOffline, refreshOffline,
+      probe: modelIsAvailable, watchOffline, refreshOffline, started,
       onChange: available => { if (mounted) trainedAvailable = available; },
     });
     reportProgress((note) => { if (mounted && thinking) loadNote = note; });
@@ -445,9 +447,12 @@
     }).catch((error) => {
       if (mounted && !startup.signal.aborted) failure = `The game could not finish loading: ${error.message ?? error}. Reconnect and reload to retry.`;
     }).finally(() => {
-      // The whole game is saved for offline play only now: beside the page's
-      // own start it shared a slow line with it. It has its own honest status.
-      if (!startup.signal.aborted) void startOffline();
+      // The whole game is saved for offline play only now, also where the
+      // player came back to the page or online meanwhile (started): beside the
+      // page's own start it shared a slow line with it. It has its own honest status.
+      if (startup.signal.aborted) return;
+      ended();
+      void startOffline();
     });
     // Completed actions are already saved inside their writer transaction.
     // Never write an old snapshot during pagehide. A cached page must restore
