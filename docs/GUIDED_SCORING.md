@@ -69,7 +69,10 @@ and in each Undo snapshot: it costs the form, never the game.
 Older finished saves remain explicitly manual and are never retrospectively
 paid. **Other hand end** remains an explicitly labelled manual path for referee
 adjudications, penalties and results outside normal win/exhaustive settlement.
-It does not pretend to compute yaku or transfers.
+It does not pretend to compute yaku or transfers. It asks for each seat's
+points, the riichi sticks remaining and the **Honba next hand**, filled with
+the count on the table, which a chombo leaves as it was and a draw raises by
+one: the next hand has what was entered, whether the dealer moves or repeats.
 
 ## Regression checks
 

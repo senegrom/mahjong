@@ -468,7 +468,9 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       p.round = old.round + (shift && old.kyoku === 4 ? 1 : 0);
       if (p.round > 3) throw new Error('North 4 has finished. Start a new game.');
       p.kyoku = event.repeat ? old.kyoku : old.kyoku % 4 + 1;
-      p.counters = nextCounters ?? (event.repeat || state.result === 'Exhaustive draw' ? old.counters + 1 : 0);
+      // Of a hand ended by hand only the table knows: a chombo leaves the
+      // counters, a draw adds one. The form asks for the next hand's.
+      p.counters = nextCounters ?? old.counters;
       p.riichi_sticks = old.riichi_sticks;
       p.players.forEach((player, i) => { player.score = old.players[(i + shift) % 4].score; });
       state.stage = 'setup'; state.nextSeat = 0; state.needsDraw = true; state.result = '';

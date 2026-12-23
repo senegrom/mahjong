@@ -272,9 +272,10 @@
             ondraft={draft => edit(s => { s.draft = draft; })} />{/key}
         {:else}
           <p>This is a legacy or manually adjudicated hand end. Automatic scoring has not been applied.</p>
-        <p>Settle points at the physical table, then enter the resulting scores and remaining riichi sticks.</p>
+        <p>Settle at the physical table, then enter the points, sticks and honba.</p>
         <div class="fields">{#each position.players as player, i (i)}<label>{WINDS[i]} points<input aria-label={`${WINDS[i]} settled points`} type="number" step="100" bind:value={() => player.score, value => edit(s => { s.position.players[i].score = value ?? null; })} /></label>{/each}
           <label>Riichi sticks remaining<input aria-label="Riichi sticks remaining" type="number" min="0" max="100" bind:value={() => position.riichi_sticks, value => edit(s => { s.position.riichi_sticks = value ?? null; })} /></label>
+          <label>Honba next hand<input aria-label="Honba next hand" type="number" min="0" max="100" bind:value={() => position.counters, value => edit(s => { s.position.counters = value ?? null; })} /></label>
         </div><div class="buttons"><button class="primary" onclick={press => step({ type: 'next-hand', repeat: false }, press)}>Next hand · dealer moves</button><button onclick={press => step({ type: 'next-hand', repeat: true }, press)}>Next hand · dealer repeats</button></div>
         {/if}
       {/if}

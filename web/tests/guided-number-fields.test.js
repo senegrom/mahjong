@@ -23,7 +23,7 @@ const numbers = inputs(parse(source, { modern: true }).fragment)
   .filter(input => input.attributes.some(a => a.type === 'Attribute' && a.name === 'type' && text(a) === 'number'));
 
 test('every guided number field binds its value, so a typed minus sign survives', () => {
-  assert.equal(numbers.length, 5, 'your points, hand number, honba, riichi sticks, other and settled points');
+  assert.equal(numbers.length, 6, 'your points, hand number, honba and riichi sticks, other points, settled points, sticks remaining, the next hand\'s honba');
   for (const input of numbers) {
     const snippet = source.slice(input.start, input.end);
     assert.equal(input.attributes.some(a => a.type === 'Attribute' && ['value', 'oninput'].includes(a.name)), false, snippet);
