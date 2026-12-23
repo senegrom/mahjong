@@ -205,7 +205,7 @@
       <label>Honba<input type="number" min="0" max="100" bind:value={() => position.counters, value => editNumber(value, 'counters', (p, n) => { p.counters = n; })} onblur={endNumberEdit} /></label>
       <label>Riichi sticks<input type="number" min="0" max="100" bind:value={() => position.riichi_sticks, value => editNumber(value, 'riichi_sticks', (p, n) => { p.riichi_sticks = n; })} onblur={endNumberEdit} /></label>
       <label>Live wall remaining<input type="number" min="0" max="70" bind:value={() => position.wall, value => editNumber(value, 'wall', (p, n) => { p.wall = n; })} onblur={endNumberEdit} /></label>
-      <label>Decision<select value={position.phase === 'call' ? position.pending_kind : position.phase} onchange={setDecision}>
+      <label class="wide">Decision<select value={position.phase === 'call' ? position.pending_kind : position.phase} onchange={setDecision}>
         <option value="act">After a draw / set call</option><option value="discard">Respond to discard</option><option value="extended-kan">Rob added kan</option><option value="concealed-kan">Rob concealed kan</option>
         {#if position.phase === 'draw'}<option value="draw">Waiting for a real draw</option>{/if}{#if position.phase === 'over'}<option value="over">Hand finished</option>{/if}
       </select></label>
@@ -213,7 +213,7 @@
         <label>Offered by<select value={position.turn} onchange={event => edit(p => { p.turn = Number(event.currentTarget.value); })}>{#each WINDS as wind, index (wind)}<option value={index}>{wind}</option>{/each}</select></label>
         <label>Pending tile<select value={position.pending ?? ''} onchange={event => edit(p => { p.pending = event.currentTarget.value || null; })}><option value="">Choose tile</option>{#each TILE_TYPES as tile (tile)}<option value={tile}>{tileWords(tile)}</option>{/each}</select></label>
       {:else if position.phase === 'act'}
-        <label>Drawn tile · already in hand<select value={position.drawn ?? ''} aria-label="Drawn tile" onchange={event => edit(p => { p.drawn = event.currentTarget.value || null; if (p.drawn) p.just_claimed = null; })}><option value="">No draw · after calling a set</option>{#each [...new Set(position.players[position.seat].hand)] as tile (tile)}<option value={tile}>{tileWords(tile)}</option>{/each}</select></label>
+        <label class="wide">Drawn tile · already in hand<select value={position.drawn ?? ''} aria-label="Drawn tile" onchange={event => edit(p => { p.drawn = event.currentTarget.value || null; if (p.drawn) p.just_claimed = null; })}><option value="">No draw · after calling a set</option>{#each [...new Set(position.players[position.seat].hand)] as tile (tile)}<option value={tile}>{tileWords(tile)}</option>{/each}</select></label>
         {#if !position.drawn}<label>Tile just claimed<select value={position.just_claimed ?? ''} onchange={event => edit(p => { p.just_claimed = event.currentTarget.value || null; })}><option value="">Choose tile</option>{#each TILE_TYPES as tile (tile)}<option value={tile}>{tileWords(tile)}</option>{/each}</select></label>{/if}
       {/if}
     </div>
@@ -222,7 +222,7 @@
   </details>
   <details class="record-event" open>
     <summary>Record the next physical move</summary>
-    <div class="fields"><label>Seat<select bind:value={eventSeat}>{#each WINDS as wind, index (wind)}<option value={index}>{wind}</option>{/each}</select></label><label>Move<select bind:value={eventKind}><option value="draw">Draw / replacement draw</option><option value="discard">Discard</option><option value="riichi">Declare riichi and discard</option></select></label></div>
+    <div class="fields"><label>Seat<select bind:value={eventSeat}>{#each WINDS as wind, index (wind)}<option value={index}>{wind}</option>{/each}</select></label><label class="wide">Move<select bind:value={eventKind}><option value="draw">Draw / replacement draw</option><option value="discard">Discard</option><option value="riichi">Declare riichi and discard</option></select></label></div>
     <TileEntry label={`${WINDS[eventSeat]} · ${eventKind}`} onadd={recordEvent} />
     <p class="help">Draw adds to a known hand. Discard removes from a known hand; for an unknown hand it also counts that player’s draw. After kan, enter the new indicator and the real replacement tile.</p>
   </details>
@@ -304,4 +304,8 @@
   .discard-fields input[type=number] { width: 66px; }
   .failure { margin: 0; padding: 12px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-text); }
   @media (max-width: 740px) { .physical-seats { grid-template-columns: 1fr; } }
+  /* A menu whose words are cut in half a phone's width has the row to itself,
+     and on the narrowest phones each of a set's fields has. */
+  @media (max-width: 560px) { .wide { grid-column: 1 / -1; } }
+  @media (max-width: 340px) { .meld-fields { grid-template-columns: 1fr; } }
 </style>

@@ -275,7 +275,7 @@
         {#if state.claim}<p>Ron takes precedence. Record a win below, or confirm that the set stands.{state.claim.kind === 'chii' ? ' A simultaneous pon or open kan also takes precedence over chii.' : ''}</p>{/if}
         <button class="primary no-calls" onclick={press => step({ type: 'continue' }, press)}>{state.claim ? 'No higher-priority calls · confirm set' : 'No other calls · continue'}</button>
         {#if !state.claim || state.claim.kind === 'chii'}<details><summary>{state.claim ? 'Record a simultaneous opponent pon or kan' : 'Record an opponent’s chii, pon or kan'}</summary><div class="fields">
-          <label>Who called?<select aria-label="Who called?" bind:value={caller}><option value={-1}>Choose opponent</option>{#each candidates as candidate (candidate.seat)}<option value={candidate.seat}>{candidate.name}</option>{/each}</select></label>
+          <label class="wide">Who called?<select aria-label="Who called?" bind:value={caller}><option value={-1}>Choose opponent</option>{#each candidates as candidate (candidate.seat)}<option value={candidate.seat}>{candidate.name}</option>{/each}</select></label>
           <label>Call<select aria-label="Opponent call" bind:value={callKind}><option value="pon">Pon</option><option value="chii" disabled={Boolean(state.claim)}>Chii</option><option value="kan">Open kan</option></select></label>
           {#if callKind === 'chii'}<label>Lowest tile in sequence<select aria-label="Lowest tile in sequence" bind:value={callTile}><option value="">Choose tile</option>{#each TILE_TYPES.filter(t => /^[1-7][mps]$/.test(t)) as tile (tile)}<option value={tile}>{tileWords(tile)}</option>{/each}</select></label>{/if}
         </div><button disabled={caller === -1 || (callKind === 'chii' && (!callTile || Boolean(state.claim)))} onclick={press => step({ type: 'call', seat: caller, kind: callKind, tile: callTile }, press)}>Record opponent call</button></details>{/if}
@@ -302,7 +302,7 @@
       {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
     </div>
     {#if !['setup', 'hand', 'dora', 'over', 'finished'].includes(state.stage)}
-      <details class="end-hand"><summary>Someone won / hand ended</summary><div class="fields"><label>Result<select bind:value={resultKind}><option>Tsumo</option><option>Ron</option><option>Exhaustive draw</option><option>Other hand end</option></select></label><label>Winner<select bind:value={resultSeat}>{#each WINDS as wind, index (wind)}<option value={index}>{wind}</option>{/each}</select></label></div><button onclick={finish}>Record hand result</button></details>
+      <details class="end-hand"><summary>Someone won / hand ended</summary><div class="fields"><label class="wide">Result<select bind:value={resultKind}><option>Tsumo</option><option>Ron</option><option>Exhaustive draw</option><option>Other hand end</option></select></label><label>Winner<select bind:value={resultSeat}>{#each WINDS as wind, index (wind)}<option value={index}>{wind}</option>{/each}</select></label></div><button onclick={finish}>Record hand result</button></details>
     {/if}
     {#if !['setup', 'hand', 'dora'].includes(state.stage)}
       <details class="remembered" open><summary>Remembered table · {position.counters} honba · {position.riichi_sticks} riichi sticks</summary>
@@ -314,12 +314,12 @@
         {#if !['claim-response', 'over', 'finished'].includes(state.stage)}
           <details class="correct"><summary>Correct a tile</summary>
             <div class="fields">
-              <label>Where<select aria-label="Where the tile to correct is" bind:value={fixPlace} onchange={() => fixWhich = ''}>
+              <label class="wide">Where<select aria-label="Where the tile to correct is" bind:value={fixPlace} onchange={() => fixWhich = ''}>
                 <option value="hand">Your hand</option><option value="dora">Dora indicators</option>
                 {#each position.players as player, i (i)}{#if player.discards.length}<option value={i}>{WINDS[i]} discards</option>{/if}{/each}
                 {#each position.players as player, i (i)}{#if player.melds.some(set => set.kind === 'chii')}<option value={`chii-${i}`}>{WINDS[i]} chii</option>{/if}{/each}
               </select></label>
-              <label>Which<select aria-label="The tile to correct" bind:value={fixWhich}>
+              <label class="wide">Which<select aria-label="The tile to correct" bind:value={fixWhich}>
                 <option value="">Choose tile</option>
                 {#each fixTiles as entry (entry.key)}<option value={entry.key}>{entry.words}</option>{/each}
               </select></label>
@@ -385,5 +385,6 @@
   .guided-seats :global(.melds:not(:empty)) { margin-top: 12px; }
   .guided-log ol { max-height: 320px; overflow: auto; font-size: .8rem; line-height: 1.7; padding-left: 28px; }
   .failure { color: var(--warning-text); background: #5c201c55; border-radius: 8px; padding: 12px; }
-  @media (max-width: 560px) { .guide-prompt { padding: 14px; } .guided-seats { grid-template-columns: 1fr; } .guide-meta > span { width: 100%; } .guided-heading .buttons { width: 100%; } }
+  /* On a phone a menu whose words are cut in half its width has the row to itself. */
+  @media (max-width: 560px) { .wide { grid-column: 1 / -1; } .guide-prompt { padding: 14px; } .guided-seats { grid-template-columns: 1fr; } .guide-meta > span { width: 100%; } .guided-heading .buttons { width: 100%; } }
 </style>
