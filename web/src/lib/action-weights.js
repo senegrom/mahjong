@@ -15,6 +15,13 @@ export const MORTAL_REACH = 37;
  * made. */
 export const sameMove = (a, b) => a.kind === b.kind && (a.tile ?? null) === (b.tile ?? null);
 
+/** The move a press on a tile of the hand makes: the agent's own where that
+ * is the tile it throws, a riichi too, and otherwise its plain discard. */
+export function pressedMove({ choice, choices }, tile) {
+  return ['discard', 'riichi'].includes(choice.kind) && choice.tile === tile ? choice
+    : choices.find(entry => entry.kind === 'discard' && entry.tile === tile);
+}
+
 function massByChoice(weights, fromMortal) {
   if (!weights || weights.length !== 46
       || Array.from(weights).some(weight => !Number.isFinite(weight) || weight < 0 || weight > 1)) {

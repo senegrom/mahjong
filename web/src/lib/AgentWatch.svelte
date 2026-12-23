@@ -3,6 +3,7 @@
   import { Game } from '../wasm/riichi.js';
   import { analyzePolicy } from './policy.js';
   import { AGENTS, agentName, evaluateAgent, isTrained } from './agents.js';
+  import { pressedMove } from './action-weights.js';
   import { SEAT_NAMES } from './tiles.js';
   import { WatchSession } from './watch-session.js';
   import AgentWeights from './AgentWeights.svelte';
@@ -187,7 +188,7 @@
             <div class="tiles hand" role="group" aria-label="Followed agent hand">
               {#each [...seat.hand, ...(seat.drawn ? [seat.drawn] : [])] as tile, slot (slot)}
                 <HandTile {tile} size="small" handIndex={slot} drawn={Boolean(seat.drawn) && slot === seat.hand.length}
-                  onclick={() => chooseAlternative(discardChoices.get(tile))} disabled={busy || !discardChoices.has(tile)} muted={view.phase === 'over'}
+                  onclick={() => chooseAlternative(pressedMove(analysis, tile))} disabled={busy || !discardChoices.has(tile)} muted={view.phase === 'over'}
                   selected={Boolean(recommendedTile && tile === recommendedTile && (seat.drawn === recommendedTile ? slot === seat.hand.length : slot === seat.hand.indexOf(recommendedTile)))}
                   discardShanten={discardHints.get(tile)?.shanten ?? null} remaining={remainingByTile.get(tile) ?? null} showRemaining={hints}
                   safe={hints && view.phase !== 'over' && view.safe.includes(tile)} dora={shownDora.includes(tile)} />

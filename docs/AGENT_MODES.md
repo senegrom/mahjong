@@ -207,14 +207,16 @@ for the watcher to deal the next hand; disabling it permits automatic continuati
 
 **Play this choice** applies the displayed decision. Choosing another legal
 move asks for confirmation, pauses autoplay, and applies only that original
-decision. Cancelling leaves the position unchanged. Leaving Watch cancels its
-outstanding work. Watched games start fresh and do not replace regular saves.
-Hints and markings apply here too; blue marks the recommendation and combines
-with dora, readiness, and safety markings. Once a hand has ended, the watched
-game can be saved as one mjai log from East 1, as in Play; the hand being
-played is left out until it ends. The hand results and the final standings
-call the followed seat the followed agent, and an exhaustive draw lays the
-waiting hands open and notes the riichi bets left on the table, as Play's do.
+decision. A press on a tile of the hand throws it, and on the ringed one makes
+the agent's own move, its riichi too: the question names the move. Cancelling
+leaves the position unchanged. Leaving Watch cancels its outstanding work.
+Watched games start fresh and do not replace regular saves. Hints and markings
+apply here too; blue marks the recommendation and combines with dora,
+readiness, and safety markings. Once a hand has ended, the watched game can be
+saved as one mjai log from East 1, as in Play; the hand being played is left
+out until it ends. The hand results and the final standings call the followed
+seat the followed agent, and an exhaustive draw lays the waiting hands open and
+notes the riichi bets left on the table, as Play's do.
 
 ## Physical table editor
 
@@ -299,13 +301,15 @@ When Trained advice cannot load, **Use Club as adviser** sits beside **Retry
 advice**.
 
 **Record suggested move** plays the suggestion. Another legal choice asks for
-confirmation. After a discard or pass, report other calls or choose **No other
-calls · continue**. Calls wait for higher-priority responses before committing.
-Chii asks for its lowest tile; the offered tile is recorded automatically for
-both your calls and opponents' calls. Undo and saved snapshots retain it.
-Pon/chii is followed by a discard without an extra draw. Your own riichi under
-1,000 points, which no agent advises, is recorded from **Declare riichi on a
-borrowed bet**, shown under the advice whenever your hand may declare one.
+confirmation, and so does a press on a tile of the hand, which records its
+discard, or on the ringed one the advice, a riichi too. After a discard or
+pass, report other calls or choose **No other calls · continue**. Calls wait
+for higher-priority responses before committing. Chii asks for its lowest tile;
+the offered tile is recorded automatically for both your calls and opponents'
+calls. Undo and saved snapshots retain it. Pon/chii is followed by a discard
+without an extra draw. Your own riichi under 1,000 points, which no agent
+advises, is recorded from **Declare riichi on a borrowed bet**, shown under the
+advice whenever your hand may declare one.
 
 For concealed or added kan, use the kan entry at the opponent-turn prompt.
 Resolve robbery before recording the additional indicator and replacement.

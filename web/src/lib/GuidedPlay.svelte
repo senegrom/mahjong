@@ -2,6 +2,7 @@
   import { onMount, onDestroy, tick, untrack } from 'svelte';
   import { PhysicalAnalysis, settle_physical } from '../wasm/riichi.js';
   import { isTrained } from './agents.js';
+  import { pressedMove } from './action-weights.js';
   import { TableAdviser } from './table-adviser.js';
   import { analysisOf } from './physical-position.js';
   import { PhysicalStore } from './physical-store.js';
@@ -206,7 +207,7 @@
     {#if !['setup', 'hand', 'dora'].includes(state.stage)}
       <div class="your-hand" role="group" aria-label="Your guided hand">
         <div class="hand-caption"><strong>Your hand</strong><span>{mine.riichi !== 'none' ? 'Riichi · ' : ''}{mine.furiten ? 'Passed win · furiten · ' : ''}{position.wall} live tiles left</span></div>
-        <div class="held-tiles">{#each hand as tile, i (i)}{@const choice = analysis?.choices.find(c => c.tile === tile && c.kind === 'discard')}
+        <div class="held-tiles">{#each hand as tile, i (i)}{@const choice = analysis && pressedMove(analysis, tile)}
           <HandTile {tile} size="small" dora={dora.includes(tile)} remaining={4 - counts.get(tile)} showRemaining={hints}
             drawn={tile === position.drawn && hand.lastIndexOf(tile) === i}
             selected={Boolean(analysis && ['discard', 'riichi'].includes(analysis.choice.kind) && analysis.choice.tile === tile)}

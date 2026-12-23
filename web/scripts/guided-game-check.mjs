@@ -91,6 +91,15 @@ async function openSaved(page, game) {
   await page.reload({ waitUntil: 'networkidle0' });
   await page.waitForSelector('.guided-controls:not(:disabled)'); await stage(page, game.state.stage);
 }
+/** East's guide, advised by Club, with the 9 characters drawn first: the hand is ready once they go. */
+function readyEast(points = 30000) {
+  let game = emptyGuided('club');
+  game.state.position.players[0].score = points;
+  game = guidedEvent(game, { type: 'setup' });
+  game.state.position.players[0].hand = parseTiles('123m456p789s1122z');
+  for (const event of [{ type: 'hand' }, { type: 'indicator', tile: '7z' }, { type: 'draw', tile: '9m' }]) game = guidedEvent(game, event);
+  return game;
+}
 async function loadScoringFixture(page, riichi = false) {
   let game = emptyGuided();
   const p = game.state.position;
@@ -307,6 +316,24 @@ try {
     await stage(page, 'responses');
     assert.deepEqual(await options(where), ['Your hand', 'Dora indicators', 'East discards']);
     assert.equal(await page.$eval(where, el => el.value), 'hand');
+    assert.deepEqual(page.problems, []);
+  });
+  await check('a press on the ringed tile records the riichi advised on it, and below 1,000 points a riichi is recorded on a borrowed bet', async context => {
+    const page = await open(context), questions = [];
+    page.on('dialog', dialog => { questions.push(dialog.message()); void dialog.accept(); });
+    const east = async () => (await saved(page)).state.position.players[0], question = 'Record this physical move: declares riichi on the 9 characters?';
+    await openSaved(page, readyEast()); await choice(page);
+    assert.equal(await page.$eval('.weight-row.best', el => el.dataset.choice), 'declares riichi on the 9 characters', 'Club advises riichi');
+    assert.equal(await page.$('.borrowed'), null);
+    await page.click('.held-tiles button.selected[data-tile="9m"]'); await stage(page, 'responses');
+    assert.deepEqual([(await east()).riichi, (await east()).score], ['double', 29000]);
+    // On 900 no agent offers it: the player's own is recorded beside the advice.
+    await openSaved(page, readyEast(900)); await choice(page);
+    assert.deepEqual(await page.$$eval('.weight-row', rows => rows.filter(row => /riichi/.test(row.dataset.choice)).length), 0);
+    await page.click('.borrowed summary');
+    await button(page, 'declares riichi on the 9 characters'); await stage(page, 'responses');
+    assert.deepEqual([(await east()).riichi, (await east()).score, (await saved(page)).state.position.riichi_sticks], ['double', -100, 1]);
+    assert.deepEqual(questions, [question, question]);
     assert.deepEqual(page.problems, []);
   });
   await check('mobile guided play offers every adviser and honours a saved trained preference', async context => {

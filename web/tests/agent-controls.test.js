@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { parse } from 'svelte/compiler';
 import { emptyPosition, withoutStaleDraw } from '../src/lib/physical-position.js';
+import { pressedMove } from '../src/lib/action-weights.js';
 
 function component(path) {
   const source = readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -141,6 +142,33 @@ test('watch alternative confirmation pauses autoplay, cancels safely, and applie
     state.confirm = () => { state.analysis = owner.analysis = {}; return true; };
     calls.length = 0; handler(choice);
     assert.deepEqual(calls, [false], 'a changed position invalidates the confirmation');
+  }
+});
+
+test('a press on the tile the agent would throw makes the agent\'s own move, a riichi too, in Watch and in a guided game', () => {
+  const move = (kind, tile) => ({ kind, tile, label: `${kind} ${tile}` });
+  const choices = [move('discard', '1m'), move('discard', '9p'), move('riichi', '1m'), move('riichi', '9p')];
+  const guided = component('../src/lib/GuidedPlay.svelte');
+  const tileOf = ast => find(ast.fragment, node => node.type === 'Component' && node.name === 'HandTile');
+  /** The move each mode's own press on `tile` puts to the player. */
+  const presses = {
+    Watch(analysis, tile) {
+      const pressed = [], given = tileOf(watch.ast).attributes.find(a => a.name === 'onclick').value.expression;
+      vm.runInContext(watch.source.slice(given.start, given.end), vm.createContext({ analysis, tile, pressedMove,
+        discardChoices: new Map(choices.slice(0, 2).map(choice => [choice.tile, choice])), chooseAlternative: choice => pressed.push(choice) }))();
+      return pressed[0];
+    },
+    'Guided play'(analysis, tile) {
+      const held = find(guided.ast.fragment, node => node.type === 'ConstTag' && node.declaration.declarations[0].id.name === 'choice').declaration.declarations[0].init;
+      return vm.runInContext(guided.source.slice(held.start, held.end), vm.createContext({ analysis, tile, pressedMove }));
+    },
+  };
+  for (const [mode, press] of Object.entries(presses)) {
+    const riichi = { choice: choices[3], choices }, plain = { choice: choices[1], choices };
+    assert.deepEqual(press(riichi, '9p'), choices[3], `${mode}: the ringed tile declares the riichi advised on it`);
+    assert.deepEqual(press(riichi, '1m'), choices[0], `${mode}: another tile is thrown as it is`);
+    assert.deepEqual(press(plain, '9p'), choices[1], `${mode}: and so is the ringed one where no riichi is advised`);
+    assert.deepEqual(press({ choice: { kind: 'tsumo' }, choices }, '9p'), choices[1], mode);
   }
 });
 
