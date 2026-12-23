@@ -194,13 +194,13 @@ function ensureWorker() {
     if (progress) {
       // While the network loads, a note about any request is the worker's
       // sign of life: a cancelled request's download serves the next one.
-      // Once it is loaded, the worker's notes only say again that the
-      // resident network is ready. Passing them on would replace the table's
-      // "… is thinking" with "network ready" on every later move, so they
-      // stop here; a worker replaced after a memory failure starts unloaded.
+      // The note that it is ready ends the loading words, so that the table
+      // says who is thinking. The worker says it again as it begins each
+      // later request, which goes no further than here; a worker replaced
+      // after a memory failure starts unloaded.
       if (!loaded) {
         if (ready) networkLoaded(); else { stillLoading(current); onLoading?.(progress); }
-        onProgress?.(progress);
+        onProgress?.(ready ? '' : progress);
       }
       // The worker says the network is ready as it begins each request, so
       // that request's own deadline runs from now: until now it waited for
@@ -226,6 +226,8 @@ function ensureWorker() {
 }
 
 export async function modelIsAvailable() {
+  // Loaded, it plays on whatever is stored or can be reached.
+  if (networkInWorker()) return true;
   try {
     // Offline, the runtime must be saved too, and only the service worker's
     // aiReady covers both. The opponent's worker can store the network by

@@ -53,6 +53,28 @@ test('offline, Trained is offered only when its runtime is saved as well as the 
   assert.equal(await online.modelIsAvailable(), true);
 });
 
+test('Trained is offered while the worker holds the network, whatever is stored or can be reached', async t => {
+  for (const [name, given] of [
+    ['offline, where nothing could be stored', { navigator: { onLine: false } }],
+    ['offline, with the network stored and its runtime not', { navigator: { onLine: false }, networkIsStored: async () => true, refreshOffline: async () => ({ coreReady: true, aiReady: false }) }],
+    ['online, nothing stored and the host silent', { AbortSignal, fetch: async () => { throw new DOMException('timed out', 'TimeoutError'); } }],
+  ]) await t.test(name, async t => {
+    let worker;
+    class Worker { constructor() { worker = this; } postMessage(message) { this.asked = message; } terminate() {} }
+    const api = policy({ Worker, ...given });
+    t.after(() => api.resetPolicy());
+    const move = api.analyzePolicy(new Float32Array(34), [1]);
+    await setImmediate();
+    assert.equal(await api.modelIsAvailable(), false, 'not while the worker only loads it');
+    worker.onmessage({ data: { id: worker.asked.id, progress: 'network ready', ready: true } });
+    worker.onmessage({ data: { id: worker.asked.id, action: 0 } });
+    await move;
+    assert.equal(await api.modelIsAvailable(), true);
+    api.resetPolicy();
+    assert.equal(await api.modelIsAvailable(), false, 'and not once it has gone');
+  });
+});
+
 // Run the real request coordinator with controllable downloads and responses.
 // A page plays one trained network, so every request names the same one.
 test('concurrent decisions share one worker and preserve a pending turn', async (t) => {
@@ -484,8 +506,8 @@ test('a loaded network reports nothing more, so the table goes on saying who is 
   t.after(() => api.resetPolicy());
   const move = async () => (await api.analyzePolicy(new Float32Array(34), Array.from({ length: 46 }, (_, i) => Number(i === 0 || i === 45)))).action;
   assert.equal(await move(), 45);
-  assert.deepEqual(notes.splice(0), ['loading the network', 'starting the network', 'network ready'],
-    'the first move shows the network loading');
+  assert.deepEqual(notes.splice(0), ['loading the network', 'starting the network', ''],
+    'the first move shows the network loading, and then who is thinking');
   assert.equal(await move(), 45);
   assert.equal(await move(), 45);
   // The table shows the latest note in place of "… is thinking" until the

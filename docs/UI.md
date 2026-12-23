@@ -314,7 +314,8 @@ for: the worker's own note while it loads the network, and otherwise where
 the network stands (`offline.network`), "downloading the trained network
 (59 MB) 37%" while its bytes arrive, the size being the played network's as
 it is fetched, or "waiting for another window to download the trained
-network". Nothing is said of a first visit's install, which the network does
+network". Once the worker holds the network, the prompt says who is thinking,
+as on every later move. Nothing is said of a first visit's install, which the network does
 not wait for, nor of the save's runtime, held at 99 while the opponents
 already play. Only the words are in the prompt's live region. How far the download has got stands beside them, outside it, so
 a screen reader hears the download once and not at every percent.
