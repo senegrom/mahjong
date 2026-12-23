@@ -16,6 +16,8 @@ import { componentLoader } from './fixtures/load-component.js';
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
 const component = componentLoader();
 const DecisionReplay = await component('DecisionReplay.svelte');
+// The hand's notes, whose policy worker a server render never asks.
+const Review = await componentLoader({ 'policy.js': 'data:text/javascript,export const analyzePolicy = () => {};' })('Review.svelte');
 const ReviewStepBar = await component('ReviewStepBar.svelte');
 const ReviewIndex = await component('ReviewIndex.svelte');
 
@@ -364,6 +366,41 @@ test("Trained AI's view gives each move as its tile or word, tagged as the hand 
   assert.ok(tables > 0, 'some decision compares what each move leaves');
 });
 
+/** The cells of a table's row, by the row's name: null where it has none. */
+const cellsOf = (html, name) => (html.match(/<tr[^>]*>(?:(?!<\/tr>)[^])*<\/tr>/g) ?? []).filter(row => text(/<th[^>]*>([^<]*)/.exec(row)?.[1] ?? '') === name)
+  .map(row => [...row.matchAll(/<td[^>]*>([^]*?)<\/td>/g)].map(([, cell]) => text(cell)))[0] ?? null;
+
+/** The tables of numbers of both reviews, the game's and the hand's notes',
+ * where the move played and the one advised measure as `played` and `advised`
+ * say, and are alike otherwise. */
+function bothTables(played, advised) {
+  const at = everyDecision.find(({ frame, decision }) => frame.view.phase === 'act' && decision.measures?.length >= 2
+    && decision.played_kind === 'discard' && decision.advised_kind === 'discard');
+  assert.ok(at, 'a turn whose two discards the review measured');
+  const [yours, theirs] = [played, advised].map(values => ({ kind: 'discard', shanten: 1, acceptance: 9, danger: 'quiet', dora: 0, ...values }));
+  const measures = [{ ...yours, tile: at.decision.played_tile }, { ...theirs, tile: at.decision.advised_tile }];
+  const entry = { ...at.entry, decisions: at.entry.decisions.map((each, step) => (step === at.step ? { ...each, measures } : each)) };
+  const note = { ...at.decision, agreed: false, reason: 'a trade of speed against value or safety', ...Object.fromEntries(
+    ['shanten', 'acceptance', 'danger', 'dora'].flatMap(name => [[`${name}_played`, yours[name]], [`${name}_advised`, theirs[name]]])) };
+  return [render(DecisionReplay, { props: { hand: entry, step: at.step } }).body, render(Review, { props: { notes: [note], adviser: 'club' } }).body];
+}
+
+test("a move that throws no tile, as a quad, is given a dash against a riichi, since a quad can be robbed, and both reviews' tables say every exposure alike", () => {
+  const words = { live: 'could deal in', safe: 'could not deal in', quiet: '—' };
+  for (const [played, advised] of [['quiet', 'live'], ['quiet', 'safe'], ['live', 'safe'], ['safe', 'live']]) {
+    for (const html of bothTables({ danger: played }, { danger: advised })) {
+      assert.deepEqual(cellsOf(html, 'Against the riichi'), [words[played], words[advised]], `${played}, ${advised}`);
+    }
+  }
+  for (const html of bothTables({}, {})) assert.equal(cellsOf(html, 'Against the riichi'), null, 'nobody in riichi');
+});
+
+test("both reviews' tables name a dora as thrown away, since the tile thrown is the one counted", () => {
+  for (const html of bothTables({ dora: 2 }, {})) assert.deepEqual(cellsOf(html, 'Dora thrown away'), ['2 han', 'nothing']);
+  for (const html of bothTables({}, { dora: 1 })) assert.deepEqual(cellsOf(html, 'Dora thrown away'), ['nothing', '1 han']);
+  for (const html of bothTables({}, {})) assert.equal(cellsOf(html, 'Dora thrown away'), null, 'no dora thrown');
+});
+
 test("where one of the last hand's rules made Trained AI's move, its view says so in the rule's line, and no column of What each move leaves repeats another's tile", () => {
   // The game's player calls every set, so never declares riichi: a turn of
   // theirs is made over as a riichi on the tile they threw, which a rule
@@ -390,6 +427,10 @@ test("where one of the last hand's rules made Trained AI's move, its view says s
   assert.doesNotMatch(thrown, /Both declared riichi/);
   // One column left, the player's, so no table.
   assert.doesNotMatch(thrown, /What each move leaves/);
+  // Nor beside a win passed up, which leaves no hand.
+  const won = view(ruled({ kind: 'tsumo', tile: null, label: 'wins by self-draw' }, { ruled: null, judgement: { stage: 'move', flagged: true }, played_kind: 'discard',
+    measures: [{ kind: 'discard', tile, ...numbers }, { kind: 'tsumo', tile: null, ...numbers, shanten: -1, acceptance: 0 }] }));
+  assert.doesNotMatch(won, /What each move leaves/);
   // Another tile has a column of its own.
   const heads = markup => [...(/<details class="numbers[^"]*"[^>]*>([^]*?)<\/details>/.exec(markup)?.[1] ?? '')
     .matchAll(/<th scope="col"[^>]*>([^<]*)/g)].map(match => match[1]).filter(Boolean);

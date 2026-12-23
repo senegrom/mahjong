@@ -4,7 +4,7 @@
   import ReviewPreference from './ReviewPreference.svelte';
   import { tileWords } from './tiles.js';
   import { analyzePolicy } from './policy.js';
-  import { agreement } from './game-review.js';
+  import { agreement, dangerWords } from './game-review.js';
   import { reviewWithStrong } from './review-policy.js';
   import { fromWaiting, land, pressedByKeyboard, reviewFallbackNote, waitingNote } from './ui.js';
   import { trainedName } from './trained-network.js';
@@ -55,7 +55,9 @@
       return notes.map((note, index) => ({ ...note, forced: engine.review_choices(index).length === 1 }));
     } catch { return notes; }
   });
-  let activeNotes = $derived(reviewer === 'strong' ? trainedNotes ?? [] : clubNotes);
+  // Each decision by its number in the hand, one to the hand's last, which
+  // the filter leaves as it is: the number the review of the game gives it.
+  let activeNotes = $derived((reviewer === 'strong' ? trainedNotes ?? [] : clubNotes).map((note, index) => ({ ...note, number: index + 1 })));
   // A first Trained review can be what downloads the network.
   let download = $derived(waitingNote(workerNote, offline, { held }));
 
@@ -126,8 +128,10 @@
     // again.
     let asking = untrack(() => onask());
     const stopAsking = () => { asking?.(); asking = null; };
+    // An only move is not asked about, as in the review of the game: a hand
+    // in riichi is mostly those, and each cost a phone seconds.
     void reviewWithStrong(owner, source, analyzePolicy, {
-      signal: abort.signal, onProgress: count => { if (!abort.signal.aborted) completed = count; },
+      signal: abort.signal, skipForced: true, onProgress: count => { if (!abort.signal.aborted) completed = count; },
     }).then(rows => {
       if (abort.signal.aborted) return;
       cached = { source, engine: owner, rows };
@@ -222,7 +226,7 @@
         <li class:agreed={note.agreed && !hiding}>
           {#if note.call_tile}<p class="call-context">Response to <Tile tile={note.call_tile} size="tiny" dora={hints && (note.dora_types ?? []).includes(note.call_tile)} /> from {note.call_from}</p>{/if}
           <div class="moves">
-            <span class="turn">{note.turn}</span>
+            <span class="number">{note.number}</span>
             <span class="played">
               {#if note.played_tile}
                 <Tile tile={note.played_tile} size="small" dora={hints && (note.dora_types ?? []).includes(note.played_tile)} />
@@ -276,17 +280,13 @@
                 {#if note.danger_played !== 'quiet' || note.danger_advised !== 'quiet'}
                   <tr>
                     <th scope="row">Against the riichi</th>
-                    <td class:worse={note.danger_played === 'live'}>
-                      {note.danger_played === 'live' ? 'could deal in' : 'could not deal in'}
-                    </td>
-                    <td>
-                      {note.danger_advised === 'live' ? 'could deal in' : 'could not deal in'}
-                    </td>
+                    <td class:worse={note.danger_played === 'live'}>{dangerWords(note.danger_played)}</td>
+                    <td>{dangerWords(note.danger_advised)}</td>
                   </tr>
                 {/if}
                 {#if note.dora_played || note.dora_advised}
                   <tr>
-                    <th scope="row">Worth as dora</th>
+                    <th scope="row">Dora thrown away</th>
                     <td class:worse={note.dora_played > note.dora_advised}>
                       {note.dora_played === 0
                         ? 'nothing'
@@ -449,7 +449,7 @@
   }
 
   /* Half the ivory was 4.4 to 1 on the dark theme's list; 0.6 is 5.8. */
-  .turn {
+  .number {
     font-variant-numeric: tabular-nums;
     opacity: 0.6;
     min-width: 1.4em;

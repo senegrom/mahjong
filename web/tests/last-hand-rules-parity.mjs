@@ -5,7 +5,7 @@
 // neural/all_last.py's dama around that, and neural/late_rules.py's
 // silent-last outermost, as the ruler nests them, through zoo.choose_in_mortal_space
 // with the reach's tile previewed, greedy, with skip_forced off, as the page's
-// opponents, adviser and hand's notes ask, and on, as the game's review asks.
+// opponents and adviser ask, and on, as both reviews ask.
 // No wasm and no network: a question is answered with the logits Python was
 // given, made weights as the worker makes them (policyWeights).
 //
@@ -21,10 +21,10 @@
 // 3. The adviser (agents.js), skip_forced off: the move advised is the one
 //    Python plays, translated as a riichi only where it is one, asking what
 //    the layer asks, and the advice is refused where Python refuses.
-// 4. The review (review-policy.js): the game's review, in batches of eight
-//    with skip_forced on, and the hand's notes, a decision at a time with it
-//    off, advise the move Python plays with the rules that fired, asking what
-//    the layer asks, and stop where Python refuses.
+// 4. The review (review-policy.js): the game's review, in batches of eight,
+//    and the hand's notes, a decision at a time, both with skip_forced on, and
+//    a review with it off, advise the move Python plays with the rules that
+//    fired, asking what the layer asks, and stop where Python refuses.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -147,8 +147,8 @@ for (const skipForced of SETTINGS) {
   for (const [name, least] of Object.entries(fixture.minimum)) {
     assert.ok(counts[name] >= least, `${settingName(skipForced)}: ${counts[name]} cases of ${name}, fewer than ${least}`);
   }
-  // Each case alone, as an opponent, the adviser or the hand's notes asks, or
-  // the review a decision at a time: the questions it asks, one a request.
+  // Each case alone, as an opponent or the adviser asks, or with skip_forced
+  // on the hand's notes: the questions it asks, one a request.
   for (const [at, item] of cases.entries()) {
     const want = item.expected[setting];
     for (const [question, hesitant] of [['first', item.hesitant[0]], ['preview', item.hesitant[1]]]) {
@@ -299,15 +299,15 @@ function noteOf(at) {
   return { turn: 0, played: choice.label, played_kind: choice.kind, played_tile: choice.tile };
 }
 
-// 4. Each case as the review asks it: with skip_forced on, as the game's
-// review asks, in batches of eight, their requests as the layer's groups'
-// above; with it off, as the hand's notes ask, a decision at a time. A
-// refusal stops a review, as it stops a batch in Python, so the cases Python
-// refuses are reviewed alone.
-for (const skipForced of SETTINGS) {
-  const setting = Number(skipForced), how = skipForced ? 'in the game\'s review' : 'in the hand\'s notes';
+// 4. Each case as the reviews ask it, with skip_forced on: the game's in
+// batches of eight, their requests as the layer's groups' above, and the
+// hand's notes a decision at a time; and so with it off. A refusal stops a
+// review, as it stops a batch in Python, so the cases Python refuses are
+// reviewed alone.
+for (const [how, skipForced, size] of [['in the game\'s review', true, 8], ['in the hand\'s notes', true, 1], ['in a review of every move', false, 1]]) {
+  const setting = Number(skipForced);
   const review = (group, ask) => reviewWithStrong(reviewEngine(group), group.map(noteOf),
-    async (planes, mask) => (await ask([{ planes, mask }]))[0], skipForced ? { skipForced, batch: { size: () => 8, analyze: ask } } : {});
+    async (planes, mask) => (await ask([{ planes, mask }]))[0], { skipForced, batch: size > 1 ? { size: () => size, analyze: ask } : null });
   const played = cases.flatMap((item, at) => (item.expected[setting].refused ? [] : [at]));
   const { requests, ask } = asker();
   const rows = await review(played, ask);
@@ -318,8 +318,7 @@ for (const skipForced of SETTINGS) {
     assert.deepEqual(row.ruled?.rules ?? [], want.rules, `${label}: the rules that fired`);
   }
   const asks = at => cases[at].expected[setting].asks;
-  const groups = skipForced ? Array.from({ length: Math.ceil(played.length / 8) }, (_, group) => played.slice(8 * group, 8 * group + 8))
-    : played.map(at => [at]);
+  const groups = Array.from({ length: Math.ceil(played.length / size) }, (_, group) => played.slice(size * group, size * group + size));
   assert.deepEqual(requests, groups.flatMap(group => fixture.questions.map(question => group.filter(at => asks(at).includes(question))
     .map(at => ({ at, question }))).filter(request => request.length)), `${how}: the requests`);
   for (const [at, item] of cases.entries()) {

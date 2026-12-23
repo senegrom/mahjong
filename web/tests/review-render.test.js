@@ -4,12 +4,17 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { parse } from 'svelte/compiler';
 import { render } from 'svelte/server';
+import init, { Game } from '../src/wasm/riichi.js';
 import { readBeliefs } from '../src/lib/beliefs.js';
 import { Asking } from '../src/lib/game-review.js';
 import { anyGate, countedBatches } from '../src/lib/review-insight-policy.js';
+import { reviewWithStrong } from '../src/lib/review-policy.js';
+import { MatchSession } from '../src/lib/session.js';
 import { reviewFallbackNote } from '../src/lib/ui.js';
 import { componentLoader } from './fixtures/load-component.js';
 import { text } from './fixtures/markup-text.js';
+
+await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
 
 // Render the production components, substituting only the browser-only
 // policy worker (SSR never executes the analysis effect).
@@ -32,6 +37,43 @@ test('a missed ron shows the offered tile and responder advice without invented 
   assert.match(html, /wins on the discard/);
   assert.match(html, /the adviser would take the available win/);
   assert.doesNotMatch(html, /<table|Hand left|Tiles that improve it/);
+});
+
+test('a self-draw win passed up is explained as a missed ron is, and a riichi left undeclared on the same tile as that, with no table beside either', () => {
+  // The engine's own notes of a hand whose player follows Club, but throws
+  // on past a self-draw win, and throws a riichi's tile undeclared.
+  const match = new MatchSession(Game, 1, 'club');
+  let notes;
+  try {
+    match.advance(false);
+    while (!match.engine.hand_is_over()) {
+      const advised = match.engine.agent_pick('club');
+      const thrown = { tsumo: match.view.seats[0].drawn, riichi: advised.tile }[advised.kind];
+      match.apply({ type: 'choose', kind: thrown ? 'discard' : advised.kind, tile: thrown ?? advised.tile ?? null });
+      match.advance(false);
+    }
+    notes = match.engine.review();
+  } finally { match.dispose(); }
+  const differing = notes.filter(note => !note.agreed);
+  const won = differing.filter(note => note.advised === 'wins by self-draw');
+  const silent = differing.filter(note => note.advised === `declares riichi on ${note.played.replace('discards ', '')}`);
+  assert.ok(won.length && silent.length, JSON.stringify(differing.map(note => [note.played, note.advised])));
+  for (const [kind, reason] of [[won, 'the adviser would take the available win'], [silent, 'the adviser would declare riichi']]) {
+    for (const note of kind) {
+      const html = review([note]);
+      assert.match(html, new RegExp(`<p class="why[^"]*">${reason}</p>`), note.advised);
+      assert.doesNotMatch(html, /<table|Hand left/, note.advised);
+    }
+  }
+  // Nothing else differs, though Club, asked again, drew another of two tiles
+  // that nothing it counts tells apart: that one is as good, and matched.
+  assert.equal(differing.length, won.length + silent.length);
+  const even = notes.filter(note => note.agreed && note.played !== note.advised);
+  assert.ok(even.length, 'two tiles as good');
+  for (const note of even) {
+    assert.equal(note.reason, "as good as the adviser's move");
+    assert.match(review([note]).replace(/\s+/g, ' '), /1 of 1 decision matched Club\./);
+  }
 });
 
 test('turn action reviews retain their readiness and improvement comparisons', () => {
@@ -291,6 +333,32 @@ test("the hand's notes shut the review's gate before their first question, and o
   }
 });
 
+test("the hand's notes ask Trained AI nothing about a move that was the only one, and still say it was", async () => {
+  // A hand whose player declares riichi, after which each draw has to go.
+  const match = new MatchSession(Game, 1, 'club'), opened = mask => Array.from(mask).filter(Boolean).length;
+  try {
+    match.advance(false);
+    while (!match.engine.hand_is_over()) {
+      const advised = match.engine.agent_pick('club');
+      match.apply({ type: 'choose', kind: advised.kind, tile: advised.tile ?? null });
+      match.advance(false);
+    }
+    const { engine } = match, notes = engine.review(), only = notes.map((_, index) => opened(engine.review_mask_mortal(index)) === 1);
+    assert.ok(only.filter(Boolean).length >= 3, `${only.filter(Boolean).length} only moves`);
+    const asked = [], asking = askingNotes(new Asking(), { notes, engine, reviewWithStrong, analyzePolicy: async (_planes, mask) => {
+      asked.push(opened(mask));
+      const best = mask.lastIndexOf(1);
+      return { action: best, weights: Array.from(mask, (open, move) => Number(move === best)) };
+    } });
+    asking.run();
+    while (asking.context.reviewing) await turn();
+    assert.equal(asking.context.failure, '');
+    assert.deepEqual(asking.context.trainedNotes.map(note => note.forced), only);
+    assert.equal(asking.context.completed, notes.length, 'counted through to the last decision all the same');
+    assert.ok(asked.length && asked.every(count => count > 1), `moves open at each question: ${asked.join(' ')}`);
+  } finally { match.dispose(); }
+});
+
 test("the page gives the review of the game so far the gate that the hand's notes, the review's reasoning and a batch with the worker shut, and counts its batches with the reasoning's passes", async () => {
   // The page's own wiring, from its source: what it tells the notes to call
   // as they begin to ask, the gate it gives the review and what the review's
@@ -417,6 +485,14 @@ test("the line that says Trained AI is reviewing never changes as the review goe
   const line = find(parse(reviewSource, { modern: true }).fragment, node => node.type === 'RegularElement'
     && node.attributes.some(attribute => attribute.name === 'data-review-progress'));
   assert.equal(reviewSource.slice(line.fragment.nodes[0].start, line.fragment.nodes.at(-1).end), '{progress}', 'the status line holds the words alone');
+});
+
+test("each decision is numbered by its place among the hand's, as the review of the game numbers it, and not by the table's discards or by its place in the list", () => {
+  // Of a hand's five decisions the second and the fourth differ, and are the
+  // only two listed. The table's discards had come to 6 and 60 by then.
+  const [differs] = differing, agrees = { ...differs, agreed: true };
+  const html = review([agrees, { ...differs, turn: 6 }, agrees, { ...differs, turn: 60 }, agrees]);
+  assert.deepEqual([...html.matchAll(/<span class="number[^"]*">([^<]*)<\/span>/g)].map(([, number]) => number), ['2', '4']);
 });
 
 test("an only move is left out of the count of decisions matched, as the review of the game leaves it out, and its line says so in place of an answer", () => {

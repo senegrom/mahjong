@@ -5,7 +5,7 @@
   import MatchTable from './app/MatchTable.svelte';
   import PlayerHand from './app/PlayerHand.svelte';
   import { groupPolicyChoices, sameMove } from './action-weights.js';
-  import { decisionInBrief, decisionKey, moveToken, seatNotes } from './game-review.js';
+  import { dangerWords, decisionInBrief, decisionKey, moveToken, seatNotes } from './game-review.js';
   import { TAG_SAID, callLabel, callTiles, fromWaiting, percent, pressedByKeyboard, quadOnOffer } from './ui.js';
   import { SEAT_NAMES as NAMES } from './tiles.js';
   import { ruleLine } from './trained-move.js';
@@ -164,14 +164,15 @@
   // a move that throws the tile of a column before it, a riichi beside the
   // plain discard of its tile, as where a rule threw undeclared the tile the
   // player declared riichi on: the review measures the tile thrown, so the
-  // column would repeat the other's numbers.
+  // column would repeat the other's numbers. Nor does a win: it leaves no
+  // hand to compare.
   const thrown = move => (['discard', 'riichi'].includes(move.kind) ? move.tile : null);
   let compared = $derived(!shown ? [] : [
     { move: played, title: 'You' },
     ...(now && !sameMove(now, played) && !sameMove(now, advised) ? [{ move: now, title: 'Now' }] : []),
     ...(!sameMove(advised, played) ? [{ move: advised, title: 'Trained AI' }] : []),
   ].map(entry => ({ ...entry, measure: shown.measures?.find(measure => sameMove(measure, entry.move)) ?? null }))
-    .filter(entry => entry.measure)
+    .filter(entry => entry.measure && entry.move.kind !== 'tsumo')
     .filter((entry, at, kept) => !thrown(entry.move) || !kept.slice(0, at).some(other => thrown(other.move) === thrown(entry.move))));
 
   function marked(choice) {
@@ -251,11 +252,10 @@
               <tr><th scope="row">Hand left</th>{#each compared as entry (entry.title)}<td>{fromWaiting(entry.measure.shanten)}</td>{/each}</tr>
               <tr><th scope="row">Tiles that improve it</th>{#each compared as entry (entry.title)}<td>{entry.measure.acceptance}</td>{/each}</tr>
               {#if compared.some(entry => entry.measure.danger !== 'quiet')}
-                <!-- A move that discards nothing, a win or a quad, is not read against the riichi. -->
-                <tr><th scope="row">Against the riichi</th>{#each compared as entry (entry.title)}<td class:worse={entry.measure.danger === 'live'}>{{ live: 'could deal in', safe: 'could not deal in' }[entry.measure.danger] ?? '—'}</td>{/each}</tr>
+                <tr><th scope="row">Against the riichi</th>{#each compared as entry (entry.title)}<td class:worse={entry.measure.danger === 'live'}>{dangerWords(entry.measure.danger)}</td>{/each}</tr>
               {/if}
               {#if compared.some(entry => entry.measure.dora)}
-                <tr><th scope="row">Worth as dora</th>{#each compared as entry (entry.title)}<td>{entry.measure.dora ? `${entry.measure.dora} han` : 'nothing'}</td>{/each}</tr>
+                <tr><th scope="row">Dora thrown away</th>{#each compared as entry (entry.title)}<td>{entry.measure.dora ? `${entry.measure.dora} han` : 'nothing'}</td>{/each}</tr>
               {/if}
             </tbody>
           </table>

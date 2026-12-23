@@ -520,6 +520,15 @@ rules do, under "by rule": "In South 4, the last hand, Trained AI skips riichi
 where every win keeps it first or none could lift it off last, and declines a
 win that would leave it last."
 
+With Club as the adviser, a decision where the player chose otherwise gives
+Club's reason and, for a turn, a table of what each of the two moves left.
+Where Club would have won, or would have declared riichi on the very tile the
+player threw, the reason says that and nothing else ("the adviser would take
+the available win", "the adviser would declare riichi"), with no table: a win
+leaves no hand to compare, and the same tile leaves the same one. A tile that
+nothing Club counts tells from its own, between which it draws lots, counts as
+matched and is said to be "as good as the adviser's move".
+
 A decision with one legal move, as every discard after a riichi is, was no
 choice. Its line says **Only move** in place of an adviser's answer, whichever
 adviser reviews and whether or not the answers are kept back, and it is left
@@ -527,11 +536,14 @@ out of the decisions matched, as the review of the game leaves it out of its
 own figure, so that the two give a hand the same one. The count then says what
 it counts ("1 of 4 decisions with a choice matched Club.", under **Every
 decision (13)**); a hand without such a move reads as before ("13 of 14
-decisions matched Trained AI 0.1.3000."). Trained AI's notes say which moves
-were the only ones; Club's do not, so the page asks the engine how many moves
-were open at each, while the hand is still there to ask.
+decisions matched Trained AI 0.1.3000."). Trained AI is not asked about an only
+move, here as in the review of the game. Its notes say which moves were the
+only ones; Club's do not, so the page asks the engine how many moves were open
+at each, while the hand is still there to ask.
 
-The decisions are a list, which says so in so many words, since Safari does
+The decisions are numbered one to the hand's last, as the review of the game
+numbers them, whichever of them the filter leaves out. They are a list, which
+says so in so many words, since Safari does
 not tell VoiceOver that a list drawn without markers is one. It scrolls in a
 box of its own, at most 42% of the screen tall, and nothing in it takes focus,
 so the box itself does, named "decisions", for a keyboard to scroll it: Safari
@@ -867,9 +879,10 @@ start, says what the filter now keeps ("59 decisions where Trained AI differed,
 46 of them flagged.") and goes quiet once focus leaves the filter, or once the
 hands reviewed since have changed the counts it gave, so it never stays to say
 a count the list has outgrown. The filter is what Previous and Next step
-through, and is kept as the player leaves it with the other preferences
-(`reviewFilter`), in the next game and after a reload. On a screen 1100 pixels
-wide and 600 high or more (`REVIEW_WIDE`) the list is a column of its own, 300
+through once a hand is reviewed, and is kept as the player leaves it with the
+other preferences (`reviewFilter`), in the next game and after a reload. On a
+screen 1100 pixels wide and 600 high or more (`REVIEW_WIDE`) the list is a
+column of its own, 300
 pixels wide, on the left of the decision, which comes first in the page, so
 that Tab reaches Previous and Next before the list; the column stays on the
 screen as the decision is scrolled, scrolls on its own, and is headed "Hands"
@@ -1009,9 +1022,10 @@ hand's rules do. For a turn, "What each move leaves", folded until it is
 opened, sets out what each of the two moves leaves, a column each ("You",
 "Trained AI") where the review measured it, counted as the hand review counts
 it: the hand left, the unseen tiles that improve it, whether the tile could
-deal into a declared riichi, and its worth as dora (the engine's
-`review_measure`). A move that throws the tile of a column before it, a
-riichi beside the plain discard of its tile, has no column, since its numbers
+deal into a declared riichi (a dash for a quad, which can be robbed; the hand
+review says it in the same words), and the dora thrown away with it (the
+engine's `review_measure`). A move that throws the tile of a column before it,
+a riichi beside the plain discard of its tile, has no column, since its numbers
 would be the same, and the table, needing two, is then not shown. It stays
 open or folded as the player leaves it. Nothing is played on from any
 decision, and the saved match is never touched.
@@ -1063,7 +1077,8 @@ its changes did of how many were tried ("A faster hand (7 of 7 tried): if
 your white dragon had been a 2 circles (your hand a step closer to waiting
 and one safe tile fewer): your west wind 99.6%, the 7 characters 0.2%."), and
 what moved nothing ("Not moved by the score (±16,000) or the round."); or the
-pair that does ("No single change does it. Two together: …"); or "Nothing
+pair that does ("No single change does it. Two together: …"), a score or a
+round it names then left out of what moved nothing; or "Nothing
 asked makes it throw your west wind." with the nearest change. The search
 judges a changed table by the network's own answer, so one where a last-hand
 rule would decide, a riichi any of whose tiles would keep the player first or
@@ -1125,7 +1140,11 @@ tile to press, every other move a button under the hand in play's words
 as **Now**: in the step bar ("You [R] 2.0% · Now [8s] 95.5% · Trained AI [8s]
 95.5%"), over its tile, in the step's line, in Trained AI's view and, where it
 is neither move and the review measured it, in a column of "What each move
-leaves" between "You" and "Trained AI". With the second on, the three
+leaves" between "You" and "Trained AI". A riichi picked where Trained AI's move
+is one too is weighed by its tile, and Trained AI's with it ("You [1p] 0.4% ·
+Now Riichi [1p] 5.0% · Trained AI Riichi [4p] 90.0%, given riichi"): the
+declaration's weight is every tile's alike, and would call the wrong tile as
+good as Trained AI's. With the second on, the three
 opponents' tiles lie face down in their racks at every decision, the same size,
 the drawn tile's gap kept, named "South's tiles, Right (Club), face down" and
 nothing more, until the decision is revealed; where only they are kept back the
@@ -1154,7 +1173,10 @@ third of it. **Previous** and **Next** go to the decision the filter keeps
 before or after the one on show, across hands, from wherever the one on show
 is, the filter's or not; they are named for the filter ("Next flagged
 decision", "Next decision where Trained AI differed", "Next decision") and
-disabled only at the two ends of the game so far. While the hand on show is
+disabled where the filter keeps nothing further on. Of a hand not reviewed, as
+none ever is without the network, no decision is known to be flagged or to
+differ, so from one of those, and until any hand is reviewed, they go through
+every one, whatever the filter, and are named so. While the hand on show is
 being reviewed, the flagged and the differing decisions hold nothing of it yet,
 so Next waits for its answers rather than passing over them: it is said to be
 disabled and drawn so, but keeps focus (`aria-disabled`), so that a player who

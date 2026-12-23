@@ -73,6 +73,12 @@ export const SLOW_MS = 500;
  * game has a name of its own. */
 export const handName = view => `${SEAT_NAMES[view.round] ?? view.round} ${view.kyoku}${view.counters ? ` · ${view.counters} honba` : ''}`;
 
+const DANGER_WORDS = Object.freeze({ live: 'could deal in', safe: 'could not deal in' });
+/** How a move stood against a riichi, as the hand's notes and the game's
+ * review both say it. A move that throws no tile is not read against the
+ * riichi: a quad has a dash, since it can be robbed. */
+export const dangerWords = danger => DANGER_WORDS[danger] ?? '—';
+
 /** A match's hands, scanned as far as the match is saved, and on from there
  * each time it is saved later (`on`), on one session of the match played from
  * its first deal: the table at each of the player's decisions, every
@@ -490,8 +496,12 @@ export class MatchReview {
   }
   get decisions() { return this.hands.flatMap(hand => hand.decisions ?? []); }
   get complete() { return this.hands.every(hand => hand.status === 'done'); }
-  /** Decisions still to ask about: those of the hands not yet done. */
-  get remaining() { return this.hands.filter(hand => hand.status !== 'done').reduce((sum, hand) => sum + hand.frames.length, 0); }
+  /** Decisions still to judge: those of the hands not yet done, less those
+   * judged already of the hand under review. A hand stopped begins again. */
+  get remaining() {
+    return this.hands.filter(hand => hand.status !== 'done')
+      .reduce((sum, hand) => sum + hand.frames.length - (hand.status === 'reviewing' ? hand.done : 0), 0);
+  }
   /** The time a position where the review's batches run now: the one
    * measured there (timed), and none where they have moved since, to the
    * graphics card or back from it, until a batch is measured there. Whoever
@@ -868,16 +878,18 @@ export function moveToken(kind, tile) {
 }
 
 /** A move's weight as the review states it beside Trained AI's choice, and
- * whether it is `given` riichi. Where the player and Trained AI both declared
+ * whether it is `given` riichi. Where Trained AI and the player both declared
  * riichi, a decision is judged on the tile (`judgement`), so a riichi there
- * is weighed by its tile given the declaration; otherwise every move by its
+ * is weighed by its tile given the declaration, and so it is where the player
+ * declared by their `pick`, which the declaration's weight would call as good
+ * as Trained AI's whatever its tile; otherwise every move is weighed by its
  * own weight, a riichi by the declaration's. The weight is null where
  * Trained AI gave the move none, and where one of the last hand's rules made
  * the move Trained AI chose, which is then `rule`: its weight did not choose
  * it. */
-export function moveWeight(decision, move) {
+export function moveWeight(decision, move, pick = null) {
   if (decision.ruled && sameMove(move, { kind: decision.advised_kind, tile: decision.advised_tile })) return { weight: null, given: false, rule: true };
-  const given = move.kind === 'riichi' && decision.played_kind === 'riichi' && decision.advised_kind === 'riichi';
+  const given = move.kind === 'riichi' && decision.advised_kind === 'riichi' && [decision.played_kind, pick?.kind].includes('riichi');
   const choice = decision.weighted?.find(entry => sameMove(entry, move));
   const weight = given ? choice?.conditionalWeight : choice?.weight;
   return { weight: Number.isFinite(weight) ? weight : null, given };
@@ -896,7 +908,7 @@ export function stepSaid({ hand, step, decision = null, hidden = false, pick = n
   const frame = hand.frames[step], played = frame.played;
   const weighed = move => {
     if (!decision || decision.forced || hidden) return '';
-    const { weight, given, rule } = moveWeight(decision, move);
+    const { weight, given, rule } = moveWeight(decision, move, pick);
     if (rule) return ruleSaid(decision.ruled);
     return weight === null ? '' : `, ${percent(weight)}${given ? ' given riichi' : ''}`;
   };

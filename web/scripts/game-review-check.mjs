@@ -35,7 +35,10 @@
  * The filter keeps the flagged decisions, those where Trained AI differed or
  * every one, saying how many each holds; Next and Previous visit only what it
  * keeps, a decision it leaves out stays shown, dim, and the filter is kept
- * across a reload. A list the player opens or folds stays as they left it:
+ * across a reload. Until a hand is reviewed, and so without the network, they
+ * go through every decision instead, on a wide screen and a phone, and then
+ * keep to the filter from where the player is. A list the player opens or
+ * folds stays as they left it:
  * the folded list, which shows the line on show as it opens, as steps are
  * pressed by touch and by keyboard while later hands are reviewed, focus
  * staying on the line pressed; a slow device's list, which opens by itself
@@ -1767,6 +1770,66 @@ try {
     const [hand, step] = (await page.$eval(`${rail} [aria-current="step"]`, item => item.dataset.stepTo)).split(':').map(Number);
     assert.ok(hand > target || (hand === target && step > 0), `Next goes on, to ${hand}:${step}`);
     assert.deepEqual(page.errors, []);
+  });
+
+  await cases.check('until a hand is reviewed, and so without the network, Previous and Next go through every decision whatever the filter, and once one is they keep to the filter from where the player is, on a wide screen and a phone', async () => {
+    const last = hands.findLast(hand => hand.frames.length), before = hands.findLast(hand => hand.index < last.index && hand.frames.length);
+    assert.ok(last.frames.length > 2, 'the final hand has decisions to step through');
+    /** Where the review is, its two buttons, the filter pressed and the
+     * decisions the list flags, all read at once. */
+    const state = page => page.evaluate(() => {
+      const review = document.querySelector('[data-game-review]'), button = which => review.querySelector(`[data-steps] [data-${which}]`);
+      const said = element => ({ name: element.getAttribute('aria-label'), live: !element.disabled && element.getAttribute('aria-disabled') !== 'true' });
+      return { place: review.querySelector('[data-step]').textContent, previous: said(button('previous')), next: said(button('next')),
+        filter: review.querySelector('[data-filter-option][aria-pressed="true"]').textContent.trim(),
+        flagged: [...review.querySelectorAll('[data-review-index] [data-flagged]')].map(item => item.dataset.flagged.split(':').map(Number)) };
+    });
+    const every = { previous: { name: 'Previous decision', live: true }, next: { name: 'Next decision', live: true } };
+    const button = which => `[data-game-review] [data-steps] [data-${which}]`;
+    for (const [width, height] of [[1100, 900], [390, 844]]) {
+      const at = `at ${width}x${height}`;
+      // Out of reach: the review opens on the flagged decisions, of which it
+      // knows none, on the final hand, and steps on through it and back into
+      // the hand before.
+      let page = await openPage(width, height, { network: false });
+      await page.$eval('.standings [data-review-game]', element => element.click());
+      await page.waitForFunction(() => document.activeElement?.id === 'game-review-title', { timeout: 5000 });
+      assert.deepEqual(await state(page), { place: placeOf(last, 0), ...every, filter: 'Flagged (0)', flagged: [] }, at);
+      await press(page, button('next'));
+      await onPlace(page, last, 1);
+      await press(page, button('next'));
+      await onPlace(page, last, 2);
+      for (const [hand, step] of [[last, 1], [last, 0], [before, before.frames.length - 1]]) {
+        await press(page, button('previous'));
+        await onPlace(page, hand, step);
+      }
+      assert.ok(await overflow(page), `the review fits ${at}`);
+      await shot(page, `game-review-unreviewed-${width}x${height}`);
+      assert.deepEqual(page.errors, []);
+      await closePage(page);
+
+      // Within reach, each batch a second and a half late: a step on by
+      // keyboard while the first hand is under review.
+      page = await openPage(width, height, { answerDelay: 1500 });
+      await reviewWholeGame(page);
+      await page.waitForSelector(`[data-review-index] [data-hand="${last.index}"][data-status="reviewing"]`, { timeout: 60000 });
+      await page.focus(button('next'));
+      await page.keyboard.press('Enter');
+      await onPlace(page, last, 1);
+      assert.deepEqual(await state(page), { place: placeOf(last, 1), ...every, filter: 'Flagged (0)', flagged: [] }, `under review ${at}`);
+      // Reviewed, the decision on show stays, and the buttons go to the
+      // flagged decisions either side of it, or nowhere, focus on one of them
+      // or on the heading, never on the page.
+      await page.waitForSelector(`[data-review-index] [data-hand="${last.index}"][data-status="done"]`, { timeout: 300000 });
+      await settle(page);
+      const now = await state(page), after = ([hand, step]) => hand - last.index || step - 1;
+      assert.equal(now.place, placeOf(last, 1), `the player's place kept ${at}`);
+      assert.deepEqual([now.previous, now.next], [{ name: 'Previous flagged decision', live: now.flagged.some(place => after(place) < 0) },
+        { name: 'Next flagged decision', live: now.flagged.some(place => after(place) > 0) }], `${at}: ${JSON.stringify(now)}`);
+      assert.notEqual(await focusedName(page), 'the page', at);
+      assert.deepEqual(page.errors, []);
+      await closePage(page);
+    }
   });
 
   await cases.check("the review's two settings are offered in Options and, from tablet width, in the review's header, the same settings in both, kept across a reload, and on a phone in the settings alone", async () => {

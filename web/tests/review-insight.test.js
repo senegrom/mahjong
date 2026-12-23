@@ -7,7 +7,7 @@ import { MARGIN_FLOOR, PASS, applyEdits, changesMeet, explainWhy, firstHandGives
   singleEdits, tablesAtMost, tablesFirstAsked, visibleCounts, whatWouldChangeItsMind } from '../src/lib/review-insight.js';
 import { RULE_DECIDES, trainedAsk } from '../src/lib/review-insight-policy.js';
 import { WEIGHT_BOUND, agreement } from '../src/lib/webgpu.js';
-import { saidLines, saidOfChange, searchWhereOnly, standInAsk, standInQuestion } from './fixtures/insight-panel.js';
+import { saidLines, saidOfChange, searchNearest, searchWhereOnly, standInAsk, standInQuestion } from './fixtures/insight-panel.js';
 import { planesDigest, recordedAsk, recordedQuestions } from './fixtures/recorded-insight.js';
 import { mirroringNetwork } from './fixtures/renamed-planes.js';
 import { clubAdvisedGame, eachDecision, reviewCheckGame } from './fixtures/review-check-game.js';
@@ -43,7 +43,7 @@ const PANELS = {
     'Not moved by the score (±16,000) or the round.',
   ],
   's3-4': [
-    'Why: Against North\'s riichi your 7 characters is a tile with no suji; Trained AI\'s white dragon cannot deal in. Trained AI puts 98.3% on tiles that cannot deal in. If North had not declared riichi: the 1 circles 39.7%, your 7 characters 5.8%, the white dragon 1.8%.',
+    'Why: Against North\'s riichi your 7 characters is a 3 or 7 with no suji; Trained AI\'s white dragon cannot deal in. Trained AI puts 98.3% on tiles that cannot deal in. If North had not declared riichi: the 1 circles 39.7%, your 7 characters 5.8%, the white dragon 1.8%.',
     'No single change does it. Two together: if North\'s third discard had been the 7 characters, not the 2 bamboo, and North\'s first discard had been a 2 characters, not the white dragon (the white dragon no longer safe and your 7 characters safe): your 7 characters 94.4%, the white dragon <0.1%.',
     'Not moved by the score (±16,000) or the round.',
   ],
@@ -295,7 +295,7 @@ test("a Why line that asked nothing is said as not checked, its fact kept, where
   assert.deepEqual([unchecked.verdict, unchecked.check], ['unlike the review', 'Asked again, Trained AI answered this table differently, so the check was not run.']);
   // A line with a probe keeps its fact and its weight, not what the probe
   // found: South 3 #4's.
-  assert.deepEqual(saidLines(notChecked((await panel(question('s3-4'))).why)), ["Not checked: Against North's riichi your 7 characters is a tile with no suji; Trained AI's white dragon cannot deal in. Trained AI puts 98.3% on tiles that cannot deal in."]);
+  assert.deepEqual(saidLines(notChecked((await panel(question('s3-4'))).why)), ["Not checked: Against North's riichi your 7 characters is a 3 or 7 with no suji; Trained AI's white dragon cannot deal in. Trained AI puts 98.3% on tiles that cannot deal in."]);
 });
 
 test('a search stopped by its signal asks nothing more, and says it was stopped', async () => {
@@ -612,6 +612,82 @@ test('only an honour with every copy in sight is said to be one nobody can wait 
   assert.deepEqual([lines, dead], [3626, 917]);
 });
 
+/** What the Why line says of two of the player's tiles that differ only as
+ * `mine`, the engine's facts about the player's, and `theirs`, about Trained
+ * AI's, say: at the review check's East 1 #1, where the two are alike in all
+ * else, against North's riichi where `riichi`. */
+async function whyApart(mine, theirs, { riichi = false } = {}) {
+  const asking = questionAt(reviewCheck, 'East 1 #1', ['8s', '3m']);
+  const plain = { shanten: 2, acceptance: 20, forms: { regular: 2, seven_pairs: 5, thirteen_orphans: 9 }, own_river: false, unseen: 3, held: 1, dora: 0,
+    valued: false, tiers: [] };
+  const made = facts => ({ ...plain, ...facts, ...(facts.tier ? { tiers: [{ seat: 3, tier: facts.tier }] } : {}) });
+  const discards = [made({ tile: '8s', ...mine }), made({ tile: '3m', ...theirs })];
+  const question = { ...asking, played: { kind: 'discard', tile: discards[0].tile }, preferred: { kind: 'discard', tile: discards[1].tile } };
+  question.weights = [{ ...question.played, weight: 0.2 }, { ...question.preferred, weight: 0.8 }];
+  const why = await explainWhy({ ...question, ask: async tables => tables.map(() => ({ moves: question.weights })),
+    facts: () => ({ dora_held: 0, valued_pairs: [], threats: riichi ? [{ seat: 3, safe: [] }] : [], discards }) });
+  return why.unchecked;
+}
+
+test('two tiles told apart by how exposed they are against a riichi are never said in the same words', async () => {
+  // Every exposure the engine names (discard_facts.rs), each against each: a
+  // 7 and a 2, neither on suji, were both "a tile with no suji".
+  const tiers = ['safe', 'honour, 3 seen', 'honour, 2 seen', 'honour, 1 seen', 'honour, none seen', 'suji 1/9', 'suji 2/8', 'suji 3-7', 'no-suji 1/9',
+    'half-suji 4-6', 'no-suji 2/8', 'no-suji 3/7', 'no-suji 4-6'];
+  let told = 0;
+  for (const mine of tiers) {
+    for (const theirs of tiers) {
+      const said = await whyApart({ tier: mine }, { tier: theirs }, { riichi: true });
+      const words = /^Against North's riichi your 8 bamboo (.+); Trained AI's 3 characters (.+?)\. /.exec(said);
+      if (!words) continue;
+      assert.notEqual(words[1], words[2], `${mine} against ${theirs}`);
+      told++;
+    }
+  }
+  assert.ok(told > 50, `${told} pairs told apart`);
+  assert.match(await whyApart({ tier: 'no-suji 3/7' }, { tier: 'no-suji 2/8' }, { riichi: true }),
+    /your 8 bamboo is a 3 or 7 with no suji; Trained AI's 3 characters is a 2 or 8 with no suji\./);
+});
+
+test('an honour with no copy unseen is said to have none, and throwing one of three valued honours to break a triplet, of four nothing', async () => {
+  const winds = left => whyApart({ tile: '3z', unseen: 1 }, { tile: '4z', unseen: left }, { riichi: true });
+  assert.equal(await winds(0), 'No copy of the north wind is unseen; the west wind has 1.');
+  const two = await whyApart({ tile: '3z', unseen: 3 }, { tile: '4z', unseen: 2 });
+  assert.equal(two, 'Only 2 copies of the north wind are unseen; the west wind has 3.');
+  assert.equal(await whyApart({ tile: '3z', unseen: 3 }, { tile: '4z', unseen: 1 }), 'Only 1 copy of the north wind is unseen; the west wind has 3.');
+  const east = held => whyApart({ tile: '1z', valued: true, held }, {});
+  assert.equal(await east(2), 'Your east wind breaks a pair of a valued honour.');
+  assert.equal(await east(3), 'Your east wind breaks a triplet of a valued honour.');
+  for (const held of [1, 4]) assert.equal(await east(held), 'The counts do not separate the two tiles.', `${held} held`);
+});
+
+test('after a pair that names the score or the round, that one is not said to have moved nothing', async () => {
+  // East 3 #5, Trained AI stood in for: it throws the player's tile where the
+  // two changes are made together, and nowhere else.
+  const asking = questionAt(reviewCheck, 'East 3 #5', ['3z', '7m']), singles = singleEdits(asking.position, asking);
+  const change = words => singles.find(edit => edit.words.startsWith(words));
+  const score = change('you had had 8,000 points more'), round = change('this had been South 4'), dora = change('the dora indicator');
+  const riichi = change('South had declared riichi');
+  for (const [pair, still] of [[[score, dora], 'Not moved by the round.'], [[round, riichi], 'Not moved by the score (±16,000).'], [[score, round], ''],
+    [[dora, riichi], 'Not moved by the score (±16,000) or the round.']]) {
+    const { said } = await searchWhereOnly(asking, facts, ...pair);
+    assert.equal(said.lead, 'No single change does it. Two together:');
+    for (const { words } of pair) assert.ok(said.detail.includes(words), `${words}: ${said.detail}`);
+    assert.equal(said.still, still, said.detail);
+  }
+});
+
+test('nor is the score or the round, where it is the nearest change', async () => {
+  const asking = questionAt(reviewCheck, 'East 3 #5', ['3z', '7m']), singles = singleEdits(asking.position, asking);
+  for (const [words, still] of [['you had had 8,000 points more', 'Not moved by the round.'], ['this had been South 4', 'Not moved by the score (±16,000).'],
+    ['the dora indicator', 'Not moved by the score (±16,000) or the round.']]) {
+    const edit = singles.find(each => each.words.startsWith(words)), { said } = await searchNearest(asking, facts, edit);
+    assert.match(said.lead, /^Nothing asked makes it throw /);
+    assert.ok(said.detail.startsWith(`Nearest: if ${edit.words}`), said.detail);
+    assert.equal(said.still, still, said.detail);
+  }
+});
+
 test('a dora indicator moved onto the last unseen copy of an honour in question makes it dead, said under what is safe', async () => {
   // The review check's East 1 #6, nobody in riichi: the player threw the
   // west wind, one copy of it unseen, and Trained AI the 7 bamboo. With the
@@ -769,7 +845,7 @@ test('a Why line takes every riichi back at once, said in one clause', async () 
 
 test('a Why line weighs a safety fact on the tiles as safe as Trained AI\'s or safer, where its own tile can deal in', async () => {
   // The review check's East 3 #4, North in riichi: the player threw the 7
-  // characters, a tile with no suji, and Trained AI the south wind, an honour
+  // characters, a 3 or 7 with no suji, and Trained AI the south wind, an honour
   // nobody has thrown, which can deal in. Its weight was once counted on the
   // tiles that cannot deal in alone, none of which it chose: "Trained AI puts
   // 0.0% on tiles that cannot deal in." Trained AI answers as it answered the
@@ -783,7 +859,7 @@ test('a Why line weighs a safety fact on the tiles as safe as Trained AI\'s or s
   const { position } = reviewCheck.get(`${recorded.hand} #${recorded.decision}`), [{ moves: weights }] = await ask([position]);
   const tables = [];
   const why = await explainWhy({ position, ...asked('7m', '2z'), weights, facts, ask: positions => { tables.push(...positions); return ask(positions); } });
-  assert.deepEqual(saidLines(why), ['Why: Against North\'s riichi your 7 characters is a tile with no suji; Trained AI\'s south wind is an honour nobody has thrown. Trained AI puts 99.8% on tiles as safe as the south wind or safer. If North had not declared riichi: the 9 characters 56.8%, your 7 characters <0.1%, the south wind 1.3%.']);
+  assert.deepEqual(saidLines(why), ['Why: Against North\'s riichi your 7 characters is a 3 or 7 with no suji; Trained AI\'s south wind is an honour nobody has thrown. Trained AI puts 99.8% on tiles as safe as the south wind or safer. If North had not declared riichi: the 9 characters 56.8%, your 7 characters <0.1%, the south wind 1.3%.']);
   assert.deepEqual(tables.map(table => table.players.map(player => player.riichi)), [position.players.map(player => player.riichi), ['none', 'none', 'none', 'none']]);
   // Sure of the table, Trained AI asked it once; at 56.8% without the riichi,
   // it asked that table again, renamed, in a pass of its own.

@@ -469,7 +469,9 @@ pub struct NoteView {
     pub advised_tile: Option<String>,
     /// Whether the two are the same.
     pub agreed: bool,
-    /// Distance after a turn action; absent for calls awaiting a discard/draw.
+    /// Distance after a turn action; absent for calls awaiting a discard/draw,
+    /// and, with the three after it, where the moves leave nothing to compare
+    /// (`Reason::compares`).
     pub shanten_played: Option<i32>,
     /// The same after the advised move.
     pub shanten_advised: Option<i32>,
@@ -1614,6 +1616,7 @@ impl Game {
                     }
                 };
                 let note = review::judge(position, played, &mut adviser);
+                let compares = note.reason.compares();
                 NoteView {
                     turn: note.turn + 1,
                     played: describe_action(note.played).label,
@@ -1624,10 +1627,10 @@ impl Game {
                     advised: describe_action(note.advised).label,
                     advised_tile: action_tile(note.advised).map(|tile| tile.to_string()),
                     agreed: note.agreed(),
-                    shanten_played: Some(note.shanten_played),
-                    shanten_advised: Some(note.shanten_advised),
-                    acceptance_played: Some(note.acceptance_played),
-                    acceptance_advised: Some(note.acceptance_advised),
+                    shanten_played: compares.then_some(note.shanten_played),
+                    shanten_advised: compares.then_some(note.shanten_advised),
+                    acceptance_played: compares.then_some(note.acceptance_played),
+                    acceptance_advised: compares.then_some(note.acceptance_advised),
                     danger_played: danger_name(note.danger_played).to_string(),
                     danger_advised: danger_name(note.danger_advised).to_string(),
                     dora_played: note.dora_played,
@@ -2266,7 +2269,7 @@ fn describe_call_review(hand: &Hand, seat: Wind, played: Call, adviser: &mut Bot
     let reason = if agreed {
         "the call the adviser would have made"
     } else if advised == Call::Ron {
-        "the adviser would take the available win"
+        review::Reason::Win.line()
     } else if advised == Call::Pass {
         if Wind::ALL
             .iter()
@@ -2794,6 +2797,45 @@ mod ui_review_tests {
         }
     }
 
+    /// A self-draw passed up is said in the words of a ron passed up, and a
+    /// riichi not declared as just that. Neither has numbers beside it, and
+    /// `review_measure` gives the move's own all the same.
+    #[test]
+    fn a_win_or_a_riichi_passed_up_is_said_without_numbers() {
+        for (hand, thrown, advised, reason) in [
+            (
+                "123456789m11p234p",
+                "4p",
+                "wins by self-draw",
+                "the adviser would take the available win",
+            ),
+            (
+                "123456789m11p23p9s",
+                "9s",
+                "declares riichi on the 9 bamboo",
+                "the adviser would declare riichi",
+            ),
+        ] {
+            let mut game = east_to_act(hand, thrown);
+            game.player = 0;
+            game.seat = Wind::East;
+            game.choose("discard", Some(thrown.to_string())).unwrap();
+            let notes = game.review_notes();
+            assert_eq!(notes.len(), 1);
+            let note = &notes[0];
+            assert_eq!((note.advised.as_str(), note.agreed), (advised, false));
+            assert_eq!(note.reason, reason);
+            assert_eq!((note.shanten_played, note.shanten_advised), (None, None));
+            assert_eq!(
+                (note.acceptance_played, note.acceptance_advised),
+                (None, None)
+            );
+            let played = Action::Discard(thrown.parse().unwrap());
+            let measure = game.measure_at(0, played).unwrap().unwrap();
+            assert_eq!(measure.shanten, 0, "{thrown} leaves the hand waiting");
+        }
+    }
+
     #[test]
     fn human_pon_cannot_preempt_an_opponents_ron() {
         let mut game = shared_window(false);
@@ -3149,9 +3191,9 @@ mod ui_review_tests {
     }
 
     /// A whole-game review asks for the numbers of moves the player did not
-    /// make. The move they made gets its note's own numbers, every other
-    /// move open at the turn gets its own, a response to a discard has none,
-    /// and a move that was not open is refused.
+    /// make. The move they made gets its note's own numbers, where the note
+    /// has any to compare, every other move open at the turn gets its own, a
+    /// response to a discard has none, and a move that was not open is refused.
     #[test]
     fn a_recorded_turn_measures_every_move_that_was_open() {
         for seed in [5.0, 31.0, 81.0] {
@@ -3184,8 +3226,14 @@ mod ui_review_tests {
                     continue;
                 };
                 let measure = game.measure_at(index, played).unwrap().unwrap();
-                assert_eq!(Some(measure.shanten), note.shanten_played);
-                assert_eq!(Some(measure.acceptance), note.acceptance_played);
+                let compares = ![review::Reason::Win, review::Reason::Riichi]
+                    .iter()
+                    .any(|reason| note.reason == reason.line());
+                assert_eq!(compares.then_some(measure.shanten), note.shanten_played);
+                assert_eq!(
+                    compares.then_some(measure.acceptance),
+                    note.acceptance_played
+                );
                 assert_eq!(measure.danger, note.danger_played);
                 assert_eq!(measure.dora, note.dora_played);
                 for action in decision.position.legal_actions() {

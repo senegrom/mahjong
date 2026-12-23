@@ -29,13 +29,14 @@
    * that a note never waits behind more than the batch already sent (App).
    * `trend` is the games this browser has reviewed, oldest first.
    *
-   * `filter` is which decisions the step bar steps through and the list
-   * shows, and `place` where the player is, `{ hand, step }`. App keeps both,
-   * the filter with the preferences and the place for the match, so that the
-   * review opens where the player left it; without a place it opens where it
-   * lands (landing), which is kept as the place. The keys step and go back
-   * where the player keeps keyboard shortcuts on (`shortcuts`), as play's do,
-   * and not on a touch screen (`touch`).
+   * `filter` is which decisions the step bar steps through, every one until a
+   * hand is reviewed, and the list shows, and `place` where the player is,
+   * `{ hand, step }`. App keeps both, the filter with the preferences and the
+   * place for the match, so that the review opens where the player left it;
+   * without a place it opens where it lands (landing), which is kept as the
+   * place. The keys step and go back where the player keeps keyboard
+   * shortcuts on (`shortcuts`), as play's do, and not on a touch screen
+   * (`touch`).
    *
    * The player can have the review keep Trained AI's move back (`hideMove`),
    * and the other players' tiles (`hideTiles`), until they ask for them at
@@ -134,7 +135,6 @@
   // answers.
   let counts = $derived({ ...filterCounts(decisions), every: total });
   let figure = $derived(agreement(decisions));
-  let list = $derived(playlist(status.hands, filter));
   let reviewing = $derived(status.hands.find(hand => hand.status === 'reviewing') ?? null);
   let reviewed = $derived(status.hands.filter(hand => hand.status === 'done').length);
   let download = $derived(waitingNote(workerNote, offline, { held }));
@@ -145,6 +145,12 @@
   let at = $derived(valid(place) ? place : landing(status.hands, filter));
   let shown = $derived(at ? status.hands[at.hand] : null);
   let current = $derived(shown?.decisions?.[at.step] ?? null);
+  // What Previous and Next step through: what the filter keeps. Of a hand not
+  // reviewed no decision is known to be flagged or to differ, and without the
+  // network none ever is, so from one of those, and while no hand is
+  // reviewed, they go through every one.
+  let stepping = $derived(decisions.length && shown?.status !== 'waiting' ? filter : 'every');
+  let list = $derived(playlist(status.hands, stepping));
   // Where the review lands is kept as the player's place, so that nothing but
   // the player moves it on: not the hands reviewed later, nor another filter.
   $effect(() => {
@@ -156,7 +162,7 @@
   // its answers arrive, so Next waits for them there, rather than passing
   // over decisions about to be kept; every decision is held already.
   let previous = $derived(at ? neighbour(list, at, -1) : null);
-  let waiting = $derived(Boolean(at) && shown.status === 'reviewing' && filter !== 'every');
+  let waiting = $derived(Boolean(at) && shown.status === 'reviewing' && stepping !== 'every');
   let next = $derived(!at || waiting ? null : neighbour(list, at, 1));
   // What the player has revealed of the decision on show, and what it keeps
   // back from them now (hiddenAt): Trained AI's move, the other players'
@@ -400,7 +406,7 @@
          top of the screen while the rest of the stage is scrolled under it. -->
     <div class="stage" data-stage style:--steps-height={barHeight ? `${barHeight}px` : undefined}>
       {#if at}
-        <ReviewStepBar hand={shown} step={at.step} decision={current} {previous} {next} {waiting} {filter} {hints} moveHidden={hidden.move}
+        <ReviewStepBar hand={shown} step={at.step} decision={current} {previous} {next} {waiting} filter={stepping} {hints} moveHidden={hidden.move}
           tilesHidden={hidden.tiles} hiding={hideMove || hideTiles} {pick} onstep={go} onreveal={byKeyboard => revealHere(null, byKeyboard)}
           bind:height={barHeight} />
       {/if}

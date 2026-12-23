@@ -517,6 +517,32 @@ test('a step says in one line where it is, the table, both moves with their weig
     'a move Trained AI gave no weight');
 });
 
+test("a riichi picked where Trained AI declares riichi too is weighed by its tile, as Trained AI's is beside it, and never by the declaration that every tile of it shares", () => {
+  // The player threw a tile undeclared. Trained AI is sure of a riichi, on the
+  // 4 circles; the riichi picked throws the 1 circles, with 5% of its tiles.
+  const seat = (wind, values = {}) => ({ seat: wind, turn: false, riichi: false, hand: [], drawn: null, ...values });
+  const view = { phase: 'act', wall: 22, pending_discard: null, pending_from: null,
+    seats: [seat('north', { turn: true, drawn: '1p' }), seat('east'), seat('south'), seat('west')] };
+  const choice = (kind, tile, label, weight, conditionalWeight = null) => ({ kind, tile, label, weight, conditionalWeight });
+  const discard = choice('discard', '1p', 'discards the 1 circles', 0.004), other = choice('discard', '9s', 'discards the 9 bamboo', 0.046);
+  const theirs = choice('riichi', '4p', 'declares riichi on the 4 circles', 0.95, 0.9), wrong = choice('riichi', '1p', 'declares riichi on the 1 circles', 0.95, 0.05);
+  const choices = [discard, other, theirs, wrong], hand = { name: 'South 1', frames: [{ view, choices, played: discard, lines: [] }] };
+  const decision = { played_kind: 'discard', played_tile: '1p', advised_kind: 'riichi', advised_tile: '4p', advised: theirs.label, agreed: false,
+    forced: false, judgement: { flagged: true }, weighted: choices };
+  assert.deepEqual([wrong, theirs, discard].map(move => moveWeight(decision, move, wrong)),
+    [{ weight: 0.05, given: true }, { weight: 0.9, given: true }, { weight: 0.004, given: false }]);
+  const said = pick => stepSaid({ hand, step: 0, decision, pick });
+  const lead = 'South 1, decision 1 of 1. Your turn, 22 tiles left. You: discards the 1 circles, 0.4%. Trained AI: declares riichi on the 4 circles, ';
+  assert.equal(said(wrong), `${lead}90.0% given riichi. Now: declares riichi on the 1 circles, 5.0% given riichi. Flagged.`);
+  assert.equal(said(theirs), `${lead}90.0% given riichi. Now: declares riichi on the 4 circles, 90.0% given riichi. Flagged.`);
+  // A pick that declares nothing is weighed against the declaration itself,
+  // and so is a riichi where Trained AI declares none.
+  assert.equal(said(other), `${lead}95.0%. Now: discards the 9 bamboo, 4.6%. Flagged.`);
+  assert.equal(said(null), `${lead}95.0%. Flagged.`);
+  const undeclared = { ...decision, advised_kind: 'discard', advised_tile: '9s' };
+  assert.deepEqual(moveWeight(undeclared, wrong, wrong), { weight: 0.95, given: false });
+});
+
 test('a decision a last-hand rule made is staged as the rule\'s, not flagged for a riichi declared or a call made against it, and its move is weighed by the rule', () => {
   // The probe: the player declared riichi on the 9 circles, which Trained AI
   // threw undeclared, since the tile keeps the player first through every
@@ -811,6 +837,38 @@ test('a slow device holds after each hand until the player asks for the next one
   } finally { review.dispose(); }
 });
 
+test('the time left is what the rest then takes, batch by batch within a hand as well as between hands, and a hand stopped counts whole again', async () => {
+  // A clock of the test's own, 1.2 seconds a position. The game has no forced
+  // move, and the network is sure of each and declares nothing: a decision is
+  // one position, so what the rest takes is known to the second.
+  const said = [];
+  let clock = 0, review = null;
+  const answer = network();
+  review = new MatchReview(Game, game, { now: () => clock,
+    analyzeBatch: (positions, signal) => { clock += positions.length * 1200; return answer(positions, signal); },
+    onChange: () => { if (review?.busy && review.estimate !== null) said.push({ at: clock, estimate: review.estimate, hand: review.hands[review.current] }); } });
+  try {
+    review.review(undefined, { patient: true });
+    await settled(review);
+    assert.ok(review.complete);
+    for (const { at, estimate } of said) assert.equal(estimate, Math.ceil((clock - at) / 1000), `${at / 1000} of ${clock / 1000} seconds in`);
+    const times = hand => new Set(said.filter(entry => entry.hand === hand).map(entry => entry.at)).size;
+    assert.ok(review.hands.some(hand => times(hand) > 2), 'said more than once within a hand');
+  } finally { review.dispose(); }
+  // Stopped with a batch of a hand answered, the review begins that hand again.
+  const stopped = new MatchReview(Game, game, { now: () => clock, analyzeBatch: (positions, signal) => { clock += positions.length * 1200; return answer(positions, signal); } });
+  try {
+    stopped.review(undefined, { patient: true });
+    await until(() => stopped.current === 0 && stopped.hands[0].done > 0, 'part of the first hand is judged');
+    stopped.stop();
+    await settled(stopped);
+    const from = clock, estimate = stopped.estimate;
+    stopped.review(undefined, { patient: true });
+    await settled(stopped);
+    assert.equal(estimate, Math.ceil((clock - from) / 1000));
+  } finally { stopped.dispose(); }
+});
+
 test("a hold lifts once the review's batches run elsewhere than where the device was measured slow, and the review goes on with the hands queued", async () => {
   // A desktop whose WebAssembly takes over half a second a position holds
   // after its first hand. Its graphics card comes ready meanwhile, as on the
@@ -929,7 +987,12 @@ test('the decisions Trained AI hesitates over are asked again in batches of thei
     const asked = hand.decisions.filter(decision => !decision.forced).length;
     assert.ok(review.positions >= 2 * asked, `every decision with a choice asked twice: ${review.positions} positions for ${asked}`);
     assert.equal(review.decisionMs, 600 * review.positions / review.judged);
-    assert.equal(review.estimate, Math.ceil(review.remaining * review.decisionMs / 1000));
+    // The rest, once the player asks for it, takes what was said it would.
+    const from = clock, { estimate } = review;
+    review.resume({ patient: true });
+    await settled(review);
+    assert.ok(review.complete);
+    assert.equal(estimate, Math.ceil((clock - from) / 1000));
   } finally { review.dispose(); }
   // Sure of every move, the same device takes a position a decision with a
   // choice, and none for a forced one.
