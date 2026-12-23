@@ -7,6 +7,7 @@ import { networkUrl, playedNetwork } from './trained-network.js';
 import { MEMORY_LIMITS_MIB, nextMemoryLimit } from './memory-budget.js';
 import { batchesOnCard, resetCard } from './gpu-batches.js';
 import { networkHeld } from './network-held.js';
+import { deadline } from './awake.js';
 
 /** The trained opponent: the network itself, not a small copy taught to
  * imitate it. It reads Mortal's 1012 planes, which the engine in this page
@@ -26,10 +27,6 @@ const runtimeBase = () => new URL(__RUNTIME_DIRECTORY__, document.baseURI).href;
 // wait is the batch's, which the batch's own deadline bounds (backstop).
 const DECISION_MS = 20000;
 const LOADING_SILENCE_MS = 120000;
-// A phone suspends the page, its worker with it, while the player is in
-// another app, and a timer overdue by then goes off as they come back. A
-// second of a deadline that ends this late was spent away.
-const AWAY_MS = 5000;
 let worker = null;
 let loaded = false;
 let loading;
@@ -84,22 +81,6 @@ export function resetPolicy(reason = new DOMException('Match changed', 'AbortErr
   // A review's batches waiting on the graphics card are dropped the same way;
   // the card's own worker stays (gpu-batches.js).
   resetCard(reason);
-}
-
-/** Runs `over` once `ms`, whole seconds, have passed with the page awake. They
- * are counted one by one, so that a page away in the middle is seen as well:
- * the worker then has its whole time again. clearInterval stops it. */
-function deadline(ms, over) {
-  let left = ms, due = Date.now() + 1000;
-  const timer = setInterval(() => {
-    const now = Date.now();
-    left = now - due > AWAY_MS ? ms : left - 1000;
-    due = now + 1000;
-    if (left > 0) return;
-    clearInterval(timer);
-    over();
-  }, 1000);
-  return timer;
 }
 
 /** Restarts the loading phase's deadline for this worker. */

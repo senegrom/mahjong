@@ -1269,7 +1269,9 @@ decisions · about 2 minutes left"), which counts every position a decision has
 taken, goes on while its screen is closed, waits
 before each batch while a hand's own notes or its own reasoning about a
 decision ask Trained AI, which counts neither in the estimate nor against the
-device, and stops at **Stop** or when the player leaves Play. A device that
+device, and stops at **Stop** or when the player leaves Play. A player who
+leaves the app and comes back finds it going on as it was: the time away
+counts in neither. A device that
 takes over half a second a position holds after each hand
 ("Reviewed 1 of 3 hands; about 0.8 seconds a decision on this device.") and
 offers **Review next hand** or **Review the rest**; any hand can also be

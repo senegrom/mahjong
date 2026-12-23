@@ -9,6 +9,7 @@ import { BATCH, GPU_BATCH, batchFor, batchMostFor } from '../src/lib/game-review
 import { BRING_UP_MS, CARD_BATCH_MS, DECLINE_LASTS_MS, RUNTIME_MS, TIMED_POSITIONS, TIMED_RUNS, WASM_PASS, WEIGHT_BOUND, agreement,
   fastEnough, median, mobileDevice, timedOrder, webgpuAdapter, webgpuWanted } from '../src/lib/webgpu.js';
 import { CARD_AT_WORK, cardBatches } from '../src/lib/gpu-batches.js';
+import { deadline } from '../src/lib/awake.js';
 import { resolveObjectURL } from 'node:buffer';
 import { loadModule } from './fixtures/load-module.js';
 import { packNetwork, unpackNetwork } from '../src/lib/network-pack.js';
@@ -767,7 +768,7 @@ test('the page sends single decisions to its WebAssembly worker alone, and batch
     terminate() {}
   }
   const api = loadModule('policy.js', {
-    document: { baseURI: 'https://test.invalid/mahjong/' }, URL, DOMException, setInterval, clearInterval, Worker,
+    document: { baseURI: 'https://test.invalid/mahjong/' }, URL, DOMException, clearInterval, deadline, Worker,
     MEMORY_LIMITS_MIB, nextMemoryLimit, networkUrl, playedNetwork: () => READY, __RUNTIME_DIRECTORY__: 'ort/0123abcd/',
     navigator: { onLine: true }, networkIsStored: async () => false, prepareNetwork: async () => null, refreshOffline: async () => null,
     networkReleased: () => {}, networkHeld: () => {},

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { setImmediate } from 'node:timers/promises';
 import { parse } from 'svelte/compiler';
+import { deadline } from '../src/lib/awake.js';
 import { watchModelAvailability } from '../src/lib/model-availability.js';
 import { countedWall, emptyPosition as newTable, nextOrder, parseTiles, recordDiscard, recordDraw, withCount, withoutStaleDraw } from '../src/lib/physical-position.js';
 import { loadModule } from './fixtures/load-module.js';
@@ -26,7 +27,7 @@ function client(t, prepareNetwork) {
   }
   const api = loadModule('policy.js', {
     document: { baseURI: 'https://test.invalid/mahjong/' },
-    URL, DOMException, Worker, setInterval, clearInterval, prepareNetwork, networkReleased: () => {}, networkHeld: () => {}, __RUNTIME_DIRECTORY__: 'ort/0123abcd/',
+    URL, DOMException, Worker, clearInterval, deadline, prepareNetwork, networkReleased: () => {}, networkHeld: () => {}, __RUNTIME_DIRECTORY__: 'ort/0123abcd/',
     // The memory allocator and model transport have their own integration tests.
     MEMORY_LIMITS_MIB: [256, 512, 1024], nextMemoryLimit: () => null,
     networkUrl: network => network.url, playedNetwork: () => ({ url: 'https://test.invalid/network' }),

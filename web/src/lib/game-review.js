@@ -12,6 +12,7 @@
  * per-hand review asks (review-policy.js), here in batches.
  */
 import { sameMove } from './action-weights.js';
+import { watchAway } from './awake.js';
 import { MatchSession } from './session.js';
 import { reviewWithStrong } from './review-policy.js';
 import { SEAT_NAMES, tileWords } from './tiles.js';
@@ -417,10 +418,12 @@ export class Asking {
  * own notes, which ask the same worker a decision at a time, go first
  * (Asking). `batchMost()` is the most positions a pass may ask, read as each
  * is sized: BATCH, or GPU_BATCH once batches run on the graphics card
- * (batchMostFor). */
+ * (batchMostFor). `absence()` watches a batch for the player leaving the app
+ * (awake.js). */
 export class MatchReview {
   constructor(Game, snapshot, { analyzeBatch, gate = () => null, onChange = () => {}, onComplete = () => {}, now = () => performance.now(),
-    batchMost = () => BATCH } = {}) {
+    batchMost = () => BATCH, absence = watchAway } = {}) {
+    this.absence = absence;
     this.Game = Game;
     this.snapshot = snapshot;
     this.analyzeBatch = analyzeBatch;
@@ -758,10 +761,13 @@ export class MatchReview {
    * is slow. The first batch of a review can include loading the network, so
    * it is not counted. Time spent at the gate is the notes' rather than the
    * network's, so it is not counted either: the clock starts once the gate is
-   * passed. Its positions wait for its group's decisions (pending). */
+   * passed. Nor is a batch the player left the app in, which their absence
+   * would make a slow device's. Its positions wait for its group's decisions
+   * (pending). */
   async timed(positions, signal) {
-    const started = this.now(), most = this.batchMost();
-    const answers = await this.analyzeBatch(positions, signal);
+    const started = this.now(), most = this.batchMost(), absent = this.absence();
+    let answers, away;
+    try { answers = await this.analyzeBatch(positions, signal); } finally { away = absent(); }
     const each = (this.now() - started) / positions.length;
     this.pending += positions.length;
     const first = this.asked++ === 0, runsOn = this.batchMost();
@@ -777,7 +783,7 @@ export class MatchReview {
     // A single position is WebAssembly's wherever the batches run
     // (gpu-batches.js): on the card it is no measure of the card.
     const there = runsOn === most && (positions.length > 1 || runsOn === BATCH);
-    if (!first && there) this.timedMs = this.timedMs == null ? each : (this.timedMs * 3 + each) / 4;
+    if (!first && there && !away) this.timedMs = this.timedMs == null ? each : (this.timedMs * 3 + each) / 4;
     return answers;
   }
 

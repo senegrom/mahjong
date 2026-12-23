@@ -70,7 +70,7 @@ page, its worker with it, while the player is in another app, and timers that
 ran out meanwhile go off as they come back, which used to end a healthy
 worker. So a deadline is counted a second at a time, and a second that ends
 more than five seconds late says that the page was away: the whole time then
-starts again.
+starts again (`web/src/lib/awake.js`).
 
 The review sizes its batches to the device, by the time a position it has
 measured, a row of a forward pass: eight positions up to 1.25 seconds a
@@ -80,8 +80,10 @@ renamed, in a batch of their own (src/lib/suits.js), sent at the gate as any
 other: it is not sized but holds just those, never more than the batch before
 it. On a device that takes up to ten seconds a position, a batch then takes at
 most half its deadline, and whatever queues behind it waits about ten seconds
-at most. The first batch can include loading the network, so it is not
-measured, and the first two are at most eight whatever the device, which run
+at most. A batch during which the player was in another app is not measured:
+the time away would make any device a slow one. The first batch can include
+loading the network, so it is not measured either, and the first two are at
+most eight whatever the device, which run
 out of time from five seconds a position; the second, the first one timed,
 may be the first's decisions Trained AI hesitated over, renamed. The review's
 reasoning about a decision asks in passes that take about as long, a table
