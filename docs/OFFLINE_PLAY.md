@@ -50,7 +50,8 @@ server, past that cache, where it is not there or its digest does not fit.
 Changing tile faces decodes the new set before displaying or saving that choice.
 Failure keeps the previous tiles and match; select the desired face again to
 retry. Loading has bounded concurrency and a timeout covering both transport
-and decode. Replacement attempts cancel and drain old work, ignore stale progress,
+and decode, which starts again for a player who comes back from another app.
+Replacement attempts cancel and drain old work, ignore stale progress,
 reuse successful decodes and release images no longer needed by the displayed set.
 
 The status panel separates **Game and all tile graphics — automatic** from

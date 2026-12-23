@@ -41,7 +41,8 @@ which would cover that alert, `AppSettings` says it under the select; App's line
 selection or unmount aborts stale work. `image-preloader.js` limits concurrency,
 drains aborted workers, reuses verified decode successes and bounds retained Image
 objects to the displayed set plus the current partial attempt. Its timeout covers
-both load and decode. `tile-preload.js` owns the face-specific URL inventory.
+both load and decode, and counts only time the page is awake (`awake.js`): a player
+back from another app finds the graphics still loading, not failed. `tile-preload.js` owns the face-specific URL inventory.
 
 ## Settings focus
 

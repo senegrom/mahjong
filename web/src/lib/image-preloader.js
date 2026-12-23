@@ -1,7 +1,10 @@
 /** Latest-request-wins image decoding with a bounded pool and reusable successes.
  * A replacement drains the cancelled pool before starting. Timeouts cover both
- * transport and decode; no failed attempt can publish progress or retain images.
+ * transport and decode, and only while the page is awake; no failed attempt can
+ * publish progress or retain images.
  */
+import { deadline } from './awake.js';
+
 export function createImagePreloader({ createImage = () => new Image(), concurrency = 6, timeoutMs = 45000 } = {}) {
   if (!Number.isInteger(concurrency) || concurrency < 1 || (!Number.isFinite(timeoutMs) || timeoutMs <= 0)) throw new RangeError('Invalid image loading limits');
   const cached = new Map();
@@ -17,7 +20,7 @@ export function createImagePreloader({ createImage = () => new Image(), concurre
       const finish = error => {
         if (finished) return;
         finished = true;
-        clearTimeout(timer);
+        clearInterval(timer);
         signal.removeEventListener('abort', abort);
         image.onload = null;
         image.onerror = null;
@@ -27,7 +30,7 @@ export function createImagePreloader({ createImage = () => new Image(), concurre
       const abort = () => finish(signal.reason ?? cancelled());
       signal.addEventListener('abort', abort, { once: true });
       if (signal.aborted) { abort(); return; }
-      timer = setTimeout(() => finish(new Error(`Tile graphic timed out: ${url}`)), timeoutMs);
+      timer = deadline(timeoutMs, () => finish(new Error(`Tile graphic timed out: ${url}`)));
       image.decoding = 'async';
       image.onerror = () => finish(new Error(`Tile graphic could not load: ${url}`));
       image.onload = () => Promise.resolve().then(() => image.decode()).then(() => finish(), finish);
