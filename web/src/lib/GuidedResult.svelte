@@ -1,7 +1,7 @@
 <script>
   import { untrack } from 'svelte';
   import { settle_physical } from '../wasm/riichi.js';
-  import { WINDS } from './tiles.js';
+  import { WINDS, tileWords } from './tiles.js';
   import { endsGame, viewMelds } from './guided-game.js';
   import TileEntry from './TileEntry.svelte';
   import Tile from './Tile.svelte';
@@ -62,6 +62,10 @@
   let inputKey = $derived(JSON.stringify(input));
   let result = $derived(gameState.settlement ?? preview);
   let last = $derived(Boolean(result) && endsGame(p, result.repeat));
+  // The scorer names a set by its tile's code, "Set of 5z". It is put into
+  // words here: a settled hand is saved with the scorer's own, and is compared
+  // with them as it is read back.
+  const fuWords = reason => reason.replace(/\b[1-9][mpsz]$/, code => tileWords(code));
   $effect(() => { inputKey; preview = null; failure = ''; });
   function calculate() {
     try { preview = settle_physical(JSON.parse(JSON.stringify(ending)), JSON.parse(inputKey)); failure = ''; }
@@ -147,7 +151,7 @@
         {#if winner.limit === 'yakuman'}<p>Dora do not increase this yakuman payment.</p>{/if}
         <div class="tiles" role="group" aria-label={`${WINDS[winner.seat]} dora indicators`}><span>Dora indicators</span>{#each winner.indicators as tile, i (i)}<Tile {tile} size="tiny" />{/each}</div>
         {#if winner.ura_indicators.length}<div class="tiles" role="group" aria-label={`${WINDS[winner.seat]} ura-dora indicators`}><span>Ura-dora indicators</span>{#each winner.ura_indicators as tile, i (i)}<Tile {tile} size="tiny" />{/each}</div>{/if}
-        {#if winner.fu_detail.length}<details><summary>Fu calculation · {winner.fu} fu</summary><ul>{#each winner.fu_detail as [reason, fu], i (i)}<li>{reason}: {fu}</li>{/each}</ul></details>{/if}
+        {#if winner.fu_detail.length}<details><summary>Fu calculation · {winner.fu} fu</summary><ul>{#each winner.fu_detail as [reason, fu], i (i)}<li>{fuWords(reason)}: {fu}</li>{/each}</ul></details>{/if}
       </article>
     {/each}
     {#if draw}<p>Tenpai: {result.tenpai.length ? result.tenpai.map(i => WINDS[i]).join(', ') : 'none'}.</p>{/if}

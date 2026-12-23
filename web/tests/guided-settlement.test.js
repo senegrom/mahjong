@@ -290,6 +290,15 @@ test('a settled result says that the game ends after its last hand, and what the
   }
 });
 
+test('the fu calculation names each set by its tile\'s words, and the saved hand keeps the scorer\'s own', async () => {
+  const GuidedResult = await componentLoader()('GuidedResult.svelte');
+  const paid = settledAt(0, 3), { fu, fu_detail } = paid.state.settlement.winners[0];
+  assert.deepEqual([fu, fu_detail], [40, [['Base', 20], ['Concealed ron', 10], ['Set of 5z', 8], ['Wait', 2]]]);
+  const shown = text(render(GuidedResult, { props: { state: paid.state, onsettle() {}, onnext() {} } }).body);
+  assert.ok(shown.includes('Fu calculation · 40 fu Base: 20 Concealed ron: 10 Set of white dragon: 8 Wait: 2'), shown);
+  assert.deepEqual(parseGuided(GUIDED_FORMAT.encode(paid), settle_physical), paid);
+});
+
 test("a real table's final standings are the played game's: places, ties, bonuses and the bets left to the leader", () => {
   const placed = (scores, sticks, you = 0) => physical_standings(Int32Array.from(scores), sticks, you);
   const shown = rows => rows.map(({ seat, place, tied, score, uma, total, you }) => ({ seat, place, tied, score, uma, total, you }))
