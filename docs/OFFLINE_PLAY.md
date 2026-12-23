@@ -257,7 +257,9 @@ then says **Close the other Mahjong windows first.** Closing every window brings
 the new version too, the next time one is opened.
 
 When Trained AI was ever requested, the update's runtime and network are saved
-while you play; if that does not finish, the update saves them itself once it
+while you play, and the update is offered only once they are, or could not be,
+or after half an hour: taken before, it would fetch them again from the start.
+If that does not finish, the update saves them itself once it
 starts, with the status panel showing progress (see [cache lifetime and
 upgrades](ONNX_RUNTIME.md#cache-lifetime-and-upgrades)). The update plays the
 network you picked while it still lists it, and its own default otherwise. An

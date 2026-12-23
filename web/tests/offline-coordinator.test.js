@@ -70,7 +70,7 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
   const changes = new Set();
   const installer = () => ({ state: 'installing', addEventListener: (_, listener) => changes.add(listener),
     removeEventListener: (_, listener) => changes.delete(listener) });
-  const nextWorker = info => Object.assign(new EventTarget(), { state: 'installed' }, fakeWorker({ calls, asked, network: NEXT, stored, faults: {},
+  const nextWorker = info => Object.assign(new EventTarget(), { state: 'installed' }, fakeWorker({ calls, asked, network: info.network ?? NEXT, stored, faults: {},
     info: { coreReady: true, runtime: false, hasModel: true, ...info }, label: 'next:' }));
   const registration = { scope: 'https://test.invalid/mahjong/', active: installs ? null : active,
     installing: installs || updating ? installer() : null,
@@ -114,19 +114,25 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
   }
   const navigator = { onLine: online, storage: {}, serviceWorker };
   // Impatient, the page's two-minute wait for an install and its 15-second
-  // wait for control end at once, as on a link too slow for either. The wait
-  // before a failed install is tried again is never left to the clock: the
-  // test ends it (retries), and reads how long it would have been.
-  const retries = [];
+  // waits, for control and for a waiting update's answer, end at once, as on
+  // a link too slow for either. The wait before a failed install is tried
+  // again is never left to the clock, nor the half hour an update's offer
+  // waits for its save: the test ends them (retries, offers), and reads how
+  // long each would have been. `waited` holds every wait that began.
+  const retries = [], offers = [], waited = [];
   let waits = 0;
   const wait = (fn, ms) => {
+    waited.push(ms);
     if ([120000, 15000, 180000].includes(ms)) return setTimeout(fn, impatient && ms !== 180000 ? 20 : ms);
-    retries.push({ id: `retry ${++waits}`, fn, ms });
-    return retries.at(-1).id;
+    (ms === 1800000 ? offers : retries).push({ id: `held ${++waits}`, fn, ms });
+    return `held ${waits}`;
   };
   const clear = id => {
-    const at = retries.findIndex(retry => retry.id === id);
-    if (at >= 0) retries.splice(at, 1); else clearTimeout(id);
+    for (const held of [retries, offers]) {
+      const at = held.findIndex(entry => entry.id === id);
+      if (at >= 0) { held.splice(at, 1); return; }
+    }
+    clearTimeout(id);
   };
   /** The installing worker tells its pages why its install failed, before it goes. */
   function installFailed(error, storage, scriptURL = active.scriptURL) {
@@ -136,7 +142,7 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
   // offline.js's imports, network-store.js and the page's choice of network
   // in trained-network.js, are stood in for here.
   const api = loadModule('offline.js', { document: { baseURI: 'https://test.invalid/mahjong/' }, navigator,
-    URL, MessageChannel, setTimeout: wait, clearTimeout: clear, caches: {}, isSecureContext: true, WeakSet,
+    URL, MessageChannel, setTimeout: wait, clearTimeout: clear, caches: {}, isSecureContext: true,
     networkUrl: entry => entry.url, playedNetwork: () => network, pickedVersion: () => pick, heldBytes,
     // The page's own record of a saved network: a header check, never a read.
     networkIsStored: async (url = network.url) => stored.has(url),
@@ -153,7 +159,7 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
       return new Uint8Array(1);
     } }, ['startOffline', 'refreshOffline', 'prepareOfflineAi', 'prepareNetwork', 'networkReleased', 'watchOffline', 'takeUpdate'], { 'import.meta.env.DEV': 'false' });
   api.watchOffline(value => latest = value);
-  return { api, calls, asked, info, faults, stored, saves, navigator, retries, state: () => latest,
+  return { api, calls, asked, info, faults, stored, saves, navigator, retries, offers, waited, state: () => latest,
     registrations: () => registrations, finishInstall, finishUpdate, installFailed, claim, waiting: () => registration.waiting, takeOver };
 }
 const settle = async () => { for (let i = 0; i < 20; i++) await setImmediate(); };
@@ -399,11 +405,61 @@ test('an update already installing when the page begins to watch is reported, an
   assert.equal(c.state().updateReady, false);
   assert.deepEqual(c.saves, []);
   c.finishUpdate();
-  await until(() => c.saves.length === 1, 'the update\'s network is saved while this version runs');
-  assert.equal(c.state().updateReady, true);
+  await until(() => c.state().updateReady, 'reported');
   assert.deepEqual(c.calls.filter(call => call.startsWith('next:')), ['next:MAHJONG_STATUS', 'next:MAHJONG_PREPARE_AI']);
   assert.deepEqual(c.saves, [{ url: NEXT.url, expect: NEXT, requireStored: true }]);
   assert.match(updateLine(c.state()), /A new version is ready\./);
+});
+
+test('a new version is offered only once its Trained AI is saved, or could not be, and after half an hour at most', async () => {
+  const asked = { coreReady: true, aiReady: true, aiRequested: true, waiting: { aiRequested: true } };
+  // Its network is arriving.
+  const c = coordinator(asked);
+  let arrive;
+  c.faults.transfer = () => new Promise(done => { arrive = done; });
+  await c.api.startOffline();
+  await until(() => arrive, 'the update\'s network is on its way');
+  assert.equal(c.state().updateReady, false);
+  arrive();
+  await until(() => c.state().updateReady, 'saved');
+  assert.deepEqual([[...c.stored], c.offers], [[NETWORK.url, NEXT.url], []]);
+  // It cannot be had: the update's own page fetches it.
+  const failed = coordinator(asked);
+  failed.faults.network = new Error('No connection to the network\'s server.');
+  await failed.api.startOffline();
+  await until(() => failed.state().updateReady, 'offered all the same');
+  assert.equal(failed.saves.length, 1);
+  // It never ends, as where the browser's storage does not answer.
+  const hung = coordinator(asked);
+  hung.faults.transfer = () => new Promise(() => {});
+  await hung.api.startOffline();
+  await until(() => hung.saves.length === 1, 'the save began');
+  assert.deepEqual([hung.state().updateReady, hung.offers.map(offer => offer.ms)], [false, [1800000]]);
+  hung.offers.shift().fn();
+  await until(() => hung.state().updateReady, 'offered after half an hour');
+  // A player who never asked for Trained waits for nothing.
+  const club = coordinator({ coreReady: true, waiting: {} });
+  await club.api.startOffline();
+  await until(() => club.state().updateReady, 'offered');
+  assert.deepEqual(club.saves, []);
+});
+
+test('a newer version that takes the place of one offered, or of one still being saved, is offered once its own Trained AI is saved', async () => {
+  const LATER = { url: 'https://model.invalid/g3', version: '0.1.3', sha256: '3'.repeat(64), bytes: 118 };
+  for (const first of ['offered', 'still being saved']) {
+    const c = coordinator({ coreReady: true, aiReady: true, aiRequested: true, waiting: { aiRequested: true }, updating: { aiRequested: true, network: LATER } });
+    const arrive = [];
+    c.faults.transfer = () => new Promise(done => { arrive.push(done); });
+    await c.api.startOffline();
+    await until(() => arrive.length === 1, 'the first one\'s network is on its way');
+    if (first === 'offered') { arrive[0](); await until(() => c.state().updateReady, first); }
+    c.finishUpdate();
+    arrive[0]();
+    await until(() => arrive.length === 2, 'the newer one\'s network is');
+    assert.equal(c.state().updateReady, false, first);
+    arrive[1]();
+    await until(() => c.state().updateReady, 'the newer');
+  }
 });
 
 test('a new version is said on the page, and takes over at the player\'s word alone: the page loads again once it has', async () => {
@@ -439,6 +495,7 @@ test('a new version refused for the other windows open says so, and one that doe
     let loads = 0;
     assert.equal(await c.api.takeUpdate(() => { loads++; }), said);
     assert.equal(loads, 0);
+    assert.equal(c.waited.at(-1), 15000, 'it has fifteen seconds to answer');
     // Refused, nothing the worker does later loads the page by itself; one that
     // takes over after all, having not answered, has the page load again.
     c.takeOver(next, 'activated');

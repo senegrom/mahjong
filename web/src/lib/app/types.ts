@@ -48,7 +48,11 @@ export interface OfflineState {
    * that storage refused) leaves the last value, which means nothing once
    * the phase has moved on. */
   progress: number; warning?: string; coreWarning?: string;
-  persistent?: boolean; updateReady?: boolean;
+  persistent?: boolean;
+  /** A new version waits for the player to take it: said once the network
+   * and runtime it plays are saved too, where the player has asked for them,
+   * or could not be. */
+  updateReady?: boolean;
   /** A first visit's service worker is still saving the game to activate.
    * A trained save runs beside it and does not wait for it. */
   installing?: boolean;

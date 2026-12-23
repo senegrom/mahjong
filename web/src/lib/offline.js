@@ -41,7 +41,8 @@ let coreJob = null;
 // (wanted).
 let filled = false;
 let wanted = false;
-const updatesSaved = new WeakSet();
+// The save of what a waiting update plays, one for each (updateSaved).
+const updatesSaved = new WeakMap();
 /** The state before anything is known, which App also renders until its
  * first report. Each update replaces the state; none is changed in place. */
 export const INITIAL_OFFLINE = Object.freeze({ supported: null, coreReady: false, aiReady: false, hasModel: false,
@@ -261,14 +262,12 @@ async function persistentStorage(ask = false) {
  * tell, so for a player who had picked another network nothing new is saved
  * here. Should this not finish, or save nothing, the update's own page saves
  * what it plays once it runs online. */
-async function saveUpdate(registration) {
-  const next = registration.waiting;
+async function saveUpdate(next) {
   // Storage that refused this page's network would refuse the update's: it
   // is not fetched to be refused. Nothing asks again for this update after
   // that, a retry of the player's that works included; its own page saves
   // what it plays once it runs.
-  if (!next || updatesSaved.has(next) || !navigator.onLine || refusedHere) return;
-  updatesSaved.add(next);
+  if (!navigator.onLine || refusedHere) return;
   try {
     // This version's own preparation, when under way, comes first; its
     // network is then ahead of the update's in saveNetwork's queue. It may be
@@ -282,16 +281,39 @@ async function saveUpdate(registration) {
     await saveNetwork(info.network.url, info.network);
   } catch { /* The update's own page retries after activation. */ }
 }
+// How long an update's offer waits for that save at most: its messages and
+// downloads have deadlines of their own, but a download may take three hours,
+// and the browser's storage may never answer.
+const UPDATE_WAIT_MS = 30 * 60 * 1000;
+/** Settles once an update's save has ended, well or not, or after that long. */
+function updateSaved(next) {
+  if (!updatesSaved.has(next)) updatesSaved.set(next, new Promise(done => {
+    const timer = setTimeout(done, UPDATE_WAIT_MS);
+    void saveUpdate(next).then(() => { clearTimeout(timer); done(); });
+  }));
+  return updatesSaved.get(next);
+}
+/** Offers an update (`updateReady`) once what it plays is saved: taken before,
+ * its page would download from the start what this one was saving. */
 function observeUpdates(registration) {
-  const check = () => {
-    update({ updateReady: Boolean(registration.waiting) });
-    void saveUpdate(registration);
+  let offered = null;
+  const check = async () => {
+    const next = registration.waiting;
+    if (next === offered) return;
+    offered = null;
+    update({ updateReady: false });
+    if (!next) return;
+    await updateSaved(next);
+    // A newer one may have taken its place meanwhile.
+    if (registration.waiting !== next) return;
+    offered = next;
+    update({ updateReady: true });
   };
   // An update the browser found by itself, before the page began to listen,
   // is installing already: its updatefound has been and gone, and no other
   // comes for it.
   const watch = () => registration.installing?.addEventListener('statechange', check);
-  check();
+  void check();
   watch();
   registration.addEventListener('updatefound', watch);
 }
