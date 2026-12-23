@@ -4,7 +4,7 @@
 
 Open the updated game while connected. On iPhone, open the actual Home Screen
 app you will use on the flight. The complete game and all tile graphics download
-and save automatically at startup. **No click is required for the game, graphics,
+and save automatically once the page has started. **No click is required for the game, graphics,
 Beginner or Club opponents.** Play becomes available once the engine and selected
 face set are ready; this does not mean the full offline package has finished.
 
@@ -36,10 +36,16 @@ actual output, including hashed JavaScript chunks, the rules engine, all runtime
 tile graphics, the white-dragon artwork, icons and installation manifest.
 
 Interactive startup loads and decodes only the selected face set and its back,
-fallback and foil images. Other sets continue saving through the service worker.
+fallback and foil images. Other sets are saved by the service worker.
 An unavailable unused set therefore does not prevent play, but the offline panel
 correctly remains incomplete until every required core file has been verified.
 A failed selected-set load stops startup rather than showing missing artwork.
+
+The service worker begins to save the game only once the page is ready, or has
+failed to start: beside the page's own start it shared a slow link with it, and
+a first table waited half as long again. It takes each file from the browser's
+own cache, where the page has just left a good part of them, and from the
+server, past that cache, where it is not there or its digest does not fit.
 
 Changing tile faces decodes the new set before displaying or saving that choice.
 Failure keeps the previous tiles and match; select the desired face again to

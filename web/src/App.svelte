@@ -432,9 +432,6 @@
       matchReview?.notify();
     });
     const startup = new AbortController();
-    // Full-package caching has its own honest status. An unavailable unused
-    // face set must not prevent a game with the selected graphics opening.
-    void startOffline();
     // The page waits for the engine and the selected tile graphics at once,
     // and its line says which it still waits for (startupWords).
     let tiles = null, drawn = false, engine = false;
@@ -446,6 +443,10 @@
       if (mounted && !startup.signal.aborted) ready = true;
     }).catch((error) => {
       if (mounted && !startup.signal.aborted) failure = `The game could not finish loading: ${error.message ?? error}. Reconnect and reload to retry.`;
+    }).finally(() => {
+      // The whole game is saved for offline play only now: beside the page's
+      // own start it shared a slow line with it. It has its own honest status.
+      if (!startup.signal.aborted) void startOffline();
     });
     // Completed actions are already saved inside their writer transaction.
     // Never write an old snapshot during pagehide. A cached page must restore

@@ -33,6 +33,15 @@ const refused = (entry, cause) => networkTransfer.storageError(cause, undefined,
 /** Whether a failure is storage's own: no room, or storage that refuses. */
 const storageRefused = error => error.name === 'NetworkStorageError'
   || ['QuotaExceededError', 'SecurityError', 'InvalidStateError'].includes(error.name);
+/** A file of this version, verified: out of the browser's own cache, where a
+ * page that has just loaded left a good part of the game, or, where it is not
+ * there or is another version's, from the server past that cache. */
+async function fetched(entry) {
+  const from = init => networkTransfer.verifiedDownload(new URL(entry.url, scope), { bytes: entry.bytes, sha256: entry.hash },
+    { init, idleMs: IDLE_MS, describe: failure(entry.url) });
+  try { return await from({ cache: 'only-if-cached', mode: 'same-origin' }); }
+  catch { return from({ cache: 'no-store' }); }
+}
 async function ensure(entry, durable = true) {
   let cache, hit;
   try { cache = await caches.open(CACHE); hit = await cached(cache, entry); }
@@ -40,9 +49,7 @@ async function ensure(entry, durable = true) {
   if (hit) return hit;
   if (!downloads.has(entry.hash)) {
     const task = (async () => {
-      const { response, bytes } = await networkTransfer.verifiedDownload(new URL(entry.url, scope),
-        { bytes: entry.bytes, sha256: entry.hash },
-        { init: { cache: 'no-store' }, idleMs: IDLE_MS, describe: failure(entry.url) });
+      const { response, bytes } = await fetched(entry);
       const type = mimeTypes[entry.url.split('.').pop()] ?? response.headers.get('Content-Type') ?? 'application/octet-stream';
       const saved = new Response(bytes, { headers: { 'Content-Type': type, 'Content-Length': String(entry.bytes),
         'X-Mahjong-SHA256': entry.hash, 'X-Content-Type-Options': 'nosniff' } });

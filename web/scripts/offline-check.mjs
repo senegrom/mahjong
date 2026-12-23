@@ -30,8 +30,10 @@ const modelPath = MANIFEST.object, networkUrl = `${MANIFEST.origin}/${MANIFEST.o
 const count = new Map(), refused = [], overrides = new Map();
 let unavailable = false, failPath = null, holdPath = null;
 const heldResponses = new Set();
+// Nothing is kept in the browser's own cache but where a case says so.
+const headers = { 'Cache-Control': 'no-store' };
 // Counts every request, and can refuse, hold or replace any of them.
-const server = createServer(createFixtureHandler({ root: dist, headers: { 'Cache-Control': 'no-store' }, intercept: async name => {
+const server = createServer(createFixtureHandler({ root: dist, headers, intercept: async name => {
   count.set(name, (count.get(name) ?? 0) + 1);
   if (unavailable || name === failPath) { refused.push(name); return { status: 503 }; }
   // Page decoding and offline installation may request the same file.
@@ -55,7 +57,7 @@ async function launch(profile) {
   browsers.add(browser); return browser;
 }
 async function close(browser) { await browser.close(); browsers.delete(browser); }
-async function page(browser, { seed = true, offline = false, strength = 'neural' } = {}) {
+async function page(browser, { seed = true, offline = false, strength = 'neural', browserCache = false } = {}) {
   let initial = fixture;
   if (strength !== 'neural') {
     const session = new MatchSession(Game, 81, strength);
@@ -64,7 +66,7 @@ async function page(browser, { seed = true, offline = false, strength = 'neural'
   const p = await browser.newPage(); p.errors = [];
   p.on('pageerror', error => p.errors.push(error.message));
   await p.setViewport({ width: 390, height: 844, hasTouch: true, isMobile: true });
-  await p.setCacheEnabled(false);
+  await p.setCacheEnabled(browserCache);
   if (offline) await p.setOfflineMode(true);
   if (seed) await p.evaluateOnNewDocument((key, settings, snapshot) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(snapshot));
@@ -133,6 +135,7 @@ function releaseHeldResponses() {
 }
 async function check(name, fn) {
   unavailable = false; failPath = null; holdPath = null; overrides.clear(); count.clear(); refused.length = 0;
+  headers['Cache-Control'] = 'no-store'; delete headers.Vary;
   await cases.check(name, async () => {
     try { await fn(); }
     finally { releaseHeldResponses(); for (const b of [...browsers]) await close(b); }
@@ -225,6 +228,10 @@ try {
     const b = await launch(await profile()), p = await page(b, { strength });
     await waitForHeldRequest(asset);
     assert.equal(await p.$('.hand'), null, 'No partially decoded selected face or missing foil artwork');
+    // Every other picture of the face is in: the copy for offline play does
+    // not share the line with them, and begins only once the page is ready.
+    await p.waitForFunction(count => document.querySelector('.loading')?.textContent.includes(`${count - 1}/${count}`), { timeout: 60000 }, selectedImages.length);
+    assert.equal(count.get('sw.js') ?? 0, 0, 'the service worker is not there yet');
     releaseHeldResponses();
     await hand(p);
     if (strength === 'neural') await ready(p);
@@ -236,6 +243,16 @@ try {
     for (const face of faces) assert.ok(count.has(face.url), face.url);
     assert.equal(count.get(modelPath) ?? 0, strength === 'neural' ? 1 : 0);
     await p.screenshot({path:resolve(output, asset === dragonPath ? 'offline-first-foil.png' : 'offline-first-download.png'),fullPage:true});
+    assert.deepEqual(p.errors, []);
+  });
+  await check('the first install takes from the browser\'s own cache what the page has just loaded', async () => {
+    Object.assign(headers, { 'Cache-Control': 'max-age=600', Vary: 'Accept-Encoding' }); // As GitHub Pages sends them.
+    const b = await launch(await profile()), p = await page(b, { strength: 'club', browserCache: true });
+    await hand(p); await p.waitForSelector('[data-core-ready=true]', { timeout: 120000 });
+    await assertCoreCached(p);
+    // The page itself is loaded by its folder's address, not by its name.
+    const twice = manifest.entries.filter(e => e.group === 'core' && e.url !== 'index.html' && count.get(e.url) !== 1);
+    assert.deepEqual(twice.map(e => [e.url, count.get(e.url) ?? 0]), [], 'each file asked of the server once');
     assert.deepEqual(p.errors, []);
   });
   await check('unused artwork does not block play; full offline readiness waits for its actual cached bytes', async () => {

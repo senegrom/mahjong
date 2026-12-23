@@ -401,7 +401,7 @@ export function startOffline() {
       // a failure after it, a registration the browser lost, say, waits five
       // seconds again, not the longest wait an earlier install came to.
       retryDelay = RETRY_INSTALL_MS.first;
-      // clients.claim() takes control on the first visit, before tile/ORT loads.
+      // clients.claim() takes control on the first visit.
       if (navigator.serviceWorker.controller?.scriptURL !== script) {
         await new Promise((resolve, reject) => {
           const timer = setTimeout(() => finish(new Error('Reload once to enable offline play.')), 15000);

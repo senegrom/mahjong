@@ -104,7 +104,10 @@ const workerCrypto = {
     return hash.buffer.slice(hash.byteOffset, hash.byteOffset + hash.byteLength);
   } },
 };
-function worker({ files = bodies, caches = storage(), config = manifest(files), network, remote = 'weights', clock, clients = { async claim() {} } } = {}) {
+/** `browser` is what the browser's own cache holds, by name: a request for
+ * that cache alone is answered from it, or fails as fetch does, and is none
+ * the server sees (`counts`). */
+function worker({ files = bodies, caches = storage(), config = manifest(files), network, remote = 'weights', clock, clients = { async claim() {} }, browser = {} } = {}) {
   const events = {}, counts = new Map();
   const self = { registration: { scope: base }, clients, addEventListener: (type, fn) => events[type] = fn };
   vm.runInNewContext(template.replace('/* OFFLINE_CONFIG */ null', JSON.stringify(config)), {
@@ -114,6 +117,11 @@ function worker({ files = bodies, caches = storage(), config = manifest(files), 
     fetch: async (url, init) => {
       const address = new URL(url.url ?? url);
       const name = address.origin === new URL(base).origin ? address.pathname.slice('/mahjong/'.length) : address.href;
+      if (init?.cache === 'only-if-cached') {
+        assert.equal(init.mode, 'same-origin', 'fetch refuses any other');
+        if (!(name in browser)) throw new TypeError('Failed to fetch');
+        return new Response(browser[name]);
+      }
       counts.set(name, (counts.get(name) ?? 0) + 1);
       if (network) return network(name, init);
       if (config.networks.some(listed => externalUrl(listed) === name)) return new Response(remote);
@@ -172,6 +180,13 @@ test('offline install saves the shell and all graphics, with AI explicitly incom
   assert.deepEqual([...w.counts.keys()].sort(), ['app.js', 'index.html', 'tiles/Haku.svg'], 'no runtime, no network');
   assert.equal(await (await w.get('?opponents=neural')).text(), bodies['index.html']);
   assert.equal(await (await w.get('tiles/Haku.svg')).text(), bodies['tiles/Haku.svg']);
+});
+test('an install takes what the page has just loaded from the browser\'s own cache, and asks the server past it for the rest and for what is another version\'s', async () => {
+  const w = worker({ browser: { 'app.js': bodies['app.js'], 'index.html': '<html>Older game</html>' },
+    network(name, init) { assert.equal(init.cache, 'no-store'); return new Response(bodies[name]); } });
+  await w.install();
+  assert.deepEqual(Object.fromEntries(w.counts), { 'index.html': 1, 'tiles/Haku.svg': 1 });
+  for (const name of ['index.html', 'app.js', 'tiles/Haku.svg']) assert.equal(await (await w.get(name)).text(), bodies[name]);
 });
 test('all AI bytes are durable before ready; simultaneous requests share downloads', async () => {
   const files = { ...bodies, 'ort/duplicate.wasm': bodies['ort/runtime.wasm'] };
