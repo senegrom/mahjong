@@ -391,6 +391,19 @@ pub struct OutcomeView {
     pub changes: Vec<i32>,
 }
 
+/// A hand laid open at an exhaustive draw (EMA section 3.4.2).
+#[derive(Serialize)]
+pub struct TenpaiHandView {
+    /// The seat whose hand it is.
+    pub seat: String,
+    /// The concealed tiles, in order.
+    pub hand: Vec<String>,
+    /// The called sets beside them.
+    pub melds: Vec<MeldView>,
+    /// What the hand was waiting on.
+    pub waits: Vec<String>,
+}
+
 /// Where one player finished.
 #[derive(Serialize)]
 pub struct StandingView {
@@ -1296,6 +1309,45 @@ impl Game {
             furiten: player.is_furiten(),
             safe: self.safe_tiles(),
         }
+    }
+
+    /// The hands laid open at an exhaustive draw, in the order the outcome
+    /// names them: every waiting player's, the viewer's own among them, since
+    /// a player in riichi and one who is paid for waiting must show their
+    /// hand (EMA section 3.4.2). None at any other time: no hand is told
+    /// while it is played, and after a win only the winners show theirs,
+    /// which the outcome holds.
+    ///
+    /// Not a part of `view`: a saved match is compared with its view word for
+    /// word as it is restored, so anything new there would refuse the matches
+    /// saved before it.
+    pub fn tenpai_hands(&self) -> Result<JsValue, JsValue> {
+        serde_wasm_bindgen::to_value(&self.open_hands())
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    /// The same before it is handed to the page, which a native test can
+    /// read.
+    fn open_hands(&self) -> Vec<TenpaiHandView> {
+        let Some(Outcome::ExhaustiveDraw { tenpai }) = &self.hand.outcome else {
+            return Vec::new();
+        };
+        tenpai
+            .iter()
+            .map(|seat| {
+                let player = &self.hand.players[seat.index()];
+                TenpaiHandView {
+                    seat: wind_name(*seat).to_string(),
+                    hand: player.hand.tiles().map(|tile| tile.to_string()).collect(),
+                    melds: meld_views(&self.hand, *seat),
+                    waits: player
+                        .waits()
+                        .tiles()
+                        .map(|tile| tile.to_string())
+                        .collect(),
+                }
+            })
+            .collect()
     }
 
     /// A read-only preview of a legal discard, using the resulting hand.
@@ -3137,6 +3189,57 @@ mod game_log_tests {
                 .expect("the player chose a legal move");
         }
         panic!("the game did not finish");
+    }
+
+    /// EMA section 3.4.2: at an exhaustive draw every waiting hand is laid
+    /// open, and at no other time is an opponent's hand told.
+    #[test]
+    fn waiting_hands_are_laid_open_at_an_exhaustive_draw_and_only_there() {
+        let (mut draws, mut opened, mut in_riichi, mut with_sets, mut hidden) = (0, 0, 0, 0, 0);
+        for seed in 1..=8u32 {
+            let mut game = Game::new(f64::from(seed), Some("club".into()));
+            play_whole_game(&mut game, |game| {
+                let open = game.open_hands();
+                let Some(Outcome::ExhaustiveDraw { tenpai }) = &game.hand.outcome else {
+                    assert!(open.is_empty(), "seed {seed}: a hand told too soon");
+                    return;
+                };
+                draws += 1;
+                let named = game
+                    .table_view()
+                    .outcome
+                    .expect("a draw is an outcome")
+                    .tenpai;
+                let shown: Vec<&str> = open.iter().map(|hand| hand.seat.as_str()).collect();
+                assert_eq!(shown, named, "seed {seed}");
+                for (seat, hand) in tenpai.iter().zip(&open) {
+                    let player = &game.hand.players[seat.index()];
+                    let tiles: riichi_core::TileSet = hand.hand.concat().parse().unwrap();
+                    assert_eq!(tiles, player.hand, "seed {seed}");
+                    assert_eq!(hand.hand.len() + 3 * hand.melds.len(), 13, "seed {seed}");
+                    assert_eq!(hand.melds.len(), player.melds.len(), "seed {seed}");
+                    assert!(!hand.waits.is_empty(), "seed {seed}");
+                    for wait in &hand.waits {
+                        let mut complete = tiles;
+                        complete.add(wait.parse().unwrap());
+                        assert_eq!(
+                            riichi_core::shanten::shanten(&complete, player.melds.len()),
+                            riichi_core::shanten::COMPLETE,
+                            "seed {seed}: {wait} completes it"
+                        );
+                    }
+                    opened += 1;
+                    in_riichi += usize::from(player.has_riichi());
+                    with_sets += usize::from(!player.melds.is_empty());
+                }
+                hidden += 4 - open.len();
+            });
+        }
+        // The games reach every kind there is to show, and hands kept back.
+        assert!(
+            draws > 0 && opened > 0 && in_riichi > 0 && with_sets > 0 && hidden > 0,
+            "{draws} draws, {opened} hands, {in_riichi} in riichi, {with_sets} with sets, {hidden} kept back"
+        );
     }
 
     /// What the player does: wins whenever it can and declares every quad

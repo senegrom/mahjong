@@ -13,7 +13,8 @@
   // they sat, lays the table out for four hands in view and keeps the seats
   // from saying a call, which is an event of play (Seat). `concealed` turns
   // the three opponents' tiles face down again where they lie, until the
-  // player asks to see them.
+  // player asks to see them. In play `hands` holds only the hands laid open
+  // at an exhaustive draw, null for each seat that shows none.
   let { view, hints, thinking, pendingOpponent, hands = null, notes = null, review = false, concealed = false }: MatchTableProps = $props();
   // A review replays a hand on a second table while the match's own stays
   // on the page, so the dialog's title is named for its own table.

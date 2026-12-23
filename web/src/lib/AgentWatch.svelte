@@ -33,6 +33,8 @@
   let showWeights = $state(true);
   let speed = $state(1400);
   let standings = $state(null);
+  // The hands laid open at an exhaustive draw, which the result shows.
+  let tenpaiHands = $state.raw([]);
   // The final standings' heading, which takes focus as the game ends, and
   // whether the keyboard sent it there, for the result to step aside for it.
   let standingsHeading = $state(null);
@@ -79,6 +81,7 @@
     waiting = owner.waitingOnHandEnd;
     log = owner.match.events;
     standings = owner.match.over ? owner.match.engine.standings() : null;
+    tenpaiHands = view.phase === 'over' ? owner.match.tenpaiHands : [];
     loggedHands = owner.match.engine.game_log_hands();
   }
   // The whole game from East 1, as Play saves it. The engine leaves out a
@@ -209,7 +212,7 @@
     <!-- The first seat is the followed agent, not the person watching. -->
     {#if standings}<Standings {standings} onagain={start} onsave={saveGame} playerLabel={positions[0]} bind:heading={standingsHeading} />{/if}
     {#if view.phase === 'over' && view.outcome}
-      <ScoreScreen outcome={view.outcome} seats={view.seats} finalHand={Boolean(standings)} {busy} {hints} dora={shownDora}
+      <ScoreScreen outcome={view.outcome} seats={view.seats} {tenpaiHands} finalHand={Boolean(standings)} {busy} {hints} dora={shownDora}
         bets={view.riichi_sticks ?? 0} playerLabel={positions[0]} onnext={play} ongame={saveGame} {standingsFocused} {onchip} />
     {/if}
     <details><summary>Hand history · {log.length} events</summary>{#each log as line, index (index)}<p class="log-line">{line}</p>{/each}</details>

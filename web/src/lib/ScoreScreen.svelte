@@ -9,6 +9,9 @@
   let {
     outcome,
     seats = [],
+    // The hands laid open at an exhaustive draw, each `{ seat, hand, melds,
+    // waits }` (MatchSession.tenpaiHands).
+    tenpaiHands = [],
     onnext,
     // Opens the hand's review, and answers false when it could not be
     // built.
@@ -78,6 +81,8 @@
   const showing = (win, yaku) => asking?.win === win && asking?.yaku === yaku;
   let primaryWin = $derived(outcome?.wins?.[0] ?? null);
   let primaryValue = $derived(primaryWin ? winValue(primaryWin) : '');
+  // Who holds a hand laid open, as the table of changes below names them.
+  const holder = seat => (seat === seats[0]?.seat ? playerLabel : NAMES[seat]);
 
   // The result takes focus as it is drawn. Where it is drawn as a sheet that
   // has already stepped aside for the standings, a finished match shown
@@ -174,13 +179,25 @@
         <b>{primaryValue}</b>
       </div>
     {/if}
-    {#if outcome.kind === 'draw' && outcome.tenpai.length}
-      <p class="waiting">Waiting: {outcome.tenpai.map((seat) => NAMES[seat]).join(', ')}</p>
-    {/if}
     {#if outcome.kind === 'draw' && bets > 0}
-      <p class="waiting">{bets} riichi bet{bets > 1 ? 's' : ''} stay{bets > 1 ? '' : 's'} on the table for the next winner.</p>
+      <p class="bets">{bets} riichi bet{bets > 1 ? 's' : ''} stay{bets > 1 ? '' : 's'} on the table for the next winner.</p>
     {/if}
   </header>
+
+  <!-- At an exhaustive draw every waiting hand is laid open, as at a table
+       (EMA section 3.4.2), each beside what it was waiting on. -->
+  {#each tenpaiHands as open (open.seat)}
+    <article class="open-hand" data-open-hand={open.seat}>
+      <div class="win-heading">
+        <h3>{holder(open.seat)}</h3>
+        <span class="waits">waiting on {#each open.waits as tile (tile)}<Tile {tile} size="tiny" dora={dora.includes(tile)} />{/each}</span>
+      </div>
+      <div class="tiles" role="group" aria-label={`${holder(open.seat)}: the hand laid open`}>
+        {#each open.hand as tile, index (index)}<Tile {tile} size="small" dora={dora.includes(tile)} />{/each}
+        {#if open.melds.length}<span class="gap"></span><Melds melds={open.melds} size="small" {dora} />{/if}
+      </div>
+    </article>
+  {/each}
 
   {#each outcome.wins as win (win.seat)}
     <article class="win">
@@ -306,11 +323,20 @@
   .hero-score span { font-size: .72rem; opacity: .7; }
   .hero-score strong { margin-top: 3px; color: var(--gold-text); font-size: 1.02rem; letter-spacing: .08em; }
   .hero-score b { margin-top: 3px; font-size: 1.75rem; font-variant-numeric: tabular-nums; }
-  .waiting { flex-basis: 100%; margin: 0; font-size: .83rem; opacity: .78; }
-  .win { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.12); }
+  .bets { flex-basis: 100%; margin: 0; font-size: .83rem; opacity: .78; }
+  .win, .open-hand { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.12); }
   .win-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
   .win-heading span { font-size: .72rem; opacity: .7; }
   .tiles { display: flex; align-items: flex-end; gap: 2px; flex-wrap: wrap; }
+  /* A hand laid open keeps its thirteen tiles in one row on a phone, each as
+     wide as the result leaves room for, up to the winning hand's size: a
+     small tile is 0.62 of --tile-width, and 26 pixels are the twelve gaps
+     and two to spare. Called sets that do not fit beside them go under them,
+     set by set. */
+  .open-hand { container-type: inline-size; gap: 6px; }
+  .open-hand .tiles { --tile-width: min(46px, calc((100cqi - 26px) / 8.06)); }
+  .open-hand .win-heading { justify-content: flex-start; align-items: center; }
+  .win-heading .waits { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: .8rem; opacity: 1; }
   .gap { width: 12px; }
   .winning { display: inline-flex; border-radius: 6px; box-shadow: 0 0 0 2px var(--gold), 0 0 14px rgba(216,161,42,.18); }
   .bonus-indicators { display: flex; flex-wrap: wrap; gap: 10px 22px; min-width: 0; }
@@ -347,7 +373,7 @@
   .up { color: #7fd1a0; }
   .down { color: var(--warning-text); }
   .after { opacity: .7; }
-  .result-header, .win, .tiles, .bonus-indicators, .working, .buttons { min-width: 0; max-width: 100%; box-sizing: border-box; }
+  .result-header, .win, .open-hand, .tiles, .bonus-indicators, .working, .buttons { min-width: 0; max-width: 100%; box-sizing: border-box; }
   .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
   /* A row of its own below the buttons, kept a little clear of the foot of
      the screen when it is brought into view. */

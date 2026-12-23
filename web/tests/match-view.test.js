@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import init, { Game } from '../src/wasm/riichi.js';
 import { MatchSession } from '../src/lib/session.js';
-import { callLabel, percent, quadOnOffer, shapeWords, signed, winValue } from '../src/lib/ui.js';
+import { callLabel, openHands, percent, quadOnOffer, shapeWords, signed, winValue } from '../src/lib/ui.js';
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
 
 test('a win is headlined by what it is worth: a ron by its total, a self-draw by its shares', () => {
@@ -49,6 +49,47 @@ test("the line under a hand says how far it is from a wait in the same words in 
     assert.match(source, /\{shapeWords\(/, path);
     assert.doesNotMatch(source, /Complete tile shape|from a wait|Ready hand/, path);
   }
+});
+
+test('at an exhaustive draw every waiting hand is laid open, and at no other time is an opponent\'s hand told', () => {
+  let draws = 0, opponents = 0, kept = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    const match = new MatchSession(Game, seed, 'club');
+    try {
+      match.advance(false);
+      for (let step = 0; step < 900 && !match.over; step++) {
+        const view = match.view, hands = match.tenpaiHands, choices = match.choices;
+        if (view.phase !== 'over' || view.outcome.kind !== 'draw') {
+          assert.deepEqual(hands, [], `seed ${seed}, step ${step}`);
+          assert.equal(openHands(view, hands), null, 'the table keeps every hand face down');
+        } else {
+          draws++;
+          assert.deepEqual(hands.map(hand => hand.seat), view.outcome.tenpai);
+          for (const { seat, hand, melds, waits } of hands) {
+            const at = view.seats.find(entry => entry.seat === seat);
+            assert.equal(hand.length, at.hand_size);
+            assert.equal(hand.length + 3 * melds.length, 13);
+            assert.deepEqual(melds, at.melds, 'its sets as the table shows them');
+            assert.ok(waits.length > 0);
+            if (at === view.seats[0]) assert.deepEqual([hand, waits], [at.hand, view.waits], 'the player\'s own hand, as they hold it');
+            else opponents++;
+          }
+          // The table turns up those hands and no other.
+          const table = openHands(view, hands);
+          assert.deepEqual(table?.map(entry => entry && entry.seat) ?? [], hands.length ? view.seats.map(({ seat }) => (view.outcome.tenpai.includes(seat) ? seat : null)) : []);
+          for (const entry of table ?? []) if (entry) assert.equal(entry.drawn, null);
+          kept += 4 - hands.length;
+        }
+        if (view.phase === 'over') match.apply({ type: 'next' });
+        else {
+          const choice = choices.find(c => c.kind === 'pass') ?? choices.find(c => c.kind === 'discard' && c.tile === view.seats[0].drawn) ?? choices.find(c => c.kind === 'discard') ?? choices[0];
+          match.apply({ type: 'choose', kind: choice.kind, tile: choice.tile ?? null });
+        }
+        match.advance(false);
+      }
+    } finally { match.dispose(); }
+  }
+  assert.ok(draws > 0 && opponents > 0 && kept > 0, `${draws} draws, ${opponents} opponents' hands opened, ${kept} hands kept back`);
 });
 
 test('a call window offers a quad to be robbed only where the seat offering it holds that quad', () => {

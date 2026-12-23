@@ -15,8 +15,9 @@
    *
    * A review shows the table as it stood at a past decision, this seat's
    * concealed tiles face up: `hand` is them, `{ hand, drawn }` with the tile
-   * just drawn held apart; in play it is null, and they stay face down.
-   * There `position` names where the opponent sat, such as "Right", and
+   * just drawn held apart. In play it is null, and they stay face down, until
+   * the player lays a waiting hand open at an exhaustive draw (App).
+   * In a review `position` names where the opponent sat, such as "Right", and
    * `note` says what the seat was doing, such as "Discarded". `offered`
    * says that the last tile in the seat's discards is the one another player
    * is answering at that decision, which the row outlines (Discards).

@@ -355,6 +355,18 @@ export function meldWords(meld) {
   return `${MELD_WORDS[meld.kind] ?? 'Called set'} of ${tiles}`;
 }
 
+/** The hands laid open at an exhaustive draw (MatchSession.tenpaiHands) as
+ * the table draws hands: one for each seat in the order of view.seats, null
+ * for a seat that shows none, and null in place of them all where nobody
+ * does. */
+export function openHands(view, tenpaiHands = []) {
+  if (!tenpaiHands.length) return null;
+  return view.seats.map(({ seat, player }) => {
+    const open = tenpaiHands.find(entry => entry.seat === seat);
+    return open ? { seat, player, hand: open.hand, drawn: null } : null;
+  });
+}
+
 export function placeLabel(row) {
   const place = ['1st', '2nd', '3rd', '4th'][row.place - 1] ?? String(row.place);
   return row.tied ? `Joint ${place}` : place;
