@@ -115,6 +115,18 @@ test('a physical pon consumes only held tiles, preserves the claimed discard and
   assert.equal(p.players[0].hand.length, 13, 'recording does not mutate the previous position');
 });
 
+test('a set just claimed but not entered last is refused in words that say what to do', () => {
+  const p = basic(), pon = { kind: 'pon', tile: '5z', from: 3 }, chii = { kind: 'chii', tile: '1s', from: 3 };
+  Object.assign(p, { drawn: null, just_claimed: '5z', first_turns: false, wall: 40, indicators: ['9m'] });
+  p.players[0].hand = parseTiles('23m456p99s1z');
+  p.players[0].melds = [pon, chii];
+  assert.throws(() => new PhysicalAnalysis(p), /^Enter the set just claimed last$/);
+  p.players[0].melds = [chii, pon];
+  inspect(p, a => assert.ok(a.agent_choices().every(c => c.kind === 'discard')));
+  p.just_claimed = '7z';
+  assert.throws(() => new PhysicalAnalysis(p), /must belong to a chii or pon/);
+});
+
 test('ron, pass, furiten, tsumo and riichi use the engine legality for a physical table', () => {
   const p = callPosition('123m456p789s1112z', '2z');
   p.players[0].hand = parseTiles('123m456p789s1112z');

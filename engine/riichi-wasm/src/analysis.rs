@@ -502,10 +502,17 @@ impl Position {
                 return Err("A turn starts with either a draw or a call".into());
             }
             if let Some(t) = hand.just_claimed {
-                if !hand.current().melds.last().is_some_and(|m| {
-                    matches!(m.kind, MeldKind::Chii | MeldKind::Pon) && m.tiles().contains(&t)
-                }) {
-                    return Err("The just-claimed tile must belong to a chii or pon".into());
+                let took = |set: &Meld| {
+                    matches!(set.kind, MeldKind::Chii | MeldKind::Pon) && set.tiles().contains(&t)
+                };
+                let sets = &hand.current().melds;
+                if !sets.last().is_some_and(took) {
+                    return Err(if sets.iter().any(took) {
+                        "Enter the set just claimed last"
+                    } else {
+                        "The just-claimed tile must belong to a chii or pon"
+                    }
+                    .into());
                 }
                 // Swap-calling bars the claimed tile, and for a sequence the
                 // tile at its other side (EMA section 3.3.2). A call that
@@ -1331,6 +1338,31 @@ mod tests {
         assert_eq!(
             replay_refusal(&hand),
             "West's open kan of 7z needs the discard it took marked Claimed in North's river"
+        );
+    }
+
+    /// Which set a call has just made is read from the order the sets were
+    /// entered in, so a pon entered before an older chii is not taken for it:
+    /// the refusal says what to do. A tile in no set is told apart.
+    #[test]
+    fn the_set_just_claimed_is_the_one_entered_last() {
+        let claimed = |melds: Vec<Set>| {
+            let mut position = acting();
+            position.drawn = None;
+            position.just_claimed = Some("5z".into());
+            position.players[0] = seat("2m 3m 4p 5p 6p 9s 9s 1z");
+            position.players[0].melds = melds;
+            position.build().map(|_| ()).err()
+        };
+        let (pon, chii) = (|| set("pon", "5z", 3), || set("chii", "1s", 3));
+        assert_eq!(claimed(vec![chii(), pon()]), None);
+        assert_eq!(
+            claimed(vec![pon(), chii()]).as_deref(),
+            Some("Enter the set just claimed last")
+        );
+        assert_eq!(
+            claimed(vec![chii(), set("pon", "6z", 3)]).as_deref(),
+            Some("The just-claimed tile must belong to a chii or pon")
         );
     }
 
