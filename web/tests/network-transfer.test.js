@@ -619,6 +619,24 @@ test('a refusal, an overrun, or a host that cannot be reached before any byte ca
   assert.deepEqual(h.asked, [null, 'bytes=6-', 'bytes=6-']);
 });
 
+test('a host that cannot answer just now costs none of the bytes in hand and is asked again; one that refuses is not', async t => {
+  const cut = () => new Response(breaking(packed.slice(0, 6))), says = status => () => new Response('', { status });
+  for (const status of [408, 429, 500, 502, 503, 504]) {
+    const h = host(t, [cut, says(status), () => part(6, 16)]);
+    assert.deepEqual(await verifiedNetworkBytes({ url: halfUrl, expect: half, timeouts: quick }), packed, String(status));
+    assert.deepEqual(h.asked, [null, 'bytes=6-', 'bytes=6-']);
+  }
+  // Every time, it fails as a link that stays broken does, by what the host said.
+  const down = host(t, [cut, ...Array.from({ length: 10 }, () => says(503))]);
+  await assert.rejects(verifiedNetworkBytes({ url: halfUrl, expect: half, timeouts: quick }), /could not be fetched: 503/);
+  assert.equal(down.fetches(), RESUME.attempts + 1);
+  for (const status of [403, 404]) {
+    const gone = host(t, [cut, says(status), () => part(6, 16)]);
+    await assert.rejects(verifiedNetworkBytes({ url: halfUrl, expect: half, timeouts: quick }), new RegExp(`could not be fetched: ${status}`));
+    assert.equal(gone.fetches(), 2);
+  }
+});
+
 test('each pause in a row is twice the last, and a waiting window still waits through a stall and the longest pause', async t => {
   webLocks(t); channels(t);
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });

@@ -125,7 +125,8 @@ soon for the network on a slow link (see [cache lifetime and
 upgrades](ONNX_RUNTIME.md#cache-lifetime-and-upgrades)). A page has no such
 deadline: a transfer that keeps receiving bytes may take up to three hours.
 A packed network's transfer that has received bytes and then stalls for a
-minute, or whose connection drops, keeps them and asks for the rest after a
+minute, whose connection drops, or whose host cannot answer just now (408, 429
+or 5xx), keeps them and asks for the rest after a
 pause of two seconds, then four, eight, sixteen and thirty-two while
 nothing new arrives, about a minute in all, the pauses starting over once
 bytes come again; the whole file's digest still decides. One that fails

@@ -271,7 +271,8 @@ card (`card: true`) and holds the others' Chrome to offering none.
 Downloaded and cached model bytes are checked against the manifest's exact
 size and digest before inference, the packed file's for a packed network.
 Transfers have idle and total deadlines, and a decoded-byte ceiling; a packed
-network's transfer that stalls or breaks once it has bytes is asked for the
+network's transfer that stalls or breaks once it has bytes, or whose host then
+answers 408, 429 or 5xx, is asked for the
 rest by a byte range, after pauses of 2, 4, 8, 16 and 32 s in a row without
 new bytes (`RESUME` in `network-cache.js`), one that never received a byte
 not at all, a 206 used from where its
