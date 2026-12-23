@@ -7,7 +7,7 @@ import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { browserChecks, launchChrome, wordsContrast } from './browser-harness.mjs';
 import { MANIFEST } from '../src/lib/model-manifest.js';
-import { emptyPosition, parseTiles, PHYSICAL_KEY, recordDraw } from '../src/lib/physical-position.js';
+import { emptyPosition, parseTiles, PHYSICAL_KEY, recordDraw, withCount } from '../src/lib/physical-position.js';
 import { SAVE_KEY, SETTINGS_KEY } from '../src/lib/session.js';
 import { createFixtureHandler } from './static-fixture-server.mjs';
 
@@ -139,7 +139,7 @@ try {
     for (const name of ['From draw', 'Claimed']) await page.evaluate(name => [...document.querySelectorAll('.physical-seat:first-child .discard-fields')][2]
       .querySelectorAll('label').forEach(label => { if (label.textContent.trim() === name) label.querySelector('input').click(); }), name);
     const marked = structuredClone(initial); Object.assign(marked.players[0].discards[2], { drawn: true, claimed: true });
-    await expectPosition(page, marked);
+    await expectPosition(page, withCount(marked));
     assert.deepEqual((await tiles())[2], ['9 characters, claimed, discarded from the draw', 'rgb(14, 110, 51)', 'rgba(0, 0, 0, 0.28)']);
     assert.deepEqual(errors, []);
   });
@@ -161,7 +161,8 @@ try {
     const scored = structuredClone(tileOnly); scored.players[0].score = 32000;
     await expectPosition(page, scored);
     await number(page, wall, '60');
-    const counted = structuredClone(scored); counted.wall = 60;
+    // The player's own count stands from then on.
+    const counted = structuredClone(scored); Object.assign(counted, { wall: 60, wall_counted: false });
     await expectPosition(page, counted);
     await page.click('.physical-seat:first-child .flags label:last-child input');
     const flagged = structuredClone(counted); flagged.players[0].furiten = true;
