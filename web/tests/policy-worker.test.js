@@ -14,7 +14,8 @@ const deferred = () => {
   return { promise, resolve };
 };
 
-function harness({ takesMask = false, loadGate, runGate, invalidOutput = false, runError = false, memoryFailure = null, policy = null, waits = false } = {}) {
+function harness({ takesMask = false, loadGate, runGate, invalidOutput = false, runError = false, memoryFailure = null, policy = null, waits = false,
+  controlsError = null, createError = null, networkError = null } = {}) {
   const loads = [], releases = [], runs = [], tensors = [], messages = [], scopes = [], widened = [];
   let live = 0, active = 0;
   const memoryBudget = new MemoryBudget();
@@ -25,6 +26,7 @@ function harness({ takesMask = false, loadGate, runGate, invalidOutput = false, 
   const ort = {
     env: { wasm: {} }, Tensor,
     InferenceSession: { create: async url => {
+      if (createError) throw createError;
       loads.push(url);
       const inputNames = takesMask ? ['planes', 'legal'] : ['planes'];
       assert.ok(live++ < 1, 'only the one network the page carries may be resident');
@@ -53,11 +55,12 @@ function harness({ takesMask = false, loadGate, runGate, invalidOutput = false, 
     // The network arrives as bytes from its bucket; the address stands in for
     // them here, so what loaded is still recognisable. With `waits`, another
     // window is at the same network first, and the transfer says that it waits.
-    networkBytes: async ({ url, scope, onWaiting }) => { scopes.push(scope); if (waits) onWaiting(); return url; },
+    networkBytes: async ({ url, scope, onWaiting }) => { scopes.push(scope); if (waits) onWaiting(); if (networkError) throw networkError; return url; },
     networkAt: url => (url === PACKED ? { packing: 'half', bytes: 117 } : null),
     unpackNetwork: (bytes, whole) => { widened.push([bytes, whole]); return `${bytes} widened`; },
     loadMemoryControls: async url => {
       assert.equal(url, 'https://test.invalid/ort/0123abcd/memory-budget.mjs');
+      if (controlsError) throw controlsError;
       return { memoryBudget };
     },
   }, [], { 'import(/* @vite-ignore */ controls)': 'loadMemoryControls(controls)' });
@@ -180,6 +183,34 @@ test('runtime failures identify application limits separately from browser alloc
   await h.send(1);
   assert.equal(h.messages.find(message => message.error).memory, undefined,
     'an unclassified error must not trigger larger memory reservations');
+});
+
+test('a runtime that cannot be fetched is told in the page\'s words, whichever of its files it is and whatever the browser says', async () => {
+  // As Chrome and WebKit say it of each file dropped or refused, and Firefox of a module.
+  const backend = words => ({ createError: new Error(`no available backend found. ERR: [wasm] ${words}`) });
+  const aborted = words => backend(`RuntimeError: Aborted(${words}). Build with -sASSERTIONS for more info.`);
+  for (const failure of [
+    { controlsError: new TypeError('Failed to fetch dynamically imported module: https://test.invalid/ort/0123abcd/memory-budget.mjs') },
+    { controlsError: new TypeError('error loading dynamically imported module: https://test.invalid/ort/0123abcd/memory-budget.mjs') },
+    { controlsError: new TypeError('Importing a module script failed.') },
+    backend('TypeError: Failed to fetch dynamically imported module: https://test.invalid/ort/0123abcd/ort-wasm-simd-threaded.mjs'),
+    aborted("NetworkError: Failed to execute 'send' on 'XMLHttpRequest': Failed to load 'https://test.invalid/ort/0123abcd/ort-wasm-simd-threaded.wasm'."),
+    aborted('NetworkError:  A network error occurred.'),
+    aborted('CompileError: WebAssembly.instantiate(): expected magic word 00 61 73 6d, found 4e 6f 74 20 @+0'),
+    aborted("CompileError: WebAssembly.Module doesn't parse at byte 0: module doesn't start with '\\0asm'"),
+  ]) {
+    const h = harness(failure);
+    await h.send(1);
+    assert.deepEqual(h.messages.filter(message => message.error).map(message => ({ ...message })),
+      [{ id: 1, error: 'Trained AI\'s runtime could not be fetched from the site.' }]);
+  }
+  // Any other failure keeps its own words, without the name every error has.
+  for (const [failure, said] of [[{ networkError: new Error('No connection to the network\'s server.') }, 'No connection to the network\'s server.'],
+    [{ runError: true }, 'RangeError: Out of memory']]) {
+    const h = harness(failure);
+    await h.send(1);
+    assert.equal(h.messages.find(message => message.error).error, said);
+  }
 });
 
 test('bytes the page could not store load the network without downloading it again', async () => {

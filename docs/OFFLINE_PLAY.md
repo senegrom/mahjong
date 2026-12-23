@@ -209,7 +209,9 @@ including unchanged files across application updates. The runtime is served from
 a folder named by a hash of its files (`ort/<hash>/`), so no address ever holds
 two versions' bytes in a browser, CDN or service-worker cache. A version
 whose runtime was never saved cannot fetch it once a later deploy has removed
-its folder; Trained opponents then wait for the update to take over.
+its folder; Trained opponents then wait for the update to take over, and the
+table says **Trained AI's runtime could not be fetched from the site.**, as it
+does without a connection.
 
 The app requests persistent storage where supported, once a trained AI has
 been saved, and reports whether the browser granted it; at every start it
