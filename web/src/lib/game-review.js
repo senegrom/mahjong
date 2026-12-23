@@ -496,8 +496,12 @@ export class MatchReview {
   }
   get decisions() { return this.hands.flatMap(hand => hand.decisions ?? []); }
   get complete() { return this.hands.every(hand => hand.status === 'done'); }
-  /** Decisions still to ask about: those of the hands not yet done. */
-  get remaining() { return this.hands.filter(hand => hand.status !== 'done').reduce((sum, hand) => sum + hand.frames.length, 0); }
+  /** Decisions still to judge: those of the hands not yet done, less those
+   * judged already of the hand under review. A hand stopped begins again. */
+  get remaining() {
+    return this.hands.filter(hand => hand.status !== 'done')
+      .reduce((sum, hand) => sum + hand.frames.length - (hand.status === 'reviewing' ? hand.done : 0), 0);
+  }
   /** The time a position where the review's batches run now: the one
    * measured there (timed), and none where they have moved since, to the
    * graphics card or back from it, until a batch is measured there. Whoever

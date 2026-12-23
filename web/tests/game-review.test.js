@@ -837,6 +837,38 @@ test('a slow device holds after each hand until the player asks for the next one
   } finally { review.dispose(); }
 });
 
+test('the time left is what the rest then takes, batch by batch within a hand as well as between hands, and a hand stopped counts whole again', async () => {
+  // A clock of the test's own, 1.2 seconds a position. The game has no forced
+  // move, and the network is sure of each and declares nothing: a decision is
+  // one position, so what the rest takes is known to the second.
+  const said = [];
+  let clock = 0, review = null;
+  const answer = network();
+  review = new MatchReview(Game, game, { now: () => clock,
+    analyzeBatch: (positions, signal) => { clock += positions.length * 1200; return answer(positions, signal); },
+    onChange: () => { if (review?.busy && review.estimate !== null) said.push({ at: clock, estimate: review.estimate, hand: review.hands[review.current] }); } });
+  try {
+    review.review(undefined, { patient: true });
+    await settled(review);
+    assert.ok(review.complete);
+    for (const { at, estimate } of said) assert.equal(estimate, Math.ceil((clock - at) / 1000), `${at / 1000} of ${clock / 1000} seconds in`);
+    const times = hand => new Set(said.filter(entry => entry.hand === hand).map(entry => entry.at)).size;
+    assert.ok(review.hands.some(hand => times(hand) > 2), 'said more than once within a hand');
+  } finally { review.dispose(); }
+  // Stopped with a batch of a hand answered, the review begins that hand again.
+  const stopped = new MatchReview(Game, game, { now: () => clock, analyzeBatch: (positions, signal) => { clock += positions.length * 1200; return answer(positions, signal); } });
+  try {
+    stopped.review(undefined, { patient: true });
+    await until(() => stopped.current === 0 && stopped.hands[0].done > 0, 'part of the first hand is judged');
+    stopped.stop();
+    await settled(stopped);
+    const from = clock, estimate = stopped.estimate;
+    stopped.review(undefined, { patient: true });
+    await settled(stopped);
+    assert.equal(estimate, Math.ceil((clock - from) / 1000));
+  } finally { stopped.dispose(); }
+});
+
 test("a hold lifts once the review's batches run elsewhere than where the device was measured slow, and the review goes on with the hands queued", async () => {
   // A desktop whose WebAssembly takes over half a second a position holds
   // after its first hand. Its graphics card comes ready meanwhile, as on the
@@ -955,7 +987,12 @@ test('the decisions Trained AI hesitates over are asked again in batches of thei
     const asked = hand.decisions.filter(decision => !decision.forced).length;
     assert.ok(review.positions >= 2 * asked, `every decision with a choice asked twice: ${review.positions} positions for ${asked}`);
     assert.equal(review.decisionMs, 600 * review.positions / review.judged);
-    assert.equal(review.estimate, Math.ceil(review.remaining * review.decisionMs / 1000));
+    // The rest, once the player asks for it, takes what was said it would.
+    const from = clock, { estimate } = review;
+    review.resume({ patient: true });
+    await settled(review);
+    assert.ok(review.complete);
+    assert.equal(estimate, Math.ceil((clock - from) / 1000));
   } finally { review.dispose(); }
   // Sure of every move, the same device takes a position a decision with a
   // choice, and none for a forced one.
