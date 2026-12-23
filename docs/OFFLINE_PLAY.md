@@ -187,6 +187,8 @@ reloading, retrying an AI worker or starting another match reads the downloaded
 bytes, not the server. Offline, Trained is offered only when the service worker
 reports the runtime saved as well as the network: the opponent's worker can
 store the network by itself, and a network without its runtime cannot play.
+Once that worker has loaded the network, Trained is offered whatever is stored
+or an earlier look at its host said.
 
 Every file is checked against its build-time byte length and SHA-256 before it
 is marked as saved. Captive portals, partial responses and failed writes cannot

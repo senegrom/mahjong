@@ -420,7 +420,7 @@
     let ended = () => {};
     const started = new Promise(done => { ended = done; });
     const unwatchModel = watchModelAvailability({
-      probe: modelIsAvailable, watchOffline, refreshOffline, started,
+      probe: modelIsAvailable, watchOffline, refreshOffline, watchHeld: watchNetworkHeld, started,
       onChange: available => { if (mounted) trainedAvailable = available; },
     });
     reportProgress((note) => { if (mounted && thinking) loadNote = note; });

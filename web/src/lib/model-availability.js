@@ -5,7 +5,7 @@
  * game for offline play waits for it, and shares no slow line with it.
  */
 export function watchModelAvailability({ probe, watchOffline, refreshOffline, onChange,
-  started = Promise.resolve(), events = window, page = document }) {
+  watchHeld = () => () => {}, started = Promise.resolve(), events = window, page = document }) {
   let closed = false;
   let revision = 0;
   async function check() {
@@ -14,12 +14,16 @@ export function watchModelAvailability({ probe, watchOffline, refreshOffline, on
     try { available = Boolean(await probe()); } catch { /* A later event retries. */ }
     if (!closed && owner === revision) onChange(available);
   }
-  const unwatch = watchOffline(info => {
-    if (closed || !info.aiReady) return;
-    // A completed, verified download outranks any earlier negative probe.
+  const had = network => {
+    if (closed || !network) return;
+    // A completed, verified download outranks any earlier negative probe, and
+    // so does the network loaded by the opponents' worker, which fetches it
+    // itself where nothing can be saved (network-held.js).
     revision++;
     onChange(true);
-  });
+  };
+  const unwatch = watchOffline(info => had(info.aiReady));
+  const unwatchHeld = watchHeld(had);
   const refresh = () => {
     if (closed || page.visibilityState !== 'visible') return;
     // A stalled offline-status request must not hold up an online probe.
@@ -33,6 +37,7 @@ export function watchModelAvailability({ probe, watchOffline, refreshOffline, on
     closed = true;
     revision++;
     unwatch();
+    unwatchHeld();
     events.removeEventListener('online', refresh);
     page.removeEventListener('visibilitychange', refresh);
   };

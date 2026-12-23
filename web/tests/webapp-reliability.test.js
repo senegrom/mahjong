@@ -111,13 +111,15 @@ test('reset during preparation prevents stale work from entering a replacement r
 function availability(t, probe, refreshOffline = async () => {}, started = undefined) {
   const values = [], events = new EventTarget(), page = new EventTarget();
   page.visibilityState = 'visible';
-  let publish, unsubscribed = false;
+  let publish, hold, watching = 0;
+  const watched = callback => { watching++; return callback; };
   const stop = watchModelAvailability({ probe, refreshOffline, started, events, page,
-    watchOffline(callback) { publish = callback; callback({ aiReady: false }); return () => { unsubscribed = true; }; },
+    watchOffline(callback) { publish = watched(callback); callback({ aiReady: false }); return () => { watching--; }; },
+    watchHeld(callback) { hold = watched(callback); callback(false); return () => { watching--; }; },
     onChange(value) { values.push(value); },
   });
   t.after(stop);
-  return { values, events, page, stop, publish: info => publish(info), unsubscribed: () => unsubscribed };
+  return { values, events, page, stop, publish: info => publish(info), hold: held => hold(held), unsubscribed: () => watching === 0 };
 }
 
 test('Trained becomes available on reconnect after a failed startup probe', async t => {
@@ -136,6 +138,24 @@ test('verified downloads enable Trained immediately and supersede a stale negati
   assert.deepEqual(view.values, [true]);
   probe.resolve(false); await setImmediate();
   assert.deepEqual(view.values, [true]);
+});
+
+test('the network in the opponents\' worker enables Trained, though the look at the host failed or has not ended', async t => {
+  // As where nothing can be saved: the worker fetched the network itself.
+  const failed = availability(t, async () => false);
+  await setImmediate();
+  failed.hold(true);
+  assert.deepEqual(failed.values, [false, true]);
+  // The worker gone, the network was had all the same, until a later look says otherwise.
+  failed.hold(false);
+  assert.equal(failed.values.at(-1), true);
+  failed.events.dispatchEvent(new Event('online'));
+  await setImmediate();
+  assert.equal(failed.values.at(-1), false);
+  const look = deferred(), slow = availability(t, () => look.promise);
+  slow.hold(true);
+  look.resolve(false); await setImmediate();
+  assert.deepEqual(slow.values, [true]);
 });
 
 test('a player who comes back while the page still starts does not begin the save for offline play beside it', async t => {
@@ -170,7 +190,7 @@ test('newer availability results win and unmount removes listeners and ignores l
   checks[0].resolve(false); await setImmediate();
   assert.deepEqual(view.values, [true]);
   view.events.dispatchEvent(new Event('online'));
-  view.stop(); checks[2].resolve(false); view.publish({ aiReady: true });
+  view.stop(); checks[2].resolve(false); view.publish({ aiReady: true }); view.hold(true);
   view.events.dispatchEvent(new Event('online')); view.page.dispatchEvent(new Event('visibilitychange'));
   await setImmediate();
   assert.equal(checks.length, 3); assert.equal(view.unsubscribed(), true);
@@ -287,7 +307,7 @@ test('history is bounded and adviser preferences are outside position Undo', () 
 test('the UI wires live availability and every persisted field through the tested paths', () => {
   const app = read('../src/App.svelte');
   assert.match(app, /watchModelAvailability\(\{/);
-  assert.match(app, /probe: modelIsAvailable, watchOffline, refreshOffline, started/);
+  assert.match(app, /probe: modelIsAvailable, watchOffline, refreshOffline, watchHeld: watchNetworkHeld, started/);
   assert.match(app, /unwatchModel\(\)/);
   assert.doesNotMatch(physicalSource, /bind:(?:value|checked)=\{(?:position|player|meld|discard)\./);
   assert.equal((physicalSource.match(/type="number"/g) ?? []).length, 6);
