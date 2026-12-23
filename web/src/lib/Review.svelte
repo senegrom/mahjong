@@ -284,7 +284,7 @@
                 {/if}
                 {#if note.dora_played || note.dora_advised}
                   <tr>
-                    <th scope="row">Worth as dora</th>
+                    <th scope="row">Dora thrown away</th>
                     <td class:worse={note.dora_played > note.dora_advised}>
                       {note.dora_played === 0
                         ? 'nothing'

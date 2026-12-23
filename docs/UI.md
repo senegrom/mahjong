@@ -1018,9 +1018,9 @@ opened, sets out what each of the two moves leaves, a column each ("You",
 "Trained AI") where the review measured it, counted as the hand review counts
 it: the hand left, the unseen tiles that improve it, whether the tile could
 deal into a declared riichi (a dash for a quad, which can be robbed; the hand
-review says it in the same words), and its worth as dora (the engine's
-`review_measure`). A move that throws the tile of a column before it, a
-riichi beside the plain discard of its tile, has no column, since its numbers
+review says it in the same words), and the dora thrown away with it (the
+engine's `review_measure`). A move that throws the tile of a column before it,
+a riichi beside the plain discard of its tile, has no column, since its numbers
 would be the same, and the table, needing two, is then not shown. It stays
 open or folded as the player leaves it. Nothing is played on from any
 decision, and the saved match is never touched.

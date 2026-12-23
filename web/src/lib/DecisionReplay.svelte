@@ -254,7 +254,7 @@
                 <tr><th scope="row">Against the riichi</th>{#each compared as entry (entry.title)}<td class:worse={entry.measure.danger === 'live'}>{dangerWords(entry.measure.danger)}</td>{/each}</tr>
               {/if}
               {#if compared.some(entry => entry.measure.dora)}
-                <tr><th scope="row">Worth as dora</th>{#each compared as entry (entry.title)}<td>{entry.measure.dora ? `${entry.measure.dora} han` : 'nothing'}</td>{/each}</tr>
+                <tr><th scope="row">Dora thrown away</th>{#each compared as entry (entry.title)}<td>{entry.measure.dora ? `${entry.measure.dora} han` : 'nothing'}</td>{/each}</tr>
               {/if}
             </tbody>
           </table>
