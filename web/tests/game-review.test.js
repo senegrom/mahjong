@@ -517,6 +517,32 @@ test('a step says in one line where it is, the table, both moves with their weig
     'a move Trained AI gave no weight');
 });
 
+test("a riichi picked where Trained AI declares riichi too is weighed by its tile, as Trained AI's is beside it, and never by the declaration that every tile of it shares", () => {
+  // The player threw a tile undeclared. Trained AI is sure of a riichi, on the
+  // 4 circles; the riichi picked throws the 1 circles, with 5% of its tiles.
+  const seat = (wind, values = {}) => ({ seat: wind, turn: false, riichi: false, hand: [], drawn: null, ...values });
+  const view = { phase: 'act', wall: 22, pending_discard: null, pending_from: null,
+    seats: [seat('north', { turn: true, drawn: '1p' }), seat('east'), seat('south'), seat('west')] };
+  const choice = (kind, tile, label, weight, conditionalWeight = null) => ({ kind, tile, label, weight, conditionalWeight });
+  const discard = choice('discard', '1p', 'discards the 1 circles', 0.004), other = choice('discard', '9s', 'discards the 9 bamboo', 0.046);
+  const theirs = choice('riichi', '4p', 'declares riichi on the 4 circles', 0.95, 0.9), wrong = choice('riichi', '1p', 'declares riichi on the 1 circles', 0.95, 0.05);
+  const choices = [discard, other, theirs, wrong], hand = { name: 'South 1', frames: [{ view, choices, played: discard, lines: [] }] };
+  const decision = { played_kind: 'discard', played_tile: '1p', advised_kind: 'riichi', advised_tile: '4p', advised: theirs.label, agreed: false,
+    forced: false, judgement: { flagged: true }, weighted: choices };
+  assert.deepEqual([wrong, theirs, discard].map(move => moveWeight(decision, move, wrong)),
+    [{ weight: 0.05, given: true }, { weight: 0.9, given: true }, { weight: 0.004, given: false }]);
+  const said = pick => stepSaid({ hand, step: 0, decision, pick });
+  const lead = 'South 1, decision 1 of 1. Your turn, 22 tiles left. You: discards the 1 circles, 0.4%. Trained AI: declares riichi on the 4 circles, ';
+  assert.equal(said(wrong), `${lead}90.0% given riichi. Now: declares riichi on the 1 circles, 5.0% given riichi. Flagged.`);
+  assert.equal(said(theirs), `${lead}90.0% given riichi. Now: declares riichi on the 4 circles, 90.0% given riichi. Flagged.`);
+  // A pick that declares nothing is weighed against the declaration itself,
+  // and so is a riichi where Trained AI declares none.
+  assert.equal(said(other), `${lead}95.0%. Now: discards the 9 bamboo, 4.6%. Flagged.`);
+  assert.equal(said(null), `${lead}95.0%. Flagged.`);
+  const undeclared = { ...decision, advised_kind: 'discard', advised_tile: '9s' };
+  assert.deepEqual(moveWeight(undeclared, wrong, wrong), { weight: 0.95, given: false });
+});
+
 test('a decision a last-hand rule made is staged as the rule\'s, not flagged for a riichi declared or a call made against it, and its move is weighed by the rule', () => {
   // The probe: the player declared riichi on the 9 circles, which Trained AI
   // threw undeclared, since the tile keeps the player first through every

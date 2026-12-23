@@ -52,13 +52,15 @@
   let said = $derived(stepSaid({ hand, step, decision, hidden: moveHidden, pick }));
   // The weights the line gives where Trained AI was asked and its answer is
   // shown: the player's move beside Trained AI's choice, given riichi where
-  // both declared it, and the move the player picked, if any. A move one of
-  // the last hand's rules made is "by rule" in place of its weight, which did
-  // not choose it (moveWeight), the rule's line its title.
-  let yours = $derived(decision && !decision.forced && !moveHidden ? moveWeight(decision, frame.played) : null);
-  let trained = $derived(brief.ai ? moveWeight(decision, { kind: decision.advised_kind, tile: decision.advised_tile ?? null }) : null);
+  // both declared it, and the move the player picked, if any, given riichi
+  // too where it is a riichi as Trained AI's is. "given riichi" after Trained
+  // AI's, the last, holds for every riichi before it. A move one of the last
+  // hand's rules made is "by rule" in place of its weight, which did not
+  // choose it (moveWeight), the rule's line its title.
+  let yours = $derived(decision && !decision.forced && !moveHidden ? moveWeight(decision, frame.played, pick) : null);
+  let trained = $derived(brief.ai ? moveWeight(decision, { kind: decision.advised_kind, tile: decision.advised_tile ?? null }, pick) : null);
   let now = $derived(pick && decision && !decision.forced && !moveHidden
-    ? { token: moveToken(pick.kind, pick.tile ?? null), ...moveWeight(decision, pick) } : null);
+    ? { token: moveToken(pick.kind, pick.tile ?? null), ...moveWeight(decision, pick, pick) } : null);
   let discarder = $derived(SEAT_NAMES[frame.view.pending_from] ?? 'An opponent');
   let robbing = $derived(Boolean(quadOnOffer(frame.view)));
   let previousButton = $state(null);
@@ -116,10 +118,10 @@
   <p class="place" data-step>{hand.name} · <span class="long">{'decision '}</span>{step + 1} of {hand.frames.length}</p>
   <p class="moves" class:hiding data-move-line>
     {#if brief.offered}<span class="on">On {discarder}'s{robbing ? ' kan' : ''} <Tile tile={brief.offered} size="tiny" dora={dora.includes(brief.offered)} />:</span>{/if}
-    <span class="part">You {@render token(brief.you)}{#if yours?.rule}{' '}{@render byRule()}{:else if yours?.weight != null}{' '}{percent(yours.weight)}{#if yours.given && !brief.ai}, given riichi{/if}{/if}</span>
+    <span class="part">You {@render token(brief.you)}{#if yours?.rule}{' '}{@render byRule()}{:else if yours?.weight != null}{' '}{percent(yours.weight)}{#if yours.given && !trained?.given}, given riichi{/if}{/if}</span>
     {#if now}
       <span class="dot" aria-hidden="true">·</span>
-      <span class="part">Now {@render token(now.token)}{#if now.rule}{' '}{@render byRule()}{:else if now.weight != null}{' '}{percent(now.weight)}{#if now.given && !brief.ai}, given riichi{/if}{/if}</span>
+      <span class="part">Now {@render token(now.token)}{#if now.rule}{' '}{@render byRule()}{:else if now.weight != null}{' '}{percent(now.weight)}{#if now.given && !trained?.given}, given riichi{/if}{/if}</span>
     {/if}
     <span class="dot" aria-hidden="true">·</span>
     <span class="part">

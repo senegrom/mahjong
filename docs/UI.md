@@ -1133,7 +1133,11 @@ tile to press, every other move a button under the hand in play's words
 as **Now**: in the step bar ("You [R] 2.0% · Now [8s] 95.5% · Trained AI [8s]
 95.5%"), over its tile, in the step's line, in Trained AI's view and, where it
 is neither move and the review measured it, in a column of "What each move
-leaves" between "You" and "Trained AI". With the second on, the three
+leaves" between "You" and "Trained AI". A riichi picked where Trained AI's move
+is one too is weighed by its tile, and Trained AI's with it ("You [1p] 0.4% ·
+Now Riichi [1p] 5.0% · Trained AI Riichi [4p] 90.0%, given riichi"): the
+declaration's weight is every tile's alike, and would call the wrong tile as
+good as Trained AI's. With the second on, the three
 opponents' tiles lie face down in their racks at every decision, the same size,
 the drawn tile's gap kept, named "South's tiles, Right (Club), face down" and
 nothing more, until the decision is revealed; where only they are kept back the

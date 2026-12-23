@@ -134,6 +134,21 @@ test("a move the player picked before the answer was shown is given as Now, with
   assert.doesNotMatch(html, /data-reveal/, 'picking showed the answer');
 });
 
+test("a riichi picked where Trained AI's move is a riichi is given its own tile's weight, given riichi, and Trained AI's beside it, not the declaration's twice", () => {
+  // The player had thrown the 3 bamboo undeclared; Trained AI declares, 95%,
+  // and of its tiles gives the 6 characters 70% and the 3 bamboo 2%.
+  const tiles = [{ ...reaches[0], weight: 0.95 }, { ...reaches[1], weight: 0.95, conditionalWeight: 0.7 }];
+  const quiet = { ...hand, frames: [frame(turn, [...tiles, choice('discard', '3s', 'discards the 3 bamboo', 0.05)], 'discard', '3s')] };
+  const declared = { ...decision(2, tiles[1]), played_kind: 'discard', played_tile: '3s', weighted: quiet.frames[0].choices };
+  const pick = { kind: 'riichi', tile: '3s' }, html = bar({ hand: quiet, step: 0, decision: declared, pick });
+  assert.deepEqual(line(html), { said: 'You 5.0% · Now Riichi 2.0% · Trained AI Riichi 70.0%, given riichi', tiles: ['3 bamboo', '3 bamboo', '6 characters'] });
+  assert.ok(html.includes(`role="status" data-step-said="">${stepSaid({ hand: quiet, step: 0, decision: declared, pick })}</p>`));
+  // Where a rule made Trained AI's riichi, by the best move left of a win
+  // declined, its weight is not given, and the pick says what its own is.
+  const left = { ...declared, ruled: { rules: [DECLINE_RULE] } };
+  assert.equal(line(bar({ hand: quiet, step: 0, decision: left, pick })).said, 'You 5.0% · Now Riichi 2.0%, given riichi · Trained AI Riichi by rule');
+});
+
 test("a move one of the last hand's rules made is given \"by rule\" in place of its weight, the rule's line its title, the player's move and their pick too where they are that move", () => {
   // South 4: the player declared riichi on the 9 circles, which Trained AI
   // threw undeclared, the tile keeping it first through every win.

@@ -874,16 +874,18 @@ export function moveToken(kind, tile) {
 }
 
 /** A move's weight as the review states it beside Trained AI's choice, and
- * whether it is `given` riichi. Where the player and Trained AI both declared
+ * whether it is `given` riichi. Where Trained AI and the player both declared
  * riichi, a decision is judged on the tile (`judgement`), so a riichi there
- * is weighed by its tile given the declaration; otherwise every move by its
+ * is weighed by its tile given the declaration, and so it is where the player
+ * declared by their `pick`, which the declaration's weight would call as good
+ * as Trained AI's whatever its tile; otherwise every move is weighed by its
  * own weight, a riichi by the declaration's. The weight is null where
  * Trained AI gave the move none, and where one of the last hand's rules made
  * the move Trained AI chose, which is then `rule`: its weight did not choose
  * it. */
-export function moveWeight(decision, move) {
+export function moveWeight(decision, move, pick = null) {
   if (decision.ruled && sameMove(move, { kind: decision.advised_kind, tile: decision.advised_tile })) return { weight: null, given: false, rule: true };
-  const given = move.kind === 'riichi' && decision.played_kind === 'riichi' && decision.advised_kind === 'riichi';
+  const given = move.kind === 'riichi' && decision.advised_kind === 'riichi' && [decision.played_kind, pick?.kind].includes('riichi');
   const choice = decision.weighted?.find(entry => sameMove(entry, move));
   const weight = given ? choice?.conditionalWeight : choice?.weight;
   return { weight: Number.isFinite(weight) ? weight : null, given };
@@ -902,7 +904,7 @@ export function stepSaid({ hand, step, decision = null, hidden = false, pick = n
   const frame = hand.frames[step], played = frame.played;
   const weighed = move => {
     if (!decision || decision.forced || hidden) return '';
-    const { weight, given, rule } = moveWeight(decision, move);
+    const { weight, given, rule } = moveWeight(decision, move, pick);
     if (rule) return ruleSaid(decision.ruled);
     return weight === null ? '' : `, ${percent(weight)}${given ? ' given riichi' : ''}`;
   };
