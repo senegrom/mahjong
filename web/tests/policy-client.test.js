@@ -11,7 +11,7 @@ const NETWORK_URL = networkUrl(MANIFEST);
 /** The real request coordinator, given a stand-in Worker and offline
  * preparation; the page and its other imports are the same for every test. */
 const policy = globals => loadModule('policy.js', {
-  document: { baseURI: 'https://test.invalid/mahjong/' }, URL, DOMException, setTimeout, clearTimeout,
+  document: { baseURI: 'https://test.invalid/mahjong/' }, URL, DOMException, setInterval, clearInterval,
   MEMORY_LIMITS_MIB, nextMemoryLimit, networkUrl, playedNetwork: () => MANIFEST, __RUNTIME_DIRECTORY__: 'ort/0123abcd/', navigator: { onLine: true },
   networkIsStored: async () => false, prepareNetwork: async () => null, refreshOffline: async () => null, networkReleased: () => {}, networkHeld: () => {},
   // Batches stay on WebAssembly here; the graphics card's routing has tests of its own (webgpu.test.js).
@@ -234,10 +234,25 @@ test('a memory ceiling that was found to work survives an ordinary reset', async
   await again;
 });
 
+/** A page's timers where a phone may suspend it, its player in another app
+ * (`away`): the clock goes on meanwhile, and as the page is back each timer
+ * overdue goes off once, the beats it missed let go, as browsers have it. */
+function suspendable() {
+  let now = 0, last = 0;
+  const timers = new Map();
+  const ring = () => {
+    for (const [id, timer] of [...timers]) if (timer.at <= now && timers.has(id)) { timer.at = now + timer.every; timer.fn(); }
+  };
+  return { Date: { now: () => now }, setInterval(fn, every) { timers.set(++last, { at: now + every, every, fn }); return last; },
+    clearInterval(id) { timers.delete(id); },
+    pass(ms) { for (const end = now + ms; now < end;) { now = Math.min(now + 1000, end); ring(); } },
+    away(ms) { now += ms; ring(); } };
+}
+
 /** The coordinator as the page runs it when offline saving could not hold the
  * network: the worker downloads it itself. The clock is the test's own. */
-function loadingClient(t) {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+function loadingClient(t, timers) {
+  if (!timers) t.mock.timers.enable({ apis: ['setInterval'] });
   const workers = [], notes = [];
   class Worker {
     constructor() { this.messages = []; this.terminated = false; workers.push(this); }
@@ -248,7 +263,7 @@ function loadingClient(t) {
   // Offline preparation resolves null: no service worker, a failed start or a
   // storage failure. The timers are looked up when called, so the mocked
   // clock drives the coordinator.
-  const api = policy({ Worker, setTimeout: (...args) => setTimeout(...args), clearTimeout: timer => clearTimeout(timer) });
+  const api = policy({ Worker, ...(timers ?? { setInterval: (...args) => setInterval(...args), clearInterval: timer => clearInterval(timer) }) });
   api.reportProgress(note => notes.push(note));
   t.after(() => api.resetPolicy());
   const ask = signal => api.analyzePolicy(new Float32Array(34), [1, 1], signal);
@@ -341,6 +356,46 @@ test('a move is timed once the network is loaded, and a worker that misses it is
   workers[1].say(workers[1].messages[0].id, { progress: 'network ready', ready: true });
   workers[1].say(workers[1].messages[0].id, { action: 0 });
   assert.equal(await retry, 0);
+});
+
+test('a worker suspended with the page has its whole time again once the player is back, whenever they left, and a hung one ends on time after it', async t => {
+  // Seconds into the decision's twenty that the player left, and for how
+  // long: past its end; until a second before it, all that a deadline which
+  // looks only at its own end would leave the worker; and for long.
+  for (const [into, gone] of [[2, 25], [2, 17], [19, 600]]) await t.test(`left after ${into} s for ${gone} s`, async t => {
+    const timers = suspendable(), { pass, away } = timers, { ask, workers } = loadingClient(t, timers);
+    const decision = ask(), hung = ask(), late = assert.rejects(hung, /did not answer in time/);
+    await setImmediate();
+    const [worker] = workers, [first, second] = worker.messages;
+    worker.say(first.id, { progress: 'network ready', ready: true });
+    pass(into * 1000);
+    away(gone * 1000);
+    pass(19000);
+    assert.equal(worker.terminated, false, 'its twenty seconds began again');
+    worker.say(first.id, { action: 1 });
+    assert.equal(await decision, 1);
+    // The next one never answers, with the page awake.
+    worker.say(second.id, { progress: 'network ready', ready: true });
+    pass(19999);
+    assert.equal(worker.terminated, false);
+    pass(1);
+    assert.equal(worker.terminated, true);
+    await late;
+  });
+  await t.test('while it loads the network', async t => {
+    const timers = suspendable(), { pass, away } = timers, { ask, workers, silence } = loadingClient(t, timers);
+    const stalled = assert.rejects(ask(), /stopped loading/);
+    await setImmediate();
+    const [worker] = workers;
+    worker.say(worker.messages[0].id, { progress: 'downloading the network 40%' });
+    pass(silence - 5000);
+    away(600000);
+    pass(silence - 1000);
+    assert.equal(worker.terminated, false, 'silent for as long as the page was away');
+    pass(1000);
+    assert.equal(worker.terminated, true);
+    await stalled;
+  });
 });
 
 test('a loading worker that falls silent is abandoned', async t => {
@@ -463,7 +518,7 @@ test('an answer proves the network is loaded, even from a worker that sends no n
  * worker that has begun `begins` requests dies without a word, and `fail()`
  * fails the request under way as a runtime out of memory does. */
 function slowClient(t, { positionMs = 2400, runMs = request => (request.count ?? 1) * positionMs, begins = Infinity } = {}) {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const workers = [];
   class Worker {
     constructor() { this.messages = []; this.queued = []; this.current = null; this.begun = 0; this.terminated = false; workers.push(this); }
@@ -498,7 +553,7 @@ function slowClient(t, { positionMs = 2400, runMs = request => (request.count ??
     say(data) { void setImmediate().then(() => { if (!this.terminated) this.onmessage?.({ data }); }); }
     terminate() { this.terminated = true; }
   }
-  const api = policy({ Worker, setTimeout: (...args) => setTimeout(...args), clearTimeout: timer => clearTimeout(timer) });
+  const api = policy({ Worker, setInterval: (...args) => setInterval(...args), clearInterval: timer => clearInterval(timer) });
   t.after(() => api.resetPolicy());
   const flush = async () => { for (let turn = 0; turn < 10; turn++) await setImmediate(); };
   const position = () => ({ planes: new Float32Array(34), mask: [1, 1] });

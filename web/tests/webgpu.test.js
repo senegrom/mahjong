@@ -767,7 +767,7 @@ test('the page sends single decisions to its WebAssembly worker alone, and batch
     terminate() {}
   }
   const api = loadModule('policy.js', {
-    document: { baseURI: 'https://test.invalid/mahjong/' }, URL, DOMException, setTimeout, clearTimeout, Worker,
+    document: { baseURI: 'https://test.invalid/mahjong/' }, URL, DOMException, setInterval, clearInterval, Worker,
     MEMORY_LIMITS_MIB, nextMemoryLimit, networkUrl, playedNetwork: () => READY, __RUNTIME_DIRECTORY__: 'ort/0123abcd/',
     navigator: { onLine: true }, networkIsStored: async () => false, prepareNetwork: async () => null, refreshOffline: async () => null,
     networkReleased: () => {}, networkHeld: () => {},

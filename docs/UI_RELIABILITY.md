@@ -64,6 +64,14 @@ deadline and those of the requests still ahead of it, counted from when it was
 sent, or from when the network is ready if it was still loading, and again
 from each answer the worker gives.
 
+Every one of these deadlines, and the two minutes a worker may be silent while
+it loads the network, counts only time the page is awake. A phone suspends the
+page, its worker with it, while the player is in another app, and timers that
+ran out meanwhile go off as they come back, which used to end a healthy
+worker. So a deadline is counted a second at a time, and a second that ends
+more than five seconds late says that the page was away: the whole time then
+starts again.
+
 The review sizes its batches to the device, by the time a position it has
 measured, a row of a forward pass: eight positions up to 1.25 seconds a
 position, and on a slower device as many as take about ten seconds, at least

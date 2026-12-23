@@ -26,6 +26,10 @@ const runtimeBase = () => new URL(__RUNTIME_DIRECTORY__, document.baseURI).href;
 // wait is the batch's, which the batch's own deadline bounds (backstop).
 const DECISION_MS = 20000;
 const LOADING_SILENCE_MS = 120000;
+// A phone suspends the page, its worker with it, while the player is in
+// another app, and a timer overdue by then goes off as they come back. A
+// second of a deadline that ends this late was spent away.
+const AWAY_MS = 5000;
 let worker = null;
 let loaded = false;
 let loading;
@@ -72,7 +76,7 @@ export function resetPolicy(reason = new DOMException('Match changed', 'AbortErr
   worker = null;
   loaded = false;
   networkHeld(false);
-  clearTimeout(loading);
+  clearInterval(loading);
   old?.terminate();
   for (const pending of waiting.values()) pending.reject(reason);
   waiting.clear();
@@ -82,12 +86,28 @@ export function resetPolicy(reason = new DOMException('Match changed', 'AbortErr
   resetCard(reason);
 }
 
+/** Runs `over` once `ms`, whole seconds, have passed with the page awake. They
+ * are counted one by one, so that a page away in the middle is seen as well:
+ * the worker then has its whole time again. clearInterval stops it. */
+function deadline(ms, over) {
+  let left = ms, due = Date.now() + 1000;
+  const timer = setInterval(() => {
+    const now = Date.now();
+    left = now - due > AWAY_MS ? ms : left - 1000;
+    due = now + 1000;
+    if (left > 0) return;
+    clearInterval(timer);
+    over();
+  }, 1000);
+  return timer;
+}
+
 /** Restarts the loading phase's deadline for this worker. */
 function stillLoading(current) {
-  clearTimeout(loading);
-  loading = setTimeout(() => {
+  clearInterval(loading);
+  loading = deadline(LOADING_SILENCE_MS, () => {
     if (worker === current) resetPolicy(new Error('The trained network stopped loading. Check the connection and retry.'));
-  }, LOADING_SILENCE_MS);
+  });
 }
 
 /** The worker holds the network and begins its next request now: once it has
@@ -98,7 +118,7 @@ function networkLoaded() {
   if (!loaded) onLoading?.('');
   loaded = true;
   networkHeld(true);
-  clearTimeout(loading);
+  clearInterval(loading);
   for (const request of waiting.values()) request.queued();
 }
 
@@ -280,22 +300,22 @@ async function requestPolicy(planes, mask, timeout, signal, count) {
     };
     let timer;
     const finish = (callback, value) => {
-      clearTimeout(timer);
+      clearInterval(timer);
       signal?.removeEventListener('abort', abort);
       waiting.delete(id);
       callback(value);
     };
     // Either clock, run out, ends the worker and every request waiting on it.
     const time = ms => {
-      clearTimeout(timer);
-      timer = setTimeout(() => resetPolicy(new Error('The trained opponent did not answer in time')), ms);
+      clearInterval(timer);
+      timer = deadline(ms, () => resetPolicy(new Error('The trained opponent did not answer in time')));
     };
     // Queued in a worker holding the network, this decision is timed by its
     // backstop, and once the worker begins it by its own deadline. A worker
     // still loading the network queues it when it is ready; a replacement
     // worker loads it again first.
     const dispatch = () => {
-      clearTimeout(timer);
+      clearInterval(timer);
       const copy = planes.slice();
       const target = ensureWorker();
       const message = { id, url: networkUrl(playedNetwork()), runtimeBase: runtimeBase(),
