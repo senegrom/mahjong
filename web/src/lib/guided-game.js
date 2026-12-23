@@ -1,7 +1,7 @@
-import { emptyPosition, parsePhysical, missingNumber, quadTurn, recordDraw, recordDiscard, recordChoice } from './physical-position.js';
+import { emptyPosition, parsePhysical, missingNumber, quadTurn, recordDraw, recordDiscard, recordChoice, remove } from './physical-position.js';
 import { sameMove } from './action-weights.js';
 import { AGENT_IDS, TRAINED_AGENT } from './agent-ids.js';
-import { TILE_TYPES, WINDS, runTiles, tileWords } from './tiles.js';
+import { TILE_TYPES, WINDS, runTiles, sequenceWords, tileWords } from './tiles.js';
 import { rememberEnding, applySettlement, draftBelongs, dropStrayDraft, validEndingState, verifySettlement } from './guided-settlement.js';
 
 export const GUIDED_KEY = 'riichi.guided.v1';
@@ -392,7 +392,8 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
     }
     case 'correct': {
       // One tile of the remembered table put right in place: a discard of
-      // any seat (`seat`, `index`) or a tile of the player's own hand, each
+      // any seat (`seat`, `index`), a tile of the player's own hand, a dora
+      // indicator (`indicator`) or a chii's lowest tile (`seat`, `set`), each
       // named by the tile it was entered as (`from`). Undo keeps thirty steps
       // and a discard takes three, so a mistake more than ten discards back
       // was out of its reach. It is a step like any other: the copies are
@@ -401,12 +402,39 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       // from a passed win where the tile bears on it, judged again by the
       // engine (passesSince, passedAWin) as it would have been recorded. What
       // depends on more than the tile is left to Undo: the discard on offer,
-      // whose answer would change; a called discard, which is in its set;
-      // and a riichi hand, which the engine holds to its wait.
+      // whose answer would change; a called discard, and so a pon, a kan and
+      // the claimed tile of a chii; and a riichi hand, which the engine holds
+      // to its wait.
       requireStage(state, 'turn', 'decision', 'responses', 'kan-response', 'indicator');
       requireTile(event.tile);
       if (event.from === event.tile) throw new Error('It is already that tile');
-      if (event.seat == null) {
+      if (event.indicator != null) {
+        if (!Number.isInteger(event.indicator) || p.indicators[event.indicator] !== event.from) throw new Error('That indicator is no longer there');
+        p.indicators[event.indicator] = event.tile;
+        visibleCounts(p);
+        label = `Corrected a dora indicator: ${tileWords(event.from)} → ${tileWords(event.tile)}`;
+      } else if (event.set != null) {
+        const player = p.players[event.seat], set = player?.melds[event.set], own = event.seat === p.seat;
+        if (set?.kind !== 'chii' || set.tile !== event.from) throw new Error('That chii is no longer there');
+        // A set of an older save may lack the tile it took.
+        if (!set.claimed_tile) throw new Error('Undo back to the call to enter this chii again');
+        if (!/^[1-7][mps]$/.test(event.tile) || !runTiles(event.tile).includes(set.claimed_tile)) {
+          throw new Error(`The chii must still hold the ${tileWords(set.claimed_tile)} it called`);
+        }
+        set.tile = event.tile;
+        if (own) {
+          // The run's other two tiles were the player's: those entered go
+          // back to the hand and the real ones leave it, the draw apart.
+          const others = low => runTiles(low).filter(tile => tile !== set.claimed_tile);
+          const held = [...player.hand, ...others(event.from)], drawn = p.drawn ? [p.drawn] : [];
+          for (const tile of [...drawn, ...others(event.tile)]) remove(held, tile);
+          player.hand = [...held, ...drawn];
+        }
+        visibleCounts(p);
+        const passes = own ? passesSince(state) : null;
+        if (passes) player.furiten = passedAWin(state, passes, choicesOf);
+        label = `Corrected ${own ? 'your' : `${WINDS[event.seat]}’s`} chii: ${sequenceWords(event.from)} → ${sequenceWords(event.tile)}`;
+      } else if (event.seat == null) {
         // The tile just drawn is its own choice (`drawn`): the engine takes it
         // as a self-draw's winning tile and as the tile thrown from the draw,
         // so it moves with its correction, and a correction of another copy

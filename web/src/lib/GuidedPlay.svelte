@@ -6,7 +6,7 @@
   import { analysisOf } from './physical-position.js';
   import { PhysicalStore } from './physical-store.js';
   import { borrowedRiichi, emptyGuided, guidedEvent, editGuided, undoGuided, GUIDED_FORMAT, parseGuided, visibleCounts, doraTiles, viewMelds } from './guided-game.js';
-  import { TILE_TYPES, WINDS, tileWords } from './tiles.js';
+  import { TILE_TYPES, WINDS, sequenceWords, tileWords } from './tiles.js';
   import { land, pressedByKeyboard, waitingNote } from './ui.js';
   import TileEntry from './TileEntry.svelte';
   import Tile from './Tile.svelte';
@@ -47,12 +47,16 @@
   // guide names seats.
   let others = $derived([1, 2, 3].map(step => WINDS[(position.seat + step) % 4]));
   // The one tile Correct a tile puts right (guided-game.js, `correct`): where
-  // it is, your hand or a seat's discards, and which, a tile of the hand by
-  // its name or a discard by its place in that seat's row. The tile just
-  // drawn is an entry of its own, since the draw moves with its correction.
+  // it is, your hand, the dora indicators, a seat's discards or its chii
+  // ('chii-1', South's), and which, a tile of the hand by its name or another
+  // by its place in that row. The tile just drawn is an entry of its own,
+  // since the draw moves with its correction.
   let fixPlace = $state('hand'), fixWhich = $state('');
+  let fixChii = $derived(/^chii-\d$/.test(fixPlace) ? Number(fixPlace.slice(5)) : null);
   let drawnHeld = $derived(position.drawn != null && hand.includes(position.drawn) ? position.drawn : null);
-  let fixTiles = $derived(fixPlace === 'hand'
+  let fixTiles = $derived(fixPlace === 'dora' ? position.indicators.map((tile, index) => ({ key: String(index), words: `${index + 1} · ${tileWords(tile)}` }))
+    : fixChii !== null ? (position.players[fixChii]?.melds ?? []).flatMap((set, index) => (set.kind === 'chii' ? [{ key: String(index), words: sequenceWords(set.tile) }] : []))
+    : fixPlace === 'hand'
     ? [...(drawnHeld ? [{ key: 'drawn', words: `${tileWords(drawnHeld)} · drawn` }] : []),
       ...[...new Set(drawnHeld ? hand.filter((_, i) => i !== hand.lastIndexOf(drawnHeld)) : hand)].map(tile => ({ key: tile, words: tileWords(tile) }))]
     : (position.players[fixPlace]?.discards ?? []).map((discard, index) => ({ key: String(index),
@@ -159,9 +163,11 @@
   function correct(tile) {
     if (blocked) return;
     if (fixWhich === '') throw new Error('Choose the tile to correct first');
-    const event = fixPlace === 'hand'
+    const which = Number(fixWhich), event = fixPlace === 'hand'
       ? fixWhich === 'drawn' ? { type: 'correct', from: position.drawn, tile, drawn: true } : { type: 'correct', from: fixWhich, tile }
-      : { type: 'correct', seat: fixPlace, index: Number(fixWhich), from: position.players[fixPlace]?.discards[Number(fixWhich)]?.tile, tile };
+      : fixPlace === 'dora' ? { type: 'correct', indicator: which, from: position.indicators[which], tile }
+      : fixChii !== null ? { type: 'correct', seat: fixChii, set: which, from: position.players[fixChii]?.melds[which]?.tile, tile }
+      : { type: 'correct', seat: fixPlace, index: which, from: position.players[fixPlace]?.discards[which]?.tile, tile };
     game = guidedEvent(snapshot(), event, validate, settle_physical, choicesOf);
     fixWhich = '';
   }
@@ -169,7 +175,7 @@
   // last discard, or the draw. Where goes back to the hand and Which to
   // nothing, rather than showing a blank choice that still stands.
   $effect(() => {
-    if (fixPlace !== 'hand' && !position.players[fixPlace]?.discards.length) { fixPlace = 'hand'; fixWhich = ''; }
+    if (fixPlace !== 'hand' && !fixTiles.length) { fixPlace = 'hand'; fixWhich = ''; }
     else if (fixWhich !== '' && !fixTiles.some(entry => entry.key === fixWhich)) fixWhich = '';
   });
   async function restart() {
@@ -295,15 +301,16 @@
           <details class="correct"><summary>Correct a tile</summary>
             <div class="fields">
               <label>Where<select aria-label="Where the tile to correct is" bind:value={fixPlace} onchange={() => fixWhich = ''}>
-                <option value="hand">Your hand</option>
+                <option value="hand">Your hand</option><option value="dora">Dora indicators</option>
                 {#each position.players as player, i (i)}{#if player.discards.length}<option value={i}>{WINDS[i]} discards</option>{/if}{/each}
+                {#each position.players as player, i (i)}{#if player.melds.some(set => set.kind === 'chii')}<option value={`chii-${i}`}>{WINDS[i]} chii</option>{/if}{/each}
               </select></label>
               <label>Which<select aria-label="The tile to correct" bind:value={fixWhich}>
                 <option value="">Choose tile</option>
                 {#each fixTiles as entry (entry.key)}<option value={entry.key}>{entry.words}</option>{/each}
               </select></label>
             </div>
-            <TileEntry label="The tile it really is" onadd={correct} />
+            <TileEntry label={fixChii === null ? 'The tile it really is' : 'Its lowest tile'} onadd={correct} />
           </details>
         {/if}
       </details>

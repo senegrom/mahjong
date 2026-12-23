@@ -182,9 +182,9 @@ export function withoutStaleDraw(before, after) {
   return after;
 }
 
-function remove(hand, tile, required = true) {
+export function remove(hand, tile) {
   const index = hand.indexOf(tile);
-  if (index < 0) { if (required) throw new Error(`This hand does not hold the ${tileWords(tile)}`); return; }
+  if (index < 0) throw new Error(`This hand does not hold the ${tileWords(tile)}`);
   hand.splice(index, 1);
 }
 

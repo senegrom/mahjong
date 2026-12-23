@@ -320,28 +320,33 @@ on the table, so the line adds: "Correct the one entered by mistake, or undo
 back to it."
 
 **Correct a tile**, under the remembered table, puts one tile right in place:
-a discard of any seat, or a tile of your own hand. Choose where it is and
-which it is, then the tile it really is. The tile you have just drawn is a
-choice of its own ("· drawn"): corrected, it stays the draw, which the engine
-takes as a self-draw's winning tile and as a tile thrown from the draw, while
-another copy of it in the hand, corrected, leaves the draw as it was. Undo keeps thirty steps and a
-discard takes three, so a mistake more than ten discards back was out of its
-reach, and the only ways on were to enter a tile that was not played or to
-end the hand by hand. A correction is a step of its own: the history says
-what was changed, Undo takes it back, and the adviser is asked again of the
-corrected table. It changes that one tile, so a move of your own recorded
-wrongly is two corrections, the discard and the tile left in the hand. Your
-furiten from a passed win is set again as it would have been had the tile
-been entered right: the wins you let pass since your own last discard (in
-riichi, since the declaration), each other seat's discard and each added or
-concealed kan, are put to the rules engine against the corrected hand, which
-says whether each tile completes it, as it said at the pass. Three things are not corrected in place, and the line says to
-undo instead: the discard still on offer, since the answer to it would
-change; a discard that was called, which is part of its set; and a hand in
-riichi. A finished hand's table is corrected after its result is undone.
-Where and Which follow the table: a step or Undo that takes away the chosen
-seat's last discard, or the chosen tile, sets them back to your hand and to
-nothing chosen.
+a discard of any seat, a tile of your own hand, a dora indicator, or a chii,
+by its lowest tile. Choose where it is and which it is, then the tile it
+really is. The tile you have just drawn is a choice of its own ("· drawn"):
+corrected, it stays the draw, which the engine takes as a self-draw's winning
+tile and as a tile thrown from the draw, while another copy of it in the hand,
+corrected, leaves the draw as it was. A chii keeps the discard it called and
+changes around it; your own takes the real tiles from your hand and gives back
+those entered. Undo keeps thirty steps and a discard takes three, so a mistake
+more than ten discards back was out of its reach, and the only ways on were to
+enter a tile that was not played or to end the hand by hand. A correction is a
+step of its own: the history says what was changed, Undo takes it back, and
+the adviser is asked again of the corrected table. It changes that one tile,
+so a move of your own recorded wrongly is two corrections, the discard and the
+tile left in the hand. Your furiten from a passed win is set again as it would
+have been had the tile been entered right: the wins you let pass since your
+own last discard (in riichi, since the declaration), each other seat's discard
+and each added or concealed kan, are put to the rules engine against the
+corrected hand, which says whether each tile completes it, as it said at the
+pass.
+
+What depends on more than the one tile is left to Undo: the discard still on
+offer, since the answer to it would change; a discard that was called, and
+with it a pon, a kan and the tile a chii called; and a hand in riichi. A
+finished hand's table is corrected after its result is undone. Where and Which
+follow the table: a step or Undo that takes away the chosen seat's last
+discard, or the chosen tile, sets them back to your hand and to nothing
+chosen.
 
 Each step draws the next prompt in place of the one that was pressed, and the
 control that had focus goes with it. Focus is handed on to the new prompt's

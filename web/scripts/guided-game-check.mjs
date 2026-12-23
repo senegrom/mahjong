@@ -85,6 +85,12 @@ async function passAndContinue(page) {
   assert.equal(await onHeading(page), true, 'a move recorded, on the responses\' prompt');
   await page.click('.no-calls'); await stage(page, 'turn');
 }
+/** Opens a guided game told through its own events, as if saved here before. */
+async function openSaved(page, game) {
+  await page.evaluate(({ key, text }) => localStorage.setItem(key, text), { key: GUIDED_KEY, text: GUIDED_FORMAT.encode(game) });
+  await page.reload({ waitUntil: 'networkidle0' });
+  await page.waitForSelector('.guided-controls:not(:disabled)'); await stage(page, game.state.stage);
+}
 async function loadScoringFixture(page, riichi = false) {
   let game = emptyGuided();
   const p = game.state.position;
@@ -265,6 +271,42 @@ try {
     await page.waitForFunction(where => document.querySelector(where).value === 'hand', {}, where);
     assert.deepEqual(await page.$eval(where, el => [el.selectedIndex, el.selectedOptions[0]?.textContent]), [0, 'Your hand']);
     assert.equal(await page.$eval(which, el => el.value), '');
+    assert.deepEqual(page.problems, []);
+  });
+  await check('a dora indicator and a chii are put right from Correct a tile\'s list', async context => {
+    const page = await open(context);
+    // South called East's 4 characters: entered from the 4, it was from the 3.
+    let game = emptyGuided('club');
+    game.state.position.seat = 3;
+    game = guidedEvent(game, { type: 'setup' });
+    game.state.position.players[3].hand = parseTiles('123m456p789s1123z');
+    for (const event of [{ type: 'hand' }, { type: 'indicator', tile: '7z' }, { type: 'discard', tile: '4m' },
+      { type: 'choice', choice: { kind: 'pass' }, choices: [{ kind: 'pass' }] }, { type: 'call', seat: 1, kind: 'chii', tile: '4m' }, { type: 'continue' }]) game = guidedEvent(game, event);
+    await openSaved(page, game);
+    const where = '[aria-label="Where the tile to correct is"]', which = '[aria-label="The tile to correct"]';
+    const options = selector => page.$$eval(`${selector} option`, options => options.map(option => option.textContent.trim()));
+    const press = tile => page.click(`.correct .palette button[data-tile="${tile}"]`);
+    const corrected = line => page.waitForFunction((key, line) => JSON.parse(localStorage.getItem(key)).game.log.at(-1) === line, {}, GUIDED_KEY, line);
+    await page.click('.remembered .correct > summary'); await page.click('.correct .tile-entry summary');
+    assert.deepEqual(await options(where), ['Your hand', 'Dora indicators', 'East discards', 'South chii']);
+    await page.select(where, 'dora');
+    assert.deepEqual(await options(which), ['Choose tile', '1 · red dragon']);
+    await page.select(which, '0'); await press('6z');
+    await corrected('Corrected a dora indicator: red dragon → green dragon');
+    assert.equal(await page.$eval('.indicators .tile', el => el.getAttribute('aria-label')), 'green dragon');
+    await page.select(where, 'chii-1');
+    assert.deepEqual(await options(which), ['Choose tile', '4–5–6 characters']);
+    assert.equal(await page.$eval('.correct .entry-label', el => el.textContent), 'Its lowest tile');
+    await page.select(which, '0'); await press('5m');
+    await page.waitForFunction(() => document.querySelector('.correct [role="alert"]')?.textContent === 'The chii must still hold the 4 characters it called');
+    await press('3m');
+    await corrected('Corrected South’s chii: 4–5–6 characters → 3–4–5 characters');
+    assert.deepEqual((await saved(page)).state.position.players[1].melds.map(set => [set.kind, set.tile, set.claimed_tile]), [['chii', '3m', '4m']]);
+    // The call undone with them, South has no chii, and Where is the hand again.
+    for (let i = 0; i < 4; i++) await button(page, 'Undo last step');
+    await stage(page, 'responses');
+    assert.deepEqual(await options(where), ['Your hand', 'Dora indicators', 'East discards']);
+    assert.equal(await page.$eval(where, el => el.value), 'hand');
     assert.deepEqual(page.problems, []);
   });
   await check('mobile guided play offers every adviser and honours a saved trained preference', async context => {

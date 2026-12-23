@@ -432,6 +432,58 @@ test('one remembered tile is corrected in place: a discard, or a tile of the han
   assert.throws(() => act(over, { type: 'correct', seat: 0, index: 0, from: '3m', tile: '3p' }), /no longer the next step/);
 });
 
+test('a dora indicator and a chii\'s lowest tile are corrected in place, however long ago they were entered', () => {
+  const state = g => { const { position, ...rest } = structuredClone(g.state); position.players.forEach(player => player.hand.sort()); return { ...rest, position }; };
+  const same = (corrected, entered, what) => assert.deepEqual(state(corrected), state(entered), what);
+  const correct = (g, event) => act(g, { type: 'correct', ...event });
+  // South calls East's 4 bamboo, three rounds are played on, and South has
+  // thrown a white dragon, let pass: the table with this indicator and chii.
+  const played = (indicator, low) => {
+    let g = next(act(pass(discard(start(3, '123m456p789s1123z', indicator), '4s')), { type: 'call', seat: 1, kind: 'chii', tile: low }));
+    for (const tile of ['6z', '9p', '9p', '9p', '9p', '8p', '8p', '8p', '1p', '1p', '1p', '2p']) {
+      g = g.state.nextSeat === 3 ? next(choose(act(g, { type: 'draw', tile }), 'discard', tile)) : next(pass(discard(g, tile)));
+    }
+    return pass(discard(g, '5z'));
+  };
+  const g = played('1m', '3s');
+  assert.equal(g.past.length, 30);
+  assert.equal(g.past[0].state.position.players[1].melds.length, 1, 'Undo reaches neither');
+  const fixed = correct(g, { indicator: 0, from: '1m', tile: '1s' });
+  same(fixed, played('1s', '3s'));
+  assert.equal(fixed.log.at(-1), 'Corrected a dora indicator: 1 characters → 1 bamboo');
+  assert.deepEqual(undoGuided(fixed).state, g.state);
+  assert.deepEqual(parseGuided(GUIDED_FORMAT.encode(fixed), settle_physical), fixed);
+  for (const indicator of [1, '0']) assert.throws(() => correct(g, { indicator, from: '1m', tile: '1s' }), /indicator is no longer there/);
+  assert.throws(() => correct(g, { indicator: 0, from: '1m', tile: '9p' }), /^Error: All four copies of 9 circles are already accounted for\.$/);
+  // The chii was entered from the 3 bamboo, and was from the 2 or the 4.
+  for (const low of ['2s', '4s']) same(correct(g, { seat: 1, set: 0, from: '3s', tile: low }), played('1m', low), low);
+  assert.equal(correct(g, { seat: 1, set: 0, from: '3s', tile: '2s' }).log.at(-1), 'Corrected South’s chii: 3–4–5 bamboo → 2–3–4 bamboo');
+  // The tile it called stays in it, whatever its lowest is.
+  for (const low of ['1s', '5s', '8s', '4m', '4z']) {
+    assert.throws(() => correct(g, { seat: 1, set: 0, from: '3s', tile: low }), /^Error: The chii must still hold the 4 bamboo it called$/, low);
+  }
+  for (const place of [{ seat: 1, set: 1 }, { seat: 2, set: 0 }, { seat: 4, set: 0 }]) {
+    assert.throws(() => correct(g, { ...place, from: '3s', tile: '4s' }), /chii is no longer there/);
+  }
+  const old = structuredClone(g); delete old.state.position.players[1].melds[0].claimed_tile;
+  assert.throws(() => correct(old, { seat: 1, set: 0, from: '3s', tile: '4s' }), /Undo back to the call/);
+  const pon = next(act(pass(discard(start(), '5z')), { type: 'call', seat: 2, kind: 'pon' }));
+  assert.throws(() => correct(pon, { seat: 2, set: 0, from: '5z', tile: '6z' }), /chii is no longer there/);
+  // The player's own takes the real tiles from the hand and gives back those
+  // entered: with 1-2-3 the hand waits on the 6 bamboo it lets pass, with
+  // 2-3-4 it does not wait.
+  const mine = low => {
+    const called = next(choose(discard(start(1, '12456m11p45s111z9p'), '3m'), 'chii', low));
+    return next(pass(discard(next(choose(called, 'discard', '9p')), '6s')));
+  };
+  assert.equal(mine('1m').state.position.players[1].furiten, true);
+  same(correct(mine('1m'), { seat: 1, set: 0, from: '1m', tile: '2m' }), mine('2m'));
+  same(correct(mine('2m'), { seat: 1, set: 0, from: '2m', tile: '1m' }), mine('1m'));
+  assert.equal(correct(mine('1m'), { seat: 1, set: 0, from: '1m', tile: '2m' }).log.at(-1), 'Corrected your chii: 1–2–3 characters → 2–3–4 characters');
+  const without = structuredClone(mine('1m')); without.state.position.players[1].hand = parseTiles('466m11p45s111z');
+  assert.throws(() => correct(without, { seat: 1, set: 0, from: '1m', tile: '3m' }), /does not hold the 5 characters/);
+});
+
 test('a corrected tile leaves the furiten from a passed win as it would have been recorded, in and out of riichi', () => {
   const furiten = g => g.state.position.players[3].furiten;
   const ronOffered = g => inspect(g).some(c => c.kind === 'ron');
