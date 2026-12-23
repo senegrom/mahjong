@@ -111,7 +111,7 @@ function worker({ files = bodies, caches = storage(), config = manifest(files), 
   const events = {}, counts = new Map();
   const self = { registration: { scope: base }, clients, addEventListener: (type, fn) => events[type] = fn };
   vm.runInNewContext(template.replace('/* OFFLINE_CONFIG */ null', JSON.stringify(config)), {
-    self, URL, Request, Response, Map, Set, caches, crypto: workerCrypto, AbortController, DOMException,
+    self, URL, Request, Response, Map, Set, caches, crypto: workerCrypto, AbortController, DOMException, TypeError,
     AbortSignal: clock?.AbortSignal ?? AbortSignal,
     setTimeout: clock?.setTimeout ?? setTimeout, clearTimeout: clock?.clearTimeout ?? clearTimeout,
     fetch: async (url, init) => {
@@ -383,6 +383,9 @@ test('a worker whose install fails tells its own pages why, and whether storage 
   const refusing = worker({ clients, network: name => new Response(bodies[name], { status: name === 'app.js' ? 503 : 200 }) });
   await assert.rejects(refusing.install(), /Download failed: app\.js \(HTTP 503\)/);
   assert.deepEqual(posts[0][1], { type: 'MAHJONG_INSTALL_FAILED', error: 'Download failed: app.js (HTTP 503)', storage: false });
+  // Nor is a connection that fails, said in no browser's own words.
+  const cut = worker({ clients, network(name) { if (name === 'app.js') throw new TypeError('Failed to fetch'); return new Response(bodies[name]); } });
+  await assert.rejects(cut.install(), /^Error: Download failed: app\.js \(no connection\)$/);
   // An install that succeeds says nothing.
   posts.length = 0;
   await worker({ clients }).install();

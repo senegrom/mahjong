@@ -28,13 +28,14 @@ const selectedImages = [...new Set(['tiles/Back.svg', 'tiles/Front.svg',
   ...TILE_TYPES.map(tile => tileImage(tile, 'classic')), dragonPath])];
 const modelPath = MANIFEST.object, networkUrl = `${MANIFEST.origin}/${MANIFEST.object}`, runtimePath = manifest.entries.find(e => e.url.startsWith('ort/') && e.url.endsWith('.wasm')).url;
 const count = new Map(), refused = [], overrides = new Map();
-let unavailable = false, failPath = null, holdPath = null;
+let unavailable = false, failPath = null, dropPath = null, holdPath = null;
 const heldResponses = new Set();
 // Nothing is kept in the browser's own cache but where a case says so.
 const headers = { 'Cache-Control': 'no-store' };
-// Counts every request, and can refuse, hold or replace any of them.
-const server = createServer(createFixtureHandler({ root: dist, headers, intercept: async name => {
+// Counts every request, and can refuse, drop, hold or replace any of them.
+const server = createServer(createFixtureHandler({ root: dist, headers, intercept: async (name, request) => {
   count.set(name, (count.get(name) ?? 0) + 1);
+  if (name === dropPath) request.socket.destroy();
   if (unavailable || name === failPath) { refused.push(name); return { status: 503 }; }
   // Page decoding and offline installation may request the same file.
   // Release every waiter, not just whichever request arrived last.
@@ -143,7 +144,7 @@ function releaseHeldResponses() {
   heldResponses.clear();
 }
 async function check(name, fn) {
-  unavailable = false; failPath = null; holdPath = null; overrides.clear(); count.clear(); refused.length = 0;
+  unavailable = false; failPath = null; dropPath = null; holdPath = null; overrides.clear(); count.clear(); refused.length = 0;
   headers['Cache-Control'] = 'no-store'; delete headers.Vary;
   await cases.check(name, async () => {
     try { await fn(); }
@@ -262,6 +263,17 @@ try {
     // The page itself is loaded by its folder's address, not by its name.
     const twice = manifest.entries.filter(e => e.group === 'core' && e.url !== 'index.html' && count.get(e.url) !== 1);
     assert.deepEqual(twice.map(e => [e.url, count.get(e.url) ?? 0]), [], 'each file asked of the server once');
+    assert.deepEqual(p.errors, []);
+  });
+  await check('a first visit whose connection fails for the service worker is told the game is not saved yet, and it is saved by itself', async () => {
+    dropPath = 'sw.js';
+    const b = await launch(await profile()), p = await page(b, { strength: 'club' });
+    await hand(p);
+    await p.waitForFunction(() => /could not be saved yet/.test(document.querySelector('[data-core-status]').textContent), { timeout: 60000 });
+    assert.doesNotMatch(await p.$eval('.offline-settings', el => el.textContent), /unavailable/);
+    dropPath = null;
+    await p.waitForSelector('[data-core-ready=true]', { timeout: 120000 });
+    await assertCoreCached(p);
     assert.deepEqual(p.errors, []);
   });
   await check('unused artwork does not block play; full offline readiness waits for its actual cached bytes', async () => {

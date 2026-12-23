@@ -607,8 +607,10 @@ test('a body that ends short is a break too, and the total deadline ends every a
 
 test('a refusal, an overrun, or a host that cannot be reached before any byte came is said at once, not asked again', async t => {
   const unreachable = () => { throw new TypeError('Failed to fetch'); };
+  // A connection that fails is said in the page's words, whichever browser's it was told in.
+  const said = /^Error: No connection to the network's server\.$/;
   for (const [answer, reason] of [[() => new Response('', { status: 503 }), /503/],
-    [() => new Response(new Uint8Array(17)), /exceeded/], [unreachable, /Failed to fetch/]]) {
+    [() => new Response(new Uint8Array(17)), /exceeded/], [unreachable, said], [() => { throw new TypeError('Load failed'); }, said]]) {
     const h = host(t, [answer, () => new Response(packed)]);
     await assert.rejects(verifiedNetworkBytes({ url: halfUrl, expect: half, timeouts: quick }), reason);
     assert.equal(h.fetches(), 1, String(reason));
@@ -672,7 +674,7 @@ test('each pause in a row is twice the last, and a waiting window still waits th
 
 test('a network stored gzipped is never asked for a range, and a break fails it as before', async t => {
   const h = host(t, [() => new Response(breaking(good.slice(0, 2))), () => new Response(good)]);
-  await assert.rejects(verifiedNetworkBytes({ url, expect, timeouts: quick }), /network error/);
+  await assert.rejects(verifiedNetworkBytes({ url, expect, timeouts: quick }), /No connection to the network's server/);
   assert.deepEqual(h.asked, [null]);
 });
 

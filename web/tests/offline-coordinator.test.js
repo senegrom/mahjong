@@ -101,7 +101,7 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
     async getRegistration() { return registered ? registration : undefined; },
     async register() {
       registrations++;
-      if (faults.registration) throw new Error('Connection lost');
+      if (faults.registration) throw faults.registration;
       registered = true;
       if (installs && !registration.active) registration.installing ??= installer();
       return registration;
@@ -157,6 +157,10 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
     registrations: () => registrations, finishInstall, finishUpdate, installFailed, claim, waiting: () => registration.waiting, takeOver };
 }
 const settle = async () => { for (let i = 0; i < 20; i++) await setImmediate(); };
+/** How a browser fails a registration whose sw.js it could not fetch, and
+ * one the player's settings do not allow. */
+const UNFETCHED = new TypeError('Failed to register a ServiceWorker: An unknown error occurred when fetching the script.');
+const REFUSED = new DOMException('The user denied permission to use Service Worker.', 'SecurityError');
 /** Settles until `met()` holds, for work that takes several messages. */
 async function until(met, what) {
   for (let turn = 0; turn < 50 && !met(); turn++) await settle();
@@ -198,14 +202,37 @@ test('foreground and reconnect repair missing base assets automatically and neve
 
 test('an interrupted first registration retries on reconnect without an AI download', async () => {
   const c = coordinator({ registered: false });
-  c.faults.registration = true;
+  c.faults.registration = UNFETCHED;
   assert.equal(await c.api.startOffline(), null);
-  assert.equal(c.state().supported, false);
-  c.faults.registration = false;
+  assert.equal(c.state().coreReady, false);
+  c.faults.registration = null;
   await c.api.refreshOffline();
   assert.equal(c.registrations(), 2);
   assert.equal(c.state().coreReady, true);
   assert.equal(c.calls.includes('MAHJONG_PREPARE_AI'), false);
+});
+
+test('a first visit whose connection fails is not told that storage is unavailable: it is not saved yet, and tried again as a failed install is', async () => {
+  const c = coordinator({ registered: false, coreReady: true });
+  c.faults.registration = UNFETCHED;
+  assert.equal(await c.api.startOffline(), null);
+  assert.match(panel(c.state()), /The game could not be saved yet\. It will be tried again; stay connected\./);
+  assert.doesNotMatch(panel(c.state()), /unavailable here|fetching the script/);
+  assert.equal(c.state().supported, true);
+  assert.deepEqual(c.retries.map(retry => retry.ms), [5000]);
+  c.retries.shift().fn();
+  await until(() => c.retries.length === 1, 'failed again');
+  assert.deepEqual(c.retries.map(retry => retry.ms), [10000]);
+  c.faults.registration = null;
+  c.retries.shift().fn();
+  await until(() => c.state().coreReady, 'saved');
+  assert.match(panel(c.state()), /Offline: game ready.*Fully saved on this device/s);
+  // A browser told to keep nothing for the site is another matter.
+  const refused = coordinator({ registered: false });
+  refused.faults.registration = REFUSED;
+  assert.equal(await refused.api.startOffline(), null);
+  assert.match(panel(refused.state()), /Offline storage is unavailable here/);
+  assert.deepEqual(refused.retries, []);
 });
 
 test('a first visit says the game is installing until its worker activates or fails', async () => {
@@ -429,11 +456,11 @@ test('a page a hard reload loaded past its worker says to reload, not that stora
 
 test('a first visit that lost its connection and then outlasts the wait keeps nothing of the lost attempt', async () => {
   const c = coordinator({ registered: false, coreReady: true, installs: true, controlled: false, impatient: true });
-  c.faults.registration = true;
+  c.faults.registration = REFUSED;
   assert.equal(await c.api.startOffline(), null);
   assert.equal(c.state().phase, 'unavailable');
-  // The connection returns, and the install it starts outlasts the wait.
-  c.faults.registration = false;
+  // It may now be saved, and the install that starts outlasts the wait.
+  c.faults.registration = null;
   assert.equal(await c.api.startOffline(), null, 'the page stopped waiting');
   const { supported, phase, warning } = c.state();
   assert.deepEqual({ supported, phase, warning }, { supported: true, phase: 'checking', warning: '' });
@@ -535,6 +562,7 @@ test('the opponent\'s worker waits for the network alone, and a network that fai
   assert.match(c.state().warning, /AI download incomplete/);
   // The install still runs, and the first save's runtime still waits for it:
   // the retry starts another save all the same, and its network is fetched.
+  assert.match(panel(c.state()), /<button[^>]*data-download-ai(?![^>]*disabled)[^>]*>Retry trained AI download/, 'offered before the worker is there');
   c.faults.network = null;
   assert.equal(await c.api.prepareNetwork(), null);
   assert.equal(c.saves.length, 2);
@@ -602,6 +630,23 @@ test('a runtime whose worker came only while the network was arriving is saved o
     assert.match(panel(c.state()), /Offline: game \+ AI ready/);
     assert.deepEqual([c.saves.length, c.calls.filter(call => call === 'MAHJONG_PREPARE_AI').length], [1, 1]);
   }
+});
+
+test('a trained save that failed says no more once the network and its runtime are found saved', async () => {
+  const c = coordinator({ coreReady: true, held: false, failAi: true });
+  await c.api.startOffline();
+  await assert.rejects(c.api.prepareOfflineAi(), /AI interrupted/);
+  assert.match(panel(c.state()), /AI download incomplete: AI interrupted/);
+  // The page tries once more by itself as the player comes back, and fails.
+  await c.api.refreshOffline();
+  await settle();
+  assert.equal(c.state().phase, 'incomplete');
+  // The opponent's worker loaded the runtime meanwhile, and the service
+  // worker saved what it served.
+  c.info.runtime = true;
+  await c.api.refreshOffline();
+  assert.match(panel(c.state()), /Offline: game \+ AI ready.*The network and its runtime are saved too/s);
+  assert.doesNotMatch(panel(c.state()), /incomplete|interrupted/i);
 });
 
 test('where nothing can be saved the page leaves the network to the opponent\'s worker', async () => {
@@ -721,11 +766,11 @@ test('a waiting update is left alone without a Trained request or a connection',
 
 test('a Trained request after a failed start tries the service worker again', async () => {
   const c = coordinator({ registered: false, coreReady: true });
-  c.faults.registration = true;
+  c.faults.registration = UNFETCHED;
   assert.equal(await c.api.startOffline(), null);
   assert.equal(await c.api.prepareOfflineAi(), null, 'still failing: online play, with its warning');
   assert.equal(c.registrations(), 2, 'a failed start is not handed back');
-  c.faults.registration = false;
+  c.faults.registration = null;
   const info = await c.api.prepareOfflineAi();
   assert.equal(c.registrations(), 3);
   assert.equal(info.aiReady, true);

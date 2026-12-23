@@ -19,10 +19,12 @@
         : offline.phase === 'ai' ? (offline.network === 'waiting' ? 'Waiting for another window to download the trained network…'
           : `Saving the trained network and runtime… ${offline.progress}%`)
         : 'Only the trained network and its runtime need this extra download. Trained opponents and advisers, the default, start it automatically; Beginner and Club never need it.')}</p>
-    {#if offline.hasModel && !offline.aiReady}
+    <!-- The worker says what its build has once it is installed; a save that
+         failed before that can be tried again all the same. -->
+    {#if (offline.hasModel || offline.phase === 'incomplete') && !offline.aiReady}
       <button class="app-control" data-download-ai onclick={downloadAi} disabled={offline.supported === false || offline.phase === 'ai'}>{offline.phase === 'incomplete' ? 'Retry trained AI download' : 'Download trained AI for offline play'}</button>
     {/if}
-    <p class="offline-detail">{offline.persistent ? 'Persistent storage granted.' : 'Your browser can remove website downloads when storage is low.'} Clearing website data removes downloads. On iPhone, check this status inside the Home Screen app before flying.</p>
+    <p class="offline-detail">{offline.persistent ? 'Persistent storage granted.' : 'Your browser can remove website downloads when storage is low.'} Clearing website data removes downloads. Safari removes everything saved here, matches too, after seven days without a visit, but not from the Home Screen app. On iPhone, check this status inside the Home Screen app before flying.</p>
   </div>
 </details>
 

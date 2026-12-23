@@ -217,6 +217,7 @@ try {
     // The network itself cannot be had: the table offers its fallbacks.
     await failNetwork(page);
     await page.waitForSelector('.failure .recovery-actions', { timeout: 120000 });
+    assert.equal(await page.$eval('.failure [role="alert"]', el => el.textContent), "No connection to the network's server.", 'in the page\'s words, not the browser\'s');
     assert.ok(await page.evaluate(() => window.networkDownloads) > 0, 'the network download was attempted');
     const offered = await page.$$eval('.failure .recovery-actions button', buttons => buttons.map(button => button.textContent.trim()));
     assert.ok(offered.includes('Retry trained opponent'), offered.join(', '));

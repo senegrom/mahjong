@@ -61,6 +61,8 @@ const listeners = new Set();
 // identity: that is dropped.
 function update({ network, ...values } = {}) {
   if (typeof network === 'string') values.network = network;
+  // A trained save that failed says no more once all of it is found saved.
+  if (values.aiReady && trained?.phase === 'incomplete') trained = null;
   state = { ...state, ...values, ...(trained ?? started) };
   for (const listener of listeners) listener(state);
 }
@@ -361,7 +363,7 @@ async function prepareCore(info) {
       // Storage that refuses says so itself, by what it refused: a reconnect
       // would not help it.
       update({ coreReady: false, coreWarning: error.name === 'NetworkStorageError' ? error.message
-        : `Game and tile download incomplete: ${error.message} It will retry automatically when you reconnect or reopen the app.` });
+        : `Game and tile download incomplete: ${error.message.replace(/\.?$/, '.')} It will retry automatically when you reconnect or reopen the app.` });
       return null;
     }
   })().finally(() => { coreJob = null; });
@@ -453,6 +455,12 @@ export function startOffline() {
         // earlier attempt that never reached a worker said.
         startSays('checking', '', { supported: true, coreReady: false, aiReady: false, coreWarning: error.message });
         refreshWhenControlled();
+      } else if (error.name === 'TypeError') {
+        // How a browser says that it could not fetch the worker's own file:
+        // the connection failed, not storage, and the next try may do.
+        retryInstall();
+        startSays('checking', '', { supported: true, coreReady: false, aiReady: false,
+          coreWarning: 'The game could not be saved yet. It will be tried again; stay connected.' });
       } else {
         startSays('unavailable', `Offline saving is not ready: ${error.message}`, { supported: false, coreReady: false, aiReady: false });
       }

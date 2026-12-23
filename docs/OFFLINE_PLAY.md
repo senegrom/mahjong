@@ -57,10 +57,11 @@ The status panel separates **Game and all tile graphics — automatic** from
 **Trained AI — optional**. Missing core files are repaired automatically at
 startup, on reconnect and when returning to the app. This recovery never opts
 into AI. A first install that outlasts the page's two-minute wait, one that
-failed, and a page that a hard reload loaded past its worker are each named in
-the game's line, never reported as storage the browser lacks; the panel checks
-again by itself when the finished worker takes control of the page. A first
-install that fails, within that wait or after it, is said in the same line and
+failed, one that a failed connection kept from beginning, and a page that a hard
+reload loaded past its worker are each named in the game's line, never reported
+as storage the browser lacks; the panel checks again by itself when the finished
+worker takes control of the page. A first install that fails, within that wait
+or after it, or could not begin, is said in the same line and
 tried again by itself while the page stays open and connected: after five
 seconds, then twice as long each time, up to five minutes, each attempt
 keeping the files it finished. Offline, a reconnect starts it instead. An
@@ -211,9 +212,11 @@ been saved, and reports whether the browser granted it; at every start it
 only reads the answer. Firefox puts that question to the player, so it is
 left until the download they asked for by choosing a Trained player is on the
 device, and asked once for each such download. Clearing website data removes
-downloads. Browsers may also
-evict non-persistent storage under storage pressure; no web app can guarantee
-retention after the operating system deletes its data. Readiness is checked
+downloads. Browsers may also evict non-persistent storage under storage
+pressure, and Safari removes all that a site has stored, its saved matches too,
+after seven days without a visit, though not from the Home Screen app; no web app
+can guarantee retention after the operating system deletes its data. Readiness
+is checked
 against CacheStorage at startup and when the app returns to the foreground,
 not inferred from a flag in the saved match. Unsupported storage is explicitly
 labelled online-only. Saved matches remain a separate, unchanged mechanism.

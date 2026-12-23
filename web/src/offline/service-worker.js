@@ -25,6 +25,7 @@ async function cached(cache, entry) {
 // keeps arriving goes on; one silent for a minute has stalled.
 const IDLE_MS = 60000;
 const failure = url => (kind, detail) => kind === 'status' ? `Download failed: ${url} (HTTP ${detail})`
+  : kind === 'connection' ? `Download failed: ${url} (no connection)`
   : kind === 'timeout' ? `Download stalled: ${url}` : `Incomplete or outdated download: ${url}`;
 // What storage refused, when it refuses one of the worker's own files: said
 // by what the player loses, not by the file.
