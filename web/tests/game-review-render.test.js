@@ -234,6 +234,32 @@ test('a hand not reviewed yet says so, and every decision is stepped through it 
   assert.deepEqual(steps(page({ review: waiting, place: { hand: 1, step: 0 } })).next, { label: 'Next flagged decision', disabled: false });
 });
 
+test('until a hand is reviewed, Previous and Next go through every decision whatever the filter, with its buttons, counts and list as they are, and then keep to the filter from where the player is', () => {
+  const live = (label, disabled = false) => ({ label, disabled });
+  const every = { previous: live('Previous decision'), next: live('Next decision') };
+  // Out of Trained AI's reach, and with the first hand it is asked about
+  // still under review, a decision of it judged already but not yet shown.
+  const unreachable = { trainedAvailable: false, review: review({ requested: false }) };
+  const first = { review: review({ busy: true, hands: [hand(0), hand(1), hand(2, { status: 'reviewing', done: 1 })] }) };
+  for (const state of [unreachable, first]) {
+    for (const filter of ['flagged', 'differed', 'every']) {
+      const html = page({ ...state, filter });
+      assert.equal(placeSaid(html), 'East 3 · decision 1 of 2');
+      assert.deepEqual(steps(html), every, filter);
+      assert.deepEqual(options(html), [['flagged', filter === 'flagged', 'Flagged (0)'], ['differed', filter === 'differed', 'Differed (0)'],
+        ['every', filter === 'every', 'All (6)']]);
+    }
+    assert.deepEqual(lines(page(state)).map(({ key, current, outside }) => [key, current, outside]), [['2:0', true, true]]);
+    // Only the two ends of the game end the steps.
+    assert.deepEqual(steps(page({ ...state, place: { hand: 0, step: 0 } })), { ...every, previous: live('Previous decision', true) });
+    assert.deepEqual(steps(page({ ...state, place: { hand: 2, step: 1 } })), { ...every, next: live('Next decision', true) });
+  }
+  // The hand reviewed: the same place, and the filter's decisions from it.
+  const place = { hand: 2, step: 1 }, reviewed = page({ place, review: review({ busy: true, hands: [hand(0, { status: 'reviewing', done: 0 }), hand(1), done(2)] }) });
+  assert.equal(placeSaid(reviewed), 'East 3 · decision 2 of 2');
+  assert.deepEqual(steps(reviewed), { previous: live('Previous flagged decision'), next: live('Next flagged decision', true) });
+});
+
 test("the header offers the review's two settings, off unless set, and with Trained AI's move kept back every line keeps it back, '?' in its place and said so, until the player reveals that decision", () => {
   const reviewed = review({ complete: true, hands: [done(0), done(1), done(2)] });
   const plain = page({ review: reviewed });

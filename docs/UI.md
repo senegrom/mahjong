@@ -877,9 +877,10 @@ start, says what the filter now keeps ("59 decisions where Trained AI differed,
 46 of them flagged.") and goes quiet once focus leaves the filter, or once the
 hands reviewed since have changed the counts it gave, so it never stays to say
 a count the list has outgrown. The filter is what Previous and Next step
-through, and is kept as the player leaves it with the other preferences
-(`reviewFilter`), in the next game and after a reload. On a screen 1100 pixels
-wide and 600 high or more (`REVIEW_WIDE`) the list is a column of its own, 300
+through once a hand is reviewed, and is kept as the player leaves it with the
+other preferences (`reviewFilter`), in the next game and after a reload. On a
+screen 1100 pixels wide and 600 high or more (`REVIEW_WIDE`) the list is a
+column of its own, 300
 pixels wide, on the left of the decision, which comes first in the page, so
 that Tab reaches Previous and Next before the list; the column stays on the
 screen as the decision is scrolled, scrolls on its own, and is headed "Hands"
@@ -1170,7 +1171,11 @@ third of it. **Previous** and **Next** go to the decision the filter keeps
 before or after the one on show, across hands, from wherever the one on show
 is, the filter's or not; they are named for the filter ("Next flagged
 decision", "Next decision where Trained AI differed", "Next decision") and
-disabled only at the two ends of the game so far. While the hand on show is
+disabled only at the two ends of the game so far. Until a hand is reviewed, as
+none ever is without the network, no decision is known to be flagged or to
+differ, so they go through every one, whatever the filter, and are named so;
+from then on they keep to the filter, the decision on show staying where the
+player left it. While the hand on show is
 being reviewed, the flagged and the differing decisions hold nothing of it yet,
 so Next waits for its answers rather than passing over them: it is said to be
 disabled and drawn so, but keeps focus (`aria-disabled`), so that a player who
