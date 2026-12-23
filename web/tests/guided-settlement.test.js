@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import init, { settle_physical } from '../src/wasm/riichi.js';
+import init, { Game, physical_standings, settle_physical } from '../src/wasm/riichi.js';
 import { emptyPosition, parseTiles } from '../src/lib/physical-position.js';
 import { TILE_TYPES } from '../src/lib/tiles.js';
-import { emptyGuided, guidedEvent, parseGuided, GUIDED_FORMAT, undoGuided } from '../src/lib/guided-game.js';
+import { editGuided, emptyGuided, guidedEvent, parseGuided, GUIDED_FORMAT, undoGuided } from '../src/lib/guided-game.js';
+import { render } from 'svelte/server';
+import { componentLoader } from './fixtures/load-component.js';
+import { text } from './fixtures/markup-text.js';
 
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
 const thrown = (tile, order = 0, extra = {}) => ({ tile, order, drawn: false, riichi: false, claimed: false, ...extra });
@@ -229,6 +232,91 @@ test('real scorer: guided application, save verification, undo and next hand rec
   assert.deepEqual(undoGuided(g), before);
   const next = guidedEvent(g, { type: 'next-hand', repeat: false });
   assert.equal(next.state.position.riichi_sticks, 0); assert.equal(next.state.position.players[2].score, 32600);
+});
+
+/** A guided hand of `round` and `kyoku` with two honba and a bet left on the
+ * table, won by East's draw or by North on East's discard, and settled. */
+function settledAt(round, kyoku, { dealer = false } = {}) {
+  let g = emptyGuided('club');
+  const { position } = dealer ? tsumo(0) : ron();
+  Object.assign(position, { round, kyoku, counters: 2, riichi_sticks: 1 });
+  position.players.forEach((player, seat) => { player.score = [20000, 31000, 28000, 40000][seat]; });
+  position.players[dealer ? 0 : 3].hand = parseTiles(dealer ? '123m456p789s55522z' : '123m456p789s5552z');
+  Object.assign(g.state, { position, stage: 'decision', opening: position.players.map(player => player.score) });
+  const kind = dealer ? 'tsumo' : 'ron';
+  g = guidedEvent(g, { type: 'choice', choice: { kind }, choices: [{ kind }] });
+  return guidedEvent(g, { type: 'settle', input: { winners: [dealer ? 0 : 3] } }, undefined, settle_physical);
+}
+
+test('EMA 3.5: the game ends as the deal passes on from South 4, and Undo goes back from there', () => {
+  const deal = (g, repeat = g.state.settlement.repeat) => guidedEvent(g, { type: 'next-hand', repeat });
+  const place = g => [g.state.stage, g.state.position.round, g.state.position.kyoku, g.state.position.counters];
+  const paid = settledAt(1, 4), over = deal(paid);
+  assert.equal(over.state.stage, 'finished');
+  assert.equal(over.log.at(-1), 'The game is over');
+  assert.deepEqual(over.state.position, paid.state.position, 'the table stays as its last hand left it');
+  for (const key of ['ending', 'settlement', 'opening', 'draft']) assert.equal(Object.hasOwn(over.state, key), false, key);
+  assert.deepEqual(undoGuided(over), paid);
+  assert.deepEqual(parseGuided(GUIDED_FORMAT.encode(over), settle_physical), over);
+  for (const event of [{ type: 'next-hand', repeat: false }, { type: 'next-hand', repeat: true }, { type: 'setup' }, { type: 'settle', input: {} },
+    { type: 'discard', tile: '1m' }, { type: 'finish', kind: 'manual', result: 'Other hand end' }, { type: 'correct', indicator: 0, from: '7z', tile: '6z' }]) {
+    assert.throws(() => guidedEvent(over, event, undefined, settle_physical), /no longer the next step/, event.type);
+  }
+  assert.equal(editGuided(over, state => { state.agent = 'beginner'; }).state.agent, 'beginner');
+  // A dealer who won deals again, and every other hand has one after it.
+  assert.deepEqual(place(deal(settledAt(1, 4, { dealer: true }))), ['setup', 1, 4, 3]);
+  assert.deepEqual(place(deal(settledAt(0, 4))), ['setup', 1, 1, 0]);
+  assert.deepEqual(place(deal(settledAt(1, 3))), ['setup', 1, 4, 0]);
+  // A game set up in the west or north round goes on as it did.
+  assert.deepEqual(place(deal(settledAt(2, 4))), ['setup', 3, 1, 0]);
+  assert.throws(() => deal(settledAt(3, 4)), /North 4 has finished/);
+  // Ended by hand, the table says whether the dealer repeats.
+  const manual = editGuided(guidedEvent(undoGuided(undoGuided(paid)), { type: 'finish', kind: 'manual', result: 'Other hand end' }),
+    state => { state.position.players[1].score = 32000; state.position.riichi_sticks = 0; });
+  assert.deepEqual(place(deal(manual, false)), ['finished', 1, 4, 2]);
+  assert.equal(deal(manual, false).state.position.players[1].score, 32000);
+  assert.deepEqual(place(deal(manual, true)), ['setup', 1, 4, 2]);
+});
+
+test('a settled result says that the game ends after its last hand, and what the next hand has before', async () => {
+  const GuidedResult = await componentLoader()('GuidedResult.svelte');
+  const shown = g => text(render(GuidedResult, { props: { state: g.state, onsettle() {}, onnext() {} } }).body);
+  const last = shown(settledAt(1, 4));
+  assert.match(last, /Riichi sticks: 1 → 0\. The game ends\./);
+  assert.match(last, /Final standings$/); assert.doesNotMatch(last, /next hand/i);
+  for (const [g, says] of [[settledAt(1, 4, { dealer: true }), 'Dealer repeats; next hand has 3 honba.'], [settledAt(1, 3), 'Dealer moves; next hand has 0 honba.']]) {
+    const before = shown(g);
+    assert.ok(before.includes(says), before); assert.match(before, /Next hand · dealer (?:repeats|moves)$/);
+  }
+});
+
+test("a real table's final standings are the played game's: places, ties, bonuses and the bets left to the leader", () => {
+  const placed = (scores, sticks, you = 0) => physical_standings(Int32Array.from(scores), sticks, you);
+  const shown = rows => rows.map(({ seat, place, tied, score, uma, total, you }) => ({ seat, place, tied, score, uma, total, you }))
+    .sort((a, b) => a.seat.localeCompare(b.seat));
+  assert.deepEqual(placed([20000, 31000, 28000, 40000], 1, 3).map(row => [row.seat, row.place, row.score, row.uma, row.total, row.you]), [
+    ['north', 1, 40000, 16000, 26000, true], ['south', 2, 31000, 5000, 6000, false], ['west', 3, 28000, -5000, -7000, false], ['east', 4, 20000, -15000, -25000, false]]);
+  // A bet left between two leaders: 500 to each, beside half of the 20,000.
+  assert.deepEqual(placed([-5000, 47000, 47000, 30000], 1).map(row => [row.seat, row.place, row.tied, row.uma, row.total]), [
+    ['south', 1, true, 10500, 27500], ['west', 1, true, 10500, 27500], ['north', 3, false, -5000, -5000], ['east', 4, false, -15000, -50000]]);
+  // Whole games played here, two ended with bets on the table and one by joint winners.
+  let leftover = 0, joint = 0;
+  for (const seed of [1, 14, 15, 70]) {
+    const game = new Game(seed, 'club');
+    try {
+      while (!game.game_is_over()) {
+        game.advance();
+        if (game.hand_is_over()) { game.next_hand(); continue; }
+        const { kind, tile } = game.agent_pick('club');
+        game.choose(kind, tile ?? null);
+      }
+      const view = game.view(), winds = ['east', 'south', 'west', 'north'];
+      const scores = winds.map(wind => view.seats.find(seat => seat.seat === wind).score);
+      leftover += view.riichi_sticks > 0; joint += game.standings()[0].tied;
+      assert.deepEqual(shown(placed(scores, view.riichi_sticks, winds.indexOf(view.seats[0].seat))), shown(game.standings()), `seed ${seed}`);
+    } finally { game.free(); }
+  }
+  assert.ok(leftover > 0 && joint > 0, `${leftover} games with bets left, ${joint} with joint winners`);
 });
 
 test('real scorer migrates old saved winning tiles and attribution without paying twice', () => {

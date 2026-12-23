@@ -100,6 +100,17 @@ function readyEast(points = 30000) {
   for (const event of [{ type: 'hand' }, { type: 'indicator', tile: '7z' }, { type: 'draw', tile: '9m' }]) game = guidedEvent(game, event);
   return game;
 }
+/** North's guide at the end of South 4: the wall is gone, East's last discard
+ * was let pass, and two bets are left on the table. */
+function lastHand() {
+  const game = emptyGuided('club'), p = game.state.position, scores = [20000, 30000, 28000, 40000];
+  Object.assign(p, { seat: 3, turn: 0, phase: 'call', round: 1, kyoku: 4, counters: 1, riichi_sticks: 2, wall: 0, first_turns: false, indicators: ['7z'], pending: '6z' });
+  p.players.forEach((player, seat) => { player.score = scores[seat]; });
+  p.players[3].hand = parseTiles('123m456p789s1123z');
+  p.players[0].discards = [{ tile: '6z', order: 0, riichi: false, drawn: false, claimed: false }];
+  Object.assign(game.state, { stage: 'responses', opening: scores });
+  return guidedEvent(game, { type: 'continue' });
+}
 async function loadScoringFixture(page, riichi = false) {
   let game = emptyGuided();
   const p = game.state.position;
@@ -488,6 +499,37 @@ try {
     await page.screenshot({ path: resolve(output, 'guided-scoring-desktop.png'), fullPage: true });
     await button(page, 'Next hand · dealer moves'); await stage(page, 'setup');
     assert.deepEqual((await saved(page)).state.position.players.map(p => p.score), [30000,30000,31300,28700]);
+    assert.deepEqual(page.problems, []);
+  });
+  for (const width of [1100, 360]) await check(`the game ends after South 4 with the final standings, and Undo goes back from them, at ${width}px`, async context => {
+    const page = await open(context, width), rows = () => page.$$eval('.standings tbody tr', rows => rows.map(row => [...row.cells].map(cell => cell.textContent.trim())));
+    await openSaved(page, lastHand());
+    await button(page, 'Calculate hand settlement'); await button(page, 'Apply settlement');
+    await page.waitForFunction(key => Boolean(JSON.parse(localStorage.getItem(key)).game.state.settlement), {}, GUIDED_KEY);
+    const settled = (await saved(page)).state;
+    assert.match(await page.$eval('.guided-result', el => el.textContent), /Riichi sticks: 2 → 2\. The game ends\./);
+    await button(page, 'Final standings'); await stage(page, 'finished');
+    const final = [['1st', 'You', '40,000', '+17,000', '+27,000'], ['2nd', 'South', '30,000', '+5,000', '+5,000'],
+      ['3rd', 'West', '28,000', '−5,000', '−7,000'], ['4th', 'East', '20,000', '−15,000', '−25,000']];
+    assert.equal(await page.$eval('.standings h2', el => el.textContent.trim()), 'You finished 1st');
+    assert.deepEqual(await rows(), final, 'the bets left are in the winner\'s bonus');
+    assert.equal(await page.evaluate(() => document.activeElement?.matches('.standings h2')), true, 'focus goes on to the standings');
+    assert.deepEqual([await page.$('.end-hand'), await page.$('.correct')], [null, null], 'nothing is left to record');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no horizontal overflow');
+    await page.screenshot({ path: resolve(output, `guided-standings-${width}.png`), fullPage: true });
+    await page.reload({ waitUntil: 'networkidle0' }); await page.waitForSelector('.guided-controls:not(:disabled)'); await stage(page, 'finished');
+    assert.deepEqual(await rows(), final, 'a reload shows them again');
+    await button(page, 'Undo last step'); await stage(page, 'over');
+    assert.deepEqual((await saved(page)).state, settled);
+    await button(page, 'Final standings'); await stage(page, 'finished');
+    // Their own button starts a new guided game, once that is confirmed.
+    page.once('dialog', dialog => dialog.dismiss()); await page.click('.standings .primary');
+    assert.equal((await saved(page)).state.stage, 'finished');
+    assert.equal(await page.$eval('.standings .primary', el => el.textContent), 'New guided game');
+    page.once('dialog', dialog => dialog.accept()); await page.click('.standings .primary'); await stage(page, 'setup');
+    assert.equal(await onHeading(page), true);
+    const next = await saved(page);
+    assert.deepEqual([next.log, next.past, next.state.agent, next.state.position.round], [[], [], 'club', 0]);
     assert.deepEqual(page.problems, []);
   });
   await check('mobile riichi settlement requires ura and displays it with hints off', async context => {

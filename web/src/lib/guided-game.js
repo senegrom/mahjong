@@ -5,7 +5,7 @@ import { TILE_TYPES, WINDS, runTiles, sequenceWords, tileWords } from './tiles.j
 import { rememberEnding, applySettlement, draftBelongs, dropStrayDraft, validEndingState, verifySettlement } from './guided-settlement.js';
 
 export const GUIDED_KEY = 'riichi.guided.v1';
-const STAGES = ['setup', 'hand', 'dora', 'turn', 'decision', 'responses', 'claim-response', 'kan-response', 'indicator', 'over'];
+const STAGES = ['setup', 'hand', 'dora', 'turn', 'decision', 'responses', 'claim-response', 'kan-response', 'indicator', 'over', 'finished'];
 
 /** A new guided game. Its adviser is the trained network unless one is
  * named: a game started from another keeps the adviser that one had. */
@@ -38,6 +38,11 @@ export function setTiles(meld) {
 export function viewMelds(player) {
   return player.melds.map(meld => ({ kind: meld.kind, tiles: setTiles(meld), from: ['self', 'right', 'across', 'left'][meld.from] }));
 }
+
+/** Whether the game ends with this hand: the deal passes on from the south
+ * round's last dealer (EMA 3.5). A game set up in the west or north round goes
+ * on as before. */
+export const endsGame = (position, repeat) => !repeat && position.round === 1 && position.kyoku === 4;
 
 /** What a table event's fifth copy says the player can do: the tile entered
  * now is the one on the table, so one of the four before it was not, and is
@@ -490,6 +495,13 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       }
       const nextCounters = state.settlement?.next_counters;
       const old = p;
+      delete state.ending; delete state.settlement; delete state.opening; delete state.draft;
+      state.result = '';
+      if (endsGame(old, event.repeat)) {
+        // The table stays as its last hand left it, for the standings.
+        state.stage = 'finished'; label = 'The game is over';
+        break;
+      }
       p = state.position = emptyPosition(); p.wall = 70; p.phase = 'draw';
       const shift = event.repeat ? 0 : 1;
       p.seat = (old.seat - shift + 4) % 4;
@@ -501,8 +513,7 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       p.counters = nextCounters ?? old.counters;
       p.riichi_sticks = old.riichi_sticks;
       p.players.forEach((player, i) => { player.score = old.players[(i + shift) % 4].score; });
-      state.stage = 'setup'; state.nextSeat = 0; state.needsDraw = true; state.result = '';
-      delete state.ending; delete state.settlement; delete state.opening; delete state.draft;
+      state.stage = 'setup'; state.nextSeat = 0; state.needsDraw = true;
       label = event.repeat ? 'Next hand · dealer repeats' : 'Next hand · dealer moves';
       break;
     }

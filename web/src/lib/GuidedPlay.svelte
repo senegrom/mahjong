@@ -1,12 +1,12 @@
 <script>
   import { onMount, onDestroy, tick, untrack } from 'svelte';
-  import { PhysicalAnalysis, settle_physical } from '../wasm/riichi.js';
+  import { PhysicalAnalysis, physical_standings, settle_physical } from '../wasm/riichi.js';
   import { isTrained } from './agents.js';
   import { pressedMove } from './action-weights.js';
   import { TableAdviser } from './table-adviser.js';
   import { analysisOf } from './physical-position.js';
   import { PhysicalStore } from './physical-store.js';
-  import { borrowedRiichi, emptyGuided, guidedEvent, editGuided, undoGuided, GUIDED_FORMAT, parseGuided, visibleCounts, doraTiles, viewMelds } from './guided-game.js';
+  import { borrowedRiichi, emptyGuided, endsGame, guidedEvent, editGuided, undoGuided, GUIDED_FORMAT, parseGuided, visibleCounts, doraTiles, viewMelds } from './guided-game.js';
   import { TILE_TYPES, WINDS, sequenceWords, tileWords } from './tiles.js';
   import { land, pressedByKeyboard, waitingNote } from './ui.js';
   import TileEntry from './TileEntry.svelte';
@@ -17,6 +17,7 @@
   import AgentWeights from './AgentWeights.svelte';
   import AgentSelect from './AgentSelect.svelte';
   import GuidedResult from './GuidedResult.svelte';
+  import Standings from './Standings.svelte';
 
   let { trainedAvailable, storage, hints = true, offline = null, workerNote = '', held = false } = $props();
   let game = $state(emptyGuided());
@@ -66,6 +67,9 @@
       words: `${index + 1} · ${tileWords(discard.tile)}${discard.claimed ? ' · called' : ''}` })));
   // What the player may declare that no agent advises: riichi under 1,000 points.
   let borrowed = $derived(analysis ? borrowedRiichi(JSON.parse(JSON.stringify(position)), choicesOf) : []);
+  // Where everybody finished, by the engine's own arithmetic, as in Play and Watch.
+  let standings = $derived(state.stage === 'finished'
+    ? physical_standings(Int32Array.from(position.players, player => player.score), position.riichi_sticks, position.seat) : []);
   // Trained advice may be waiting for the network's first download.
   let download = $derived(isTrained(state.agent) ? waitingNote(workerNote, offline, { held }) : '');
 
@@ -187,6 +191,11 @@
       if (await loadedStore.save(emptyGuided(), { clearUnreadable: true })) await load();
     } else { game = emptyGuided(state.agent); failure = ''; }
   }
+  // The standings' own button goes with them, so focus goes on to the new game's prompt.
+  async function restartFromStandings(press) {
+    await restart();
+    if (state.stage === 'setup') void arrive(press);
+  }
   function finish(press) {
     const result = resultKind === 'Exhaustive draw' || resultKind === 'Other hand end' ? resultKind : `${WINDS[resultSeat]}: ${resultKind}`;
     if (window.confirm(`Finish this hand: ${result}?`)) step({ type: 'finish', result,
@@ -285,12 +294,14 @@
         <div class="fields">{#each position.players as player, i (i)}<label>{WINDS[i]} points<input aria-label={`${WINDS[i]} settled points`} type="number" step="100" bind:value={() => player.score, value => edit(s => { s.position.players[i].score = value ?? null; })} /></label>{/each}
           <label>Riichi sticks remaining<input aria-label="Riichi sticks remaining" type="number" min="0" max="100" bind:value={() => position.riichi_sticks, value => edit(s => { s.position.riichi_sticks = value ?? null; })} /></label>
           <label>Honba next hand<input aria-label="Honba next hand" type="number" min="0" max="100" bind:value={() => position.counters, value => edit(s => { s.position.counters = value ?? null; })} /></label>
-        </div><div class="buttons"><button class="primary" onclick={press => step({ type: 'next-hand', repeat: false }, press)}>Next hand · dealer moves</button><button onclick={press => step({ type: 'next-hand', repeat: true }, press)}>Next hand · dealer repeats</button></div>
+        </div><div class="buttons"><button class="primary" onclick={press => step({ type: 'next-hand', repeat: false }, press)}>{endsGame(position, false) ? 'Final standings' : 'Next hand'} · dealer moves</button><button onclick={press => step({ type: 'next-hand', repeat: true }, press)}>Next hand · dealer repeats</button></div>
         {/if}
+      {:else if state.stage === 'finished'}
+        <Standings {standings} again="New guided game" onagain={restartFromStandings} bind:heading={promptHeading} />
       {/if}
       {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
     </div>
-    {#if !['setup', 'hand', 'dora', 'over'].includes(state.stage)}
+    {#if !['setup', 'hand', 'dora', 'over', 'finished'].includes(state.stage)}
       <details class="end-hand"><summary>Someone won / hand ended</summary><div class="fields"><label>Result<select bind:value={resultKind}><option>Tsumo</option><option>Ron</option><option>Exhaustive draw</option><option>Other hand end</option></select></label><label>Winner<select bind:value={resultSeat}>{#each WINDS as wind, index (wind)}<option value={index}>{wind}</option>{/each}</select></label></div><button onclick={finish}>Record hand result</button></details>
     {/if}
     {#if !['setup', 'hand', 'dora'].includes(state.stage)}
@@ -300,7 +311,7 @@
         <!-- One tile entered by mistake, put right in place: Undo reaches ten
              discards back and no further. Not while a call waits for its
              answer or once the hand is over, where Undo comes first. -->
-        {#if !['claim-response', 'over'].includes(state.stage)}
+        {#if !['claim-response', 'over', 'finished'].includes(state.stage)}
           <details class="correct"><summary>Correct a tile</summary>
             <div class="fields">
               <label>Where<select aria-label="Where the tile to correct is" bind:value={fixPlace} onchange={() => fixWhich = ''}>
@@ -347,6 +358,8 @@
   label { display: grid; gap: 6px; font-size: .8rem; }
   .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 12px; }
   .guide-prompt { display: grid; gap: 16px; padding: 20px; border-radius: 14px; border: 1px solid #d8a12a77; background: #0004; }
+  /* The standings have a panel of their own. */
+  .guide-prompt[data-stage=finished] { padding: 0; border: 0; background: none; }
   .eyebrow { color: var(--gold-text); font-size: .72rem; text-transform: uppercase; letter-spacing: .09em; }
   /* The adviser's select is AgentSelect's, which these reach by its place. */
   select, .guide-meta :global(select), input:not([type=checkbox]), button { min-height: 44px; color: inherit; background: #0004; border: 1px solid #ffffff55; border-radius: 8px; padding: 8px 10px; font: inherit; box-sizing: border-box; min-width: 0; max-width: 100%; }
