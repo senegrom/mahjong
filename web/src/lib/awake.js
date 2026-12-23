@@ -21,6 +21,20 @@ export function deadline(ms, over) {
   return timer;
 }
 
+/** Runs `over` once `ms`, whole seconds, have passed with the page awake: time
+ * away counts for nothing, an overdue second as one, and what was counted
+ * before it stands. clearInterval stops it. */
+export function awakeFor(ms, over) {
+  let left = ms;
+  const timer = setInterval(() => {
+    left -= 1000;
+    if (left > 0) return;
+    clearInterval(timer);
+    over();
+  }, 1000);
+  return timer;
+}
+
 /** Watches for the page being away, from now until the function it answers is
  * called, which says whether it was. That looks at the clock too: what the
  * caller waited for can reach the page before its overdue timer goes off. */

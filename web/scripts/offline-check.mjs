@@ -416,23 +416,24 @@ try {
     await p.waitForSelector('[data-update]', { timeout: 60000 });
     word = 'dismiss'; await p.click('[data-update]');
     assert.deepEqual([questions, await p.$eval('[data-update]', el => el.textContent), await p.title()], [['Load the new version now? Your match is kept.'], 'Update', old]);
-    // Another window would be left without its version's files: said at the
-    // top of the page, in view wherever the page was as the bar was pressed.
+    // Another window would be left without its version's files: said as the
+    // question was, over whatever is on the screen.
     word = 'accept';
     const other = await b.newPage();
     await other.goto(`http://127.0.0.1:${server.address().port}/mahjong/?mode=physical`, { waitUntil: 'domcontentloaded' });
     await other.waitForSelector('.physical-play');
-    await p.bringToFront(); await p.evaluate(() => scrollTo(0, document.body.scrollHeight)); await p.click('[data-update]');
-    const refused = () => p.waitForFunction(() => document.querySelector('[data-notice]').textContent === 'Close the other Mahjong windows first.', { timeout: 60000 });
-    await refused();
-    assert.deepEqual(await p.evaluate(() => {
-      const line = document.querySelector('[data-notice]').getBoundingClientRect(), button = document.querySelector('[data-update]');
-      return { seen: line.top >= document.querySelector('.bar').getBoundingClientRect().bottom && line.bottom <= innerHeight, focused: document.activeElement === button, says: button.textContent };
-    }), { seen: true, focused: true, says: 'Update' });
+    await p.bringToFront(); await p.click('[data-update]');
+    const asked = 'Load the new version now? Your match is kept.', refusal = 'Close the other Mahjong windows first.';
+    const refused = async times => {
+      for (let turn = 0; turn < 600 && questions.filter(words => words === refusal).length < times; turn++) await new Promise(done => setTimeout(done, 100));
+      await p.waitForFunction(() => document.querySelector('[data-update]').textContent === 'Update', { timeout: 60000 });
+    };
+    await refused(1);
+    assert.equal(await p.evaluate(() => document.activeElement === document.querySelector('[data-update]')), true, 'the button keeps focus');
     // A second press while the first is under way asks nothing.
     await p.evaluate(() => { const button = document.querySelector('[data-update]'); button.click(); button.click(); });
-    await refused();
-    assert.equal(questions.length, 3);
+    await refused(2);
+    assert.deepEqual(questions, [asked, asked, refusal, asked, refusal]);
     assert.deepEqual([await p.title(), await other.title()], [old, old]);
     await other.close();
     await Promise.all([p.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 60000 }), p.click('[data-update]')]);

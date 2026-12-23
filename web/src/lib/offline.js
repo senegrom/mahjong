@@ -12,6 +12,7 @@
  * A build lists several networks and a page plays one of them, the one its
  * player picked (trained-network.js). Every message names that pick, so the
  * worker reports on, and keeps, the network the page plays. */
+import { awakeFor, deadline } from './awake.js';
 import { networkBytes, networkIsStored } from './network-store.js';
 import { heldBytes } from './network-cache.js';
 import { networkUrl, pickedVersion, playedNetwork } from './trained-network.js';
@@ -94,10 +95,11 @@ function request(type, progress, target = worker, ms = 180000) {
     const channel = new MessageChannel();
     // The worker's longest jobs are the runtime, 4 MB, and a repair of the
     // game and tile pictures, about 7 MB at most. The deadline is the whole
-    // job's: the progress it reports does not extend it.
-    const timer = setTimeout(() => finish(new Error('Offline preparation timed out. Please reconnect and retry.')), ms);
+    // job's: the progress it reports does not extend it, and a player back
+    // from another app does (awake.js).
+    const timer = deadline(ms, () => finish(new Error('Offline preparation timed out. Please reconnect and retry.')));
     const finish = (error, value) => {
-      clearTimeout(timer); channel.port1.close();
+      clearInterval(timer); channel.port1.close();
       if (error) reject(error); else resolve(value);
     };
     channel.port1.onmessage = ({ data }) => {
@@ -261,35 +263,43 @@ async function persistentStorage(ask = false) {
  * forgets every earlier pick and plays its default, which its worker cannot
  * tell, so for a player who had picked another network nothing new is saved
  * here. Should this not finish, or save nothing, the update's own page saves
- * what it plays once it runs online. */
+ * what it plays once it runs online. Answers false where the connection
+ * failed it, and another may do. */
 async function saveUpdate(next) {
   // Storage that refused this page's network would refuse the update's: it
   // is not fetched to be refused. Nothing asks again for this update after
   // that, a retry of the player's that works included; its own page saves
   // what it plays once it runs.
-  if (!navigator.onLine || refusedHere) return;
+  if (refusedHere) return true;
+  if (!navigator.onLine) return false;
   try {
     // This version's own preparation, when under way, comes first; its
     // network is then ahead of the update's in saveNetwork's queue. It may be
     // refused while this waits for it, which is the usual order: an update
     // is found while the page's own save still runs.
     await aiJob?.catch(() => {});
-    if (refusedHere) return;
+    if (refusedHere) return true;
     const info = await request('MAHJONG_STATUS', null, next);
-    if (!info?.hasModel || !info.aiRequested || info.aiReady || !info.network) return;
+    if (!info?.hasModel || !info.aiRequested || info.aiReady || !info.network) return true;
     await request('MAHJONG_PREPARE_AI', null, next);
     await saveNetwork(info.network.url, info.network);
-  } catch { /* The update's own page retries after activation. */ }
+    return true;
+  } catch { return false; }
 }
 // How long an update's offer waits for that save at most: its messages and
 // downloads have deadlines of their own, but a download may take three hours,
 // and the browser's storage may never answer.
 const UPDATE_WAIT_MS = 30 * 60 * 1000;
-/** Settles once an update's save has ended, well or not, or after that long. */
+/** Settles once an update's save has ended, well or not, or after that long
+ * with the page awake. One the connection failed may be asked for again. */
 function updateSaved(next) {
   if (!updatesSaved.has(next)) updatesSaved.set(next, new Promise(done => {
-    const timer = setTimeout(done, UPDATE_WAIT_MS);
-    void saveUpdate(next).then(() => { clearTimeout(timer); done(); });
+    const timer = awakeFor(UPDATE_WAIT_MS, done);
+    void saveUpdate(next).then(saved => {
+      clearInterval(timer);
+      if (!saved) updatesSaved.delete(next);
+      done();
+    });
   }));
   return updatesSaved.get(next);
 }
@@ -316,6 +326,9 @@ function observeUpdates(registration) {
   void check();
   watch();
   registration.addEventListener('updatefound', watch);
+  // What an update plays that was offered without it, offline or as the
+  // connection went, is saved once there is a connection again.
+  globalThis.addEventListener?.('online', () => { if (registration.waiting) void updateSaved(registration.waiting); });
 }
 /** Has the version that waits take over, at the player's word alone, and runs
  * `loadAgain` once it has. Answers what the player is told where it did not,

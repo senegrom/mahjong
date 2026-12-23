@@ -42,11 +42,12 @@ correctly remains incomplete until every required core file has been verified.
 A failed selected-set load stops startup rather than showing missing artwork.
 
 The service worker begins to save the game only once the page is ready, or has
-failed to start, also where the player leaves meanwhile and comes back, or
-reconnects: beside the page's own start it shared a slow link with it, and
-a first table waited half as long again. It takes each file from the browser's
-own cache, where the page has just left a good part of them, and from the
-server, past that cache, where it is not there or its digest does not fit.
+failed to start, or a minute after the graphics where the engine still has not
+come, also where the player leaves meanwhile and comes back, or reconnects:
+beside the page's own start it shared a slow link with it, and a first table
+waited half as long again. It takes each file from the browser's own cache,
+where the page has just left a good part of them, and from the server, past
+that cache, where it is not there or its digest does not fit.
 
 Changing tile faces decodes the new set before displaying or saving that choice.
 Failure keeps the previous tiles and match; select the desired face again to
@@ -256,27 +257,33 @@ and a screen reader hears **A new version is ready.** Nothing changes by itself.
 
 Pressed, **Update** asks first, and says what the new version keeps and what it
 does not: a match, a guided game and a physical table come back as they were; a
-watched game ends, and the physical table's undo history starts afresh, as does
-Trained AI's review of the match, whose answers the page alone holds. Then the
-waiting version takes over, the button reads **Updating…**, and the page loads
-again in the mode it was in. The files of the version it replaces go with that
-version's worker, so the waiting version counts the site's windows and refuses
-while another is open, a tab or the installed app beside a tab: the page then
-says **Close the other Mahjong windows first.** above the table. Closing every
-window brings the new version too, the next time one is opened.
+watched game ends, and the physical table's undo history starts afresh, as do
+Trained AI's review of the match, whose answers the page alone holds, and a
+download of its network still under way. Where the browser saves nothing, in
+Play or in the mode on the screen, it says that instead, and to an offline
+player who has Trained AI that it plays only if the new version has saved it.
+Then the waiting version takes over, the button reads **Updating…**, and the
+page loads again in the mode it was in. The files of the version it replaces go
+with that version's worker, so the waiting version counts the site's windows
+and refuses while another is open, a tab or the installed app beside a tab: the
+page then says **Close the other Mahjong windows first.** over whatever is on
+the screen, as it asked: on a phone a result's sheet covers the page, not the
+bar. Closing every window brings the new version too, the next time one is
+opened.
 
 When Trained AI was ever requested, the update's runtime and network are saved
 while you play, and the update is offered only once they are, or could not be,
-or after half an hour: taken before, it would fetch them again from the start.
-If that does not finish, the update saves them itself once it
+or after half an hour with the page awake: taken before, it would fetch them
+again from the start. Where the connection failed that save, it is tried again
+once there is one. If it does not finish, the update saves them itself once it
 starts, with the status panel showing progress (see [cache lifetime and
 upgrades](ONNX_RUNTIME.md#cache-lifetime-and-upgrades)). The update plays the
 network you picked while it still lists it, and its own default otherwise. An
 update that makes a new network the default forgets every earlier pick and
 plays that default, which is saved ahead only if you had picked nothing;
 otherwise the update saves it once it runs while connected. Until the network
-it plays is saved, **Offline: game ready** is shown and Trained opponents need a
-connection. So take an update before a flight, not on it, and check for
+it plays is saved, **Offline: game ready** is shown and Trained opponents need
+a connection. So take an update before a flight, not on it, and check for
 **Offline: game + AI ready** after it. The previous network stays stored until
 the new one is saved. No downloaded model is replaced merely because a newer UI
 was published.

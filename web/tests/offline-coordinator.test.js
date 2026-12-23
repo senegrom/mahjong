@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
+import vm from 'node:vm';
 import { MessageChannel } from 'node:worker_threads';
+import { parse } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import { componentLoader } from './fixtures/load-component.js';
 import { loadModule } from './fixtures/load-module.js';
@@ -121,7 +124,7 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
   // again is never left to the clock, nor the half hour an update's offer
   // waits for its save: the test ends them (retries, offers), and reads how
   // long each would have been. `waited` holds every wait that began.
-  const retries = [], offers = [], waited = [];
+  const retries = [], offers = [], waited = [], reconnects = [];
   let waits = 0;
   const wait = (fn, ms) => {
     waited.push(ms);
@@ -145,6 +148,9 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
   // in trained-network.js, are stood in for here.
   const api = loadModule('offline.js', { document: { baseURI: 'https://test.invalid/mahjong/' }, navigator,
     URL, MessageChannel, setTimeout: wait, clearTimeout: clear, caches: {}, isSecureContext: true,
+    // Its clocks that stop while the page is away (awake.js) are the same waits here.
+    deadline: (ms, fn) => wait(fn, ms), awakeFor: (ms, fn) => wait(fn, ms), clearInterval: clear,
+    addEventListener: (type, listener) => { if (type === 'online') reconnects.push(listener); },
     networkUrl: entry => entry.url, playedNetwork: () => network, pickedVersion: () => pick, heldBytes,
     // The page's own record of a saved network: a header check, never a read.
     networkIsStored: async (url = network.url) => stored.has(url),
@@ -161,7 +167,9 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
       return new Uint8Array(1);
     } }, ['startOffline', 'refreshOffline', 'prepareOfflineAi', 'prepareNetwork', 'networkReleased', 'watchOffline', 'takeUpdate'], { 'import.meta.env.DEV': 'false' });
   api.watchOffline(value => latest = value);
-  return { api, calls, asked, info, faults, stored, saves, navigator, retries, offers, waited, state: () => latest,
+  /** The connection is back, as the browser tells the page. */
+  const reconnect = () => { navigator.onLine = true; for (const listener of reconnects) listener(); };
+  return { api, calls, asked, info, faults, stored, saves, navigator, retries, offers, waited, reconnect, state: () => latest,
     registrations: () => registrations, finishInstall, finishUpdate, installFailed, claim, waiting: () => registration.waiting, takeOver };
 }
 const settle = async () => { for (let i = 0; i < 20; i++) await setImmediate(); };
@@ -446,6 +454,26 @@ test('a new version is offered only once its Trained AI is saved, or could not b
   assert.deepEqual(club.saves, []);
 });
 
+test('what a new version plays that was offered without it is saved once there is a connection again', async () => {
+  const asked = { coreReady: true, aiReady: true, aiRequested: true, waiting: { aiRequested: true } };
+  // Offline, the waiting version is asked nothing yet, and is offered.
+  const offline = coordinator({ ...asked, online: false });
+  await offline.api.startOffline();
+  await until(() => offline.state().updateReady, 'offered');
+  assert.deepEqual([offline.saves, offline.calls.filter(call => call.startsWith('next:'))], [[], []]);
+  offline.reconnect();
+  await until(() => offline.stored.has(NEXT.url), 'saved');
+  assert.equal(offline.state().updateReady, true);
+  // And so where the connection went during its save; saved, it is not fetched again.
+  const cut = coordinator(asked);
+  cut.faults.network = new Error('No connection to the network\'s server.');
+  await cut.api.startOffline();
+  await until(() => cut.state().updateReady, 'offered');
+  cut.faults.network = null;
+  for (let times = 0; times < 2; times++) { cut.reconnect(); await until(() => cut.stored.has(NEXT.url), 'saved'); await settle(); }
+  assert.equal(cut.saves.filter(({ url }) => url === NEXT.url).length, 2, 'the one that failed and the one that did');
+});
+
 test('a newer version that takes the place of one offered, or of one still being saved, is offered once its own Trained AI is saved', async () => {
   const LATER = { url: 'https://model.invalid/g3', version: '0.1.3', sha256: '3'.repeat(64), bytes: 118 };
   for (const first of ['offered', 'still being saved']) {
@@ -517,6 +545,44 @@ test('Update asks first, and says of each mode what the new version keeps and wh
   }
   // A browser that saves no match keeps nothing of what it plays.
   assert.equal(updateQuestion('play', { unsaved: true, reviewed: true }), 'Load the new version now? This browser cannot save your game: it ends.');
+  // What Trained AI loses is said whatever is played.
+  assert.equal(updateQuestion('guided', { downloading: true }), "Load the new version now? The guided game is kept. Trained AI's download starts afresh.");
+  assert.equal(updateQuestion('play', { offline: true }), 'Load the new version now? Your match is kept. Offline, Trained AI plays only if the new version has saved it.');
+});
+
+test('the page asks before an update by what it holds, and says a refusal over whatever is on the screen', async () => {
+  // App's own function, run as it is written, with the page's state stood in for.
+  const source = readFileSync(new URL('../src/App.svelte', import.meta.url), 'utf8');
+  const found = parse(source, { modern: true }).instance.content.body.find(node => node.type === 'FunctionDeclaration' && node.id.name === 'takeNewVersion');
+  const asked = async (page, answer = false, refused = 'Close the other Mahjong windows first.') => {
+    const said = [], taken = [];
+    const state = { mode: 'play', updating: false, storageWarning: '', modeWarning: null, matchReview: null, workerNote: '', workerHolds: false, loadAgain: null,
+      offline: { network: 'ready', aiReady: true }, navigator: { onLine: true }, updateQuestion, waitIsDownload, Boolean,
+      confirm: question => { said.push(question.replace('Load the new version now? ', '')); return answer; }, alert: words => { said.push(words); },
+      takeUpdate: async () => { taken.push(1); return refused; }, ...page };
+    await vm.runInContext(`(${source.slice(found.start, found.end)})`, vm.createContext(state))();
+    return { said, taken: taken.length, updating: state.updating };
+  };
+  const question = async page => (await asked(page)).said;
+  assert.deepEqual(await question({}), ['Your match is kept.']);
+  assert.deepEqual(await question({ matchReview: { decisions: [{}] } }), ["Your match is kept. Trained AI's review of your match starts afresh."]);
+  assert.deepEqual(await question({ storageWarning: 'unsaved' }), ['This browser cannot save your game: it ends.']);
+  // Physical and Guided play say themselves whether they can save, and only of their own.
+  const warned = { modeWarning: { mode: 'physical', message: 'The table cannot be saved.' } };
+  assert.deepEqual(await question({ mode: 'physical', ...warned }), ['This browser cannot save your game: it ends.']);
+  assert.deepEqual(await question({ mode: 'guided', ...warned }), ['The guided game is kept.']);
+  assert.deepEqual(await question({ mode: 'physical', modeWarning: { mode: 'physical', message: '' } }), ['The table is kept, and its undo history starts afresh.']);
+  for (const downloading of [{ offline: { network: 'downloading' } }, { workerNote: 'downloading the trained network (59 MB) 12%' }]) {
+    assert.deepEqual(await question(downloading), ["Your match is kept. Trained AI's download starts afresh."], JSON.stringify(downloading));
+  }
+  const away = { navigator: { onLine: false } };
+  assert.deepEqual(await question(away), ['Your match is kept. Offline, Trained AI plays only if the new version has saved it.']);
+  assert.deepEqual(await question({ ...away, offline: { network: 'none', aiReady: false } }), ['Your match is kept.'], 'without Trained nothing is missed');
+  // Taken back, nothing is asked of the new version; refused, why is said and Update can be pressed again.
+  assert.equal((await asked({})).taken, 0);
+  assert.deepEqual(await asked({}, true), { said: ['Your match is kept.', 'Close the other Mahjong windows first.'], taken: 1, updating: false });
+  assert.deepEqual(await asked({}, true, ''), { said: ['Your match is kept.'], taken: 1, updating: true });
+  assert.deepEqual(await asked({ updating: true }, true), { said: [], taken: 0, updating: true });
 });
 
 test('a page a hard reload loaded past its worker says to reload, not that storage is unavailable', async () => {
@@ -963,7 +1029,7 @@ test('persistent storage is asked for once a trained AI has been saved, and only
 
 // Where the network itself stands (OfflineState.network), which the table's
 // note reads, apart from the whole save's phase.
-const { updateQuestion, waitingNote } = await import('../src/lib/ui.js');
+const { updateQuestion, waitIsDownload, waitingNote } = await import('../src/lib/ui.js');
 
 test('the network is downloading while its bytes arrive and ready once stored, while the save waits for its runtime', async () => {
   // A first visit: the install still runs, so the runtime waits for it.

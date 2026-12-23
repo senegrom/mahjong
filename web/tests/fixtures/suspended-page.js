@@ -16,8 +16,8 @@ export function suspendable({ late = 0 } = {}) {
   const ring = () => {
     for (const [id, timer] of [...timers]) if (timer.at + late <= now && timers.has(id)) { timer.at = now + timer.every; timer.fn(); }
   };
-  const { deadline, watchAway } = loadModule('awake.js', { ...clock }, ['deadline', 'watchAway']);
-  return { ...clock, deadline, watchAway, now: () => now, skip, ring,
+  const { awakeFor, deadline, watchAway } = loadModule('awake.js', { ...clock }, ['awakeFor', 'deadline', 'watchAway']);
+  return { ...clock, awakeFor, deadline, watchAway, now: () => now, skip, ring,
     pass(ms) { for (const end = now + ms; now < end;) { skip(Math.min(40, end - now)); ring(); } },
     away(ms) { skip(ms); ring(); } };
 }

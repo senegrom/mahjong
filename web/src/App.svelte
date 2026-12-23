@@ -8,6 +8,7 @@
   import { onMount, setContext, tick, untrack } from 'svelte';
   import init, { Game, PhysicalAnalysis, review_facts } from './wasm/riichi.js';
   import { preloadTiles } from './lib/tile-preload.js';
+  import { deadline } from './lib/awake.js';
   import { INITIAL_OFFLINE, startOffline, watchOffline, prepareOfflineAi, refreshOffline, takeUpdate } from './lib/offline.js';
   import ScoreScreen from './lib/ScoreScreen.svelte';
   import Standings from './lib/Standings.svelte';
@@ -438,21 +439,28 @@
     // and its line says which it still waits for (startupWords).
     let tiles = null, drawn = false, engine = false;
     const show = () => { if (mounted) startupNote = startupWords(tiles, drawn, engine); };
+    // The whole game is saved for offline play only once the page has started,
+    // also where the player came back to the page or online meanwhile
+    // (started): beside the page's own start it shared a slow line with it. It
+    // has its own honest status. An engine that never comes does not hold it
+    // back for good: a minute after the graphics it goes ahead, and a page
+    // loaded again finds the engine among what is saved.
+    let saving = false, late = null;
+    const save = () => {
+      clearInterval(late);
+      if (saving || startup.signal.aborted) return;
+      saving = true;
+      ended();
+      void startOffline();
+    };
     Promise.all([init().then(() => { engine = true; show(); }), preloadTiles((done, total) => {
       tiles = { done, total };
       show();
-    }, { face: tileFace, signal: startup.signal }).then(() => { drawn = true; show(); })]).then(() => {
+    }, { face: tileFace, signal: startup.signal }).then(() => { drawn = true; show(); if (!engine) late = deadline(60000, save); })]).then(() => {
       if (mounted && !startup.signal.aborted) ready = true;
     }).catch((error) => {
       if (mounted && !startup.signal.aborted) failure = `The game could not finish loading: ${error.message ?? error}. Reconnect and reload to retry.`;
-    }).finally(() => {
-      // The whole game is saved for offline play only now, also where the
-      // player came back to the page or online meanwhile (started): beside the
-      // page's own start it shared a slow line with it. It has its own honest status.
-      if (startup.signal.aborted) return;
-      ended();
-      void startOffline();
-    });
+    }).finally(save);
     // Completed actions are already saved inside their writer transaction.
     // Never write an old snapshot during pagehide. A cached page must restore
     // the current record rather than resume a stale engine on Back navigation.
@@ -544,22 +552,24 @@
     return true;
   }
 
+  // Why the mode on the screen cannot save what is played in it, `{ mode,
+  // message }`: Physical and Guided play keep saves of their own.
+  let modeWarning = $state.raw(null);
+
   // A new version is taken at the player's word alone, asked for as another
   // network is: the page loads again with it once it has taken over. Why it
-  // could not is said on the page's notice line, brought under the bar, which
-  // on a phone is pressed from anywhere on the page.
+  // could not is said over whatever is on the screen, as the question was: on
+  // a phone a result's sheet covers the page's notice line, not the bar.
   let updating = $state(false);
-  let noticeLine = $state(null);
   async function takeNewVersion() {
-    if (updating || !confirm(updateQuestion(mode, { unsaved: Boolean(storageWarning), reviewed: Boolean(matchReview?.decisions.length) }))) return;
-    notice = '';
+    if (updating || !confirm(updateQuestion(mode, { unsaved: Boolean(storageWarning || (modeWarning?.mode === mode && modeWarning.message)),
+      reviewed: Boolean(matchReview?.decisions.length), downloading: waitIsDownload(workerNote, offline, { held: workerHolds }),
+      offline: !navigator.onLine && Boolean(offline.aiReady) }))) return;
     updating = true;
     const refused = await takeUpdate(loadAgain);
     if (!refused) return;
     updating = false;
-    notice = refused;
-    await tick();
-    noticeLine?.scrollIntoView({ block: 'nearest' });
+    alert(refused);
   }
 
   // Loads the page again in the mode it is in.
@@ -1086,7 +1096,7 @@
   {#if faceWarning && !settingsOpen}<p class="notice" data-face-error role={faceWarningSaid ? null : 'alert'}>{faceWarning}</p>{/if}
   <!-- A screen reader hears a status line only once it knows it, so this one
        waits in the page, empty and out of sight, before its words arrive. -->
-  <p class={notice ? 'notice' : 'visually-hidden'} data-notice role="status" bind:this={noticeLine}>{notice}</p>
+  <p class={notice ? 'notice' : 'visually-hidden'} data-notice role="status">{notice}</p>
 
   <OpponentDialog bind:customDialog bind:draftOpponents opponents={returnTable ?? opponents} {trainedAvailable}
     {ready} {saveConflict} {startCustomTable} />
@@ -1128,9 +1138,9 @@
   {:else if ready && mode === 'watch'}
     <AgentWatch {trainedAvailable} {hints} {offline} {workerNote} held={workerHolds} onchip={shown => { resultChip = shown; }} />
   {:else if ready && mode === 'guided'}
-    <GuidedPlay {trainedAvailable} {storage} {hints} {offline} {workerNote} held={workerHolds} />
+    <GuidedPlay {trainedAvailable} {storage} {hints} {offline} {workerNote} held={workerHolds} onwarning={message => { modeWarning = { mode, message }; }} />
   {:else if ready && mode === 'physical'}
-    <PhysicalPlay {trainedAvailable} {storage} {offline} {workerNote} held={workerHolds} />
+    <PhysicalPlay {trainedAvailable} {storage} {offline} {workerNote} held={workerHolds} onwarning={message => { modeWarning = { mode, message }; }} />
   {:else if mode === 'play' && view}
     {#if reviewingGame && matchReview}
       <GameReview review={matchReview} insight={matchInsight} trend={reviewTrend} {hints} {trainedAvailable} {offline} {workerNote} held={workerHolds} onclose={closeGameReview} {shortcuts} {touch}
@@ -1273,7 +1283,6 @@
   @media (max-width: 760.98px), (min-width: 640px) and (max-height: 500.98px) and (orientation: landscape) {
     main { padding-top: max(5px, env(safe-area-inset-top)); gap: 5px; }
     .notice {
-      scroll-margin-top: 64px;
       padding: 8px 12px;
       border: 1px solid rgba(255,255,255,.10);
       border-radius: 10px;

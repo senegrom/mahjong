@@ -15,8 +15,11 @@ export function startupWords(tiles, drawn, engine) {
 /** What the page asks before it loads a new version (App): what of the mode
  * on the screen is kept and what is not, and Trained AI's review of the
  * match, which is the page's alone, where there is one (`reviewed`). A
- * browser that saves no match (`unsaved`) keeps nothing in any mode. */
-export function updateQuestion(mode, { unsaved = false, reviewed = false } = {}) {
+ * browser that saves no match (`unsaved`) keeps nothing in any mode. The
+ * bytes of a network under way (`downloading`) are the page's alone too, and
+ * a new version may play a network it could not save yet, which an offline
+ * player who has Trained now would miss (`offline`). */
+export function updateQuestion(mode, { unsaved = false, reviewed = false, downloading = false, offline = false } = {}) {
   const what = {
     play: 'Your match is kept.',
     watch: 'The watched game ends.',
@@ -24,7 +27,8 @@ export function updateQuestion(mode, { unsaved = false, reviewed = false } = {})
     guided: 'The guided game is kept.',
   }[mode];
   return `Load the new version now? ${unsaved ? 'This browser cannot save your game: it ends.'
-    : `${what}${reviewed ? " Trained AI's review of your match starts afresh." : ''}`}`;
+    : `${what}${reviewed ? " Trained AI's review of your match starts afresh." : ''}`}${downloading ? " Trained AI's download starts afresh." : ''}${
+    offline ? ' Offline, Trained AI plays only if the new version has saved it.' : ''}`;
 }
 
 /** A network's download in whole megabytes: what is fetched and kept
