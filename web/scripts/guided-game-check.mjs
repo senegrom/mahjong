@@ -435,6 +435,26 @@ try {
     assert.equal((await saved(b)).state.position.players[0].discards[0].tile, '9m');
     assert.deepEqual(b.problems, []);
   });
+  await check('two windows on one result: Reload saved game brings back the form the other window saved', async context => {
+    const a = await open(context), entered = page => page.$$eval('.guided-result .entered .tile', tiles => tiles.map(tile => tile.dataset.tile));
+    await loadScoringFixture(a, true);
+    const b = await open(context); await stage(b, 'over');
+    const ura = '[aria-label="Revealed ura-dora indicators"] button';
+    await a.bringToFront();
+    await a.click(`${ura}[data-tile="6z"]`);
+    await a.waitForFunction(key => JSON.parse(localStorage.getItem(key)).game.state.draft?.ura.join() === '6z', {}, GUIDED_KEY);
+    await b.bringToFront();
+    await b.waitForFunction(() => document.querySelector('.guided-play [role="alert"]')?.textContent.includes('Another window'));
+    assert.deepEqual(await entered(b), []);
+    await button(b, 'Reload saved game');
+    await b.waitForSelector('.guided-controls:not(:disabled)');
+    assert.deepEqual(await entered(b), ['6z'], 'the form is the saved one');
+    // Typed on here, the draft keeps what the other window entered.
+    await b.click('.guided-result .entered .tile');
+    await b.click(`${ura}[data-tile="5z"]`);
+    await b.waitForFunction(key => JSON.parse(localStorage.getItem(key)).game.state.draft?.ura.join() === '5z', {}, GUIDED_KEY);
+    assert.deepEqual([...a.problems, ...b.problems], []);
+  });
   await check('scored ron preview, apply, reload, undo and next hand preserve exact balances', async context => {
     const page = await open(context);
     await loadScoringFixture(page);

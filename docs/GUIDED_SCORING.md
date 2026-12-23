@@ -56,15 +56,16 @@ What is typed into the result form before the settlement is applied (the
 winners and tenpai declarations ticked, each revealed hand, the winning draw,
 the ura indicators and the furiten confirmation) is saved with the game as it
 is typed, as the hand's `draft`. A reload at the result, a look at another
-mode or a tab the phone let go brings the form back as it was; before, each
-emptied it. The draft is only what was typed: the engine checks it when the
+mode, a tab the phone let go or **Reload saved game** after another window
+typed on brings the form back as it was saved; before, each emptied it or kept
+an older one. The draft is only what was typed: the engine checks it when the
 settlement is calculated. Applying the settlement keeps the input it was made
-from and drops the draft, Undo brings the form back, and beside the adviser
-the draft is the only thing of a scored hand that may change without Undo.
-A draft that does not fit, malformed or with no scored and unsettled result
-to belong to (what an older build leaves when it settles the hand or moves on
-without deleting it), is dropped as the save is read, in the current state
-and in each Undo snapshot: it costs the form, never the game.
+from and drops the draft, Undo brings the form back, and beside the adviser the
+draft is the only thing of a scored hand that may change without Undo. A draft
+that does not fit, malformed or with no scored and unsettled result to belong
+to (what an older build leaves when it settles the hand or moves on without
+deleting it), is dropped as the save is read, in the current state and in each
+Undo snapshot: it costs the form, never the game.
 
 Older finished saves remain explicitly manual and are never retrospectively
 paid. **Other hand end** remains an explicitly labelled manual path for referee
