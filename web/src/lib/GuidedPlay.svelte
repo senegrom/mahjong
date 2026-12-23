@@ -19,7 +19,8 @@
   import GuidedResult from './GuidedResult.svelte';
   import Standings from './Standings.svelte';
 
-  let { trainedAvailable, storage, hints = true, offline = null, workerNote = '', held = false } = $props();
+  // `onwarning` as in PhysicalPlay.
+  let { trainedAvailable, storage, hints = true, offline = null, workerNote = '', held = false, onwarning = null } = $props();
   let game = $state(emptyGuided());
   let state = $derived(game.state);
   let position = $derived(state.position);
@@ -82,7 +83,7 @@
   onMount(() => {
     loadedStore = new PhysicalStore(storage, navigator.locks, {
       format: { ...GUIDED_FORMAT, parse: text => parseGuided(text, settle_physical) },
-      onWarning: message => { if (!closed) warning = message; },
+      onWarning: message => { if (!closed) { warning = message; onwarning?.(message); } },
       onConflict: message => { if (!closed) { conflict = message; adviser.cancel(); analysis = null; busy = false; } },
     });
     void load();

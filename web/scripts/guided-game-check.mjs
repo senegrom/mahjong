@@ -350,7 +350,7 @@ try {
   await check('mobile guided play offers every adviser and honours a saved trained preference', async context => {
     const page = await open(context, 360), modelRequests = [];
     // The network is not a file of this site any more: it comes from the
-    // bucket named in the manifest, 116 MB of it, so this is the one check
+    // bucket named in the manifest, 59 MB of it, so this is the one check
     // that waits for a real download.
     const network = `${MANIFEST.origin}/${MANIFEST.object}`;
     const stopObserving = await observeNetworkRequests(context, request => {

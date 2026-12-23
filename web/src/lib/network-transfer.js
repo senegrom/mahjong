@@ -127,6 +127,7 @@ async function downloadNetwork(url, expect, onProgress, timeouts) {
     size: `The network arrived as ${detail} bytes, not ${heldBytes(expect)}`,
     digest: 'The network that arrived is not the one this page was built for',
     timeout: 'Network download timed out. Reconnect and retry.',
+    connection: "No connection to the network's server.",
   })[kind];
   const { bytes } = await verifiedDownload(url, expect, { init: { mode: 'cors' }, idleMs, totalMs, onProgress, describe,
     resume: expect.packing ? RESUME.attempts : 0, pauseMs });

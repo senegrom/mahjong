@@ -28,11 +28,14 @@ const selectedImages = [...new Set(['tiles/Back.svg', 'tiles/Front.svg',
   ...TILE_TYPES.map(tile => tileImage(tile, 'classic')), dragonPath])];
 const modelPath = MANIFEST.object, networkUrl = `${MANIFEST.origin}/${MANIFEST.object}`, runtimePath = manifest.entries.find(e => e.url.startsWith('ort/') && e.url.endsWith('.wasm')).url;
 const count = new Map(), refused = [], overrides = new Map();
-let unavailable = false, failPath = null, holdPath = null;
+let unavailable = false, failPath = null, dropPath = null, holdPath = null;
 const heldResponses = new Set();
-// Counts every request, and can refuse, hold or replace any of them.
-const server = createServer(createFixtureHandler({ root: dist, headers: { 'Cache-Control': 'no-store' }, intercept: async name => {
+// Nothing is kept in the browser's own cache but where a case says so.
+const headers = { 'Cache-Control': 'no-store' };
+// Counts every request, and can refuse, drop, hold or replace any of them.
+const server = createServer(createFixtureHandler({ root: dist, headers, intercept: async (name, request) => {
   count.set(name, (count.get(name) ?? 0) + 1);
+  if (name === dropPath) request.socket.destroy();
   if (unavailable || name === failPath) { refused.push(name); return { status: 503 }; }
   // Page decoding and offline installation may request the same file.
   // Release every waiter, not just whichever request arrived last.
@@ -55,7 +58,7 @@ async function launch(profile) {
   browsers.add(browser); return browser;
 }
 async function close(browser) { await browser.close(); browsers.delete(browser); }
-async function page(browser, { seed = true, offline = false, strength = 'neural' } = {}) {
+async function page(browser, { seed = true, offline = false, strength = 'neural', browserCache = false } = {}) {
   let initial = fixture;
   if (strength !== 'neural') {
     const session = new MatchSession(Game, 81, strength);
@@ -64,7 +67,7 @@ async function page(browser, { seed = true, offline = false, strength = 'neural'
   const p = await browser.newPage(); p.errors = [];
   p.on('pageerror', error => p.errors.push(error.message));
   await p.setViewport({ width: 390, height: 844, hasTouch: true, isMobile: true });
-  await p.setCacheEnabled(false);
+  await p.setCacheEnabled(browserCache);
   if (offline) await p.setOfflineMode(true);
   if (seed) await p.evaluateOnNewDocument((key, settings, snapshot) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(snapshot));
@@ -97,9 +100,8 @@ async function play(p, turns = 5) {
     else { await p.click('.hand button:not(:disabled)'); await p.click('.confirm-discard .primary'); }
     await p.waitForFunction((key,n) => JSON.parse(localStorage.getItem(key)).commands.length > n, {}, SAVE_KEY, before.commands.length);
   }
-  // The network's first load leaves 'network ready' in the status until the
-  // opponents have all moved, so the text is no sign that they finished.
-  // Wait for a real player decision instead.
+  // What the prompt says is no sign that the opponents have all moved: wait
+  // for a real player decision instead.
   await p.waitForFunction(() => document.querySelector('.failure, .screen, .standings, .hand button:not(:disabled), .call-options button:not(:disabled)'), { timeout: 45000 });
   assert.equal(await p.$('.failure'), null);
   assert.deepEqual(p.errors, []);
@@ -127,13 +129,23 @@ async function waitForHeldRequest(name) {
     await new Promise(done => setTimeout(done, 25));
   }
 }
+/** Publishes the next version of the site: this build with its page changed,
+ * and the worker's inventory of it. */
+async function publishNext(change) {
+  const config = structuredClone(manifest), html = Buffer.from(change(await readFile(resolve(dist, 'index.html'), 'utf8')));
+  const entry = config.entries.find(e => e.url === 'index.html');
+  entry.hash = createHash('sha256').update(html).digest('hex'); entry.bytes = html.length; config.version += '-test';
+  overrides.set('index.html', html);
+  overrides.set('sw.js', Buffer.from(source.replace('/* OFFLINE_CONFIG */ null', JSON.stringify(config))));
+}
 function releaseHeldResponses() {
   holdPath = null;
   for (const done of heldResponses) done();
   heldResponses.clear();
 }
 async function check(name, fn) {
-  unavailable = false; failPath = null; holdPath = null; overrides.clear(); count.clear(); refused.length = 0;
+  unavailable = false; failPath = null; dropPath = null; holdPath = null; overrides.clear(); count.clear(); refused.length = 0;
+  headers['Cache-Control'] = 'no-store'; delete headers.Vary;
   await cases.check(name, async () => {
     try { await fn(); }
     finally { releaseHeldResponses(); for (const b of [...browsers]) await close(b); }
@@ -226,6 +238,13 @@ try {
     const b = await launch(await profile()), p = await page(b, { strength });
     await waitForHeldRequest(asset);
     assert.equal(await p.$('.hand'), null, 'No partially decoded selected face or missing foil artwork');
+    // Every other picture of the face is in: the copy for offline play does
+    // not share the line with them, and begins only once the page is ready,
+    // also where the player leaves meanwhile and comes back, or reconnects.
+    await p.waitForFunction(count => document.querySelector('.loading')?.textContent.includes(`${count - 1}/${count}`), { timeout: 60000 }, selectedImages.length);
+    await p.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('online')); });
+    await new Promise(done => setTimeout(done, 1000));
+    assert.equal(count.get('sw.js') ?? 0, 0, 'the service worker is not there yet');
     releaseHeldResponses();
     await hand(p);
     if (strength === 'neural') await ready(p);
@@ -237,6 +256,27 @@ try {
     for (const face of faces) assert.ok(count.has(face.url), face.url);
     assert.equal(count.get(modelPath) ?? 0, strength === 'neural' ? 1 : 0);
     await p.screenshot({path:resolve(output, asset === dragonPath ? 'offline-first-foil.png' : 'offline-first-download.png'),fullPage:true});
+    assert.deepEqual(p.errors, []);
+  });
+  await check('the first install takes from the browser\'s own cache what the page has just loaded', async () => {
+    Object.assign(headers, { 'Cache-Control': 'max-age=600', Vary: 'Accept-Encoding' }); // As GitHub Pages sends them.
+    const b = await launch(await profile()), p = await page(b, { strength: 'club', browserCache: true });
+    await hand(p); await p.waitForSelector('[data-core-ready=true]', { timeout: 120000 });
+    await assertCoreCached(p);
+    // The page itself is loaded by its folder's address, not by its name.
+    const twice = manifest.entries.filter(e => e.group === 'core' && e.url !== 'index.html' && count.get(e.url) !== 1);
+    assert.deepEqual(twice.map(e => [e.url, count.get(e.url) ?? 0]), [], 'each file asked of the server once');
+    assert.deepEqual(p.errors, []);
+  });
+  await check('a first visit whose connection fails for the service worker is told the game is not saved yet, and it is saved by itself', async () => {
+    dropPath = 'sw.js';
+    const b = await launch(await profile()), p = await page(b, { strength: 'club' });
+    await hand(p);
+    await p.waitForFunction(() => /could not be saved yet/.test(document.querySelector('[data-core-status]').textContent), { timeout: 60000 });
+    assert.doesNotMatch(await p.$eval('.offline-settings', el => el.textContent), /unavailable/);
+    dropPath = null;
+    await p.waitForSelector('[data-core-ready=true]', { timeout: 120000 });
+    await assertCoreCached(p);
     assert.deepEqual(p.errors, []);
   });
   await check('unused artwork does not block play; full offline readiness waits for its actual cached bytes', async () => {
@@ -308,7 +348,7 @@ try {
       return Boolean(reg?.active);
     });
     // The network is saved at once, whatever becomes of the runtime, which is
-    // said incomplete once the network is in hand: its 116 MB are fetched
+    // said incomplete once the network is in hand: its 59 MB are fetched
     // once, and the retry fetches the runtime alone.
     assert.equal(count.get(modelPath),1);
     failPath=null;
@@ -328,14 +368,83 @@ try {
   await check('UI-only upgrades reuse the entire AI download and do not interrupt a running match',async()=>{
     const b=await launch(await profile()),p=await page(b);await hand(p);await ready(p);await play(p,2);
     const previous=await saved(p), modelLoads=count.get(modelPath), runtimeLoads=count.get(runtimePath);
-    const config=structuredClone(manifest),html=Buffer.concat([await readFile(resolve(dist,'index.html')),Buffer.from('\n<!-- offline update test -->')]);
-    const entry=config.entries.find(e=>e.url==='index.html');entry.hash=createHash('sha256').update(html).digest('hex');entry.bytes=html.length;config.version+='-test';
-    overrides.set('index.html',html);overrides.set('sw.js',Buffer.from(source.replace('/* OFFLINE_CONFIG */ null',JSON.stringify(config))));
+    await publishNext(html=>`${html}\n<!-- offline update test -->`);
     await p.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();await r.update();});
     await p.waitForFunction(async()=>Boolean((await navigator.serviceWorker.getRegistration())?.waiting),{timeout:120000});
     assert.equal(count.get(modelPath),modelLoads);assert.equal(count.get(runtimePath),runtimeLoads);
     assert.deepEqual((await saved(p)).commands,previous.commands);await play(p,3);
     assert.deepEqual(p.errors,[]);
+  });
+  await check('a new version is offered in the game\'s bar in every mode with nothing moved under it, asks first, waits for the other windows to close, and is loaded with the match kept', async () => {
+    const b = await launch(await profile()), p = await page(b, { strength: 'club' }), questions = [];
+    let word = 'accept';
+    p.on('dialog', dialog => { questions.push(dialog.message()); void dialog[word](); });
+    await hand(p); await p.waitForSelector('[data-core-ready=true]'); await play(p, 2);
+    // The bar at each size and in each mode: where all under it stands, what
+    // sticks out, and the height of its lowest control under a finger.
+    const bars = async () => {
+      const seen = {};
+      for (const [width, height] of [[1100, 844], [844, 390], [390, 844], [360, 844], [320, 844], [280, 844]]) {
+        await p.setViewport({ width, height, hasTouch: true, isMobile: true });
+        for (const mode of [2, 3, 4, 1]) {
+          await p.click(`.game-modes button:nth-child(${mode})`);
+          seen[`${width} in mode ${mode}`] = await p.evaluate(async () => {
+            scrollTo(0, 0);
+            await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+            const bar = document.querySelector('.bar'), box = el => el.getBoundingClientRect();
+            const controls = [...bar.querySelectorAll('button, select')].filter(el => el.offsetWidth).map(box);
+            return { under: [...bar.parentElement.children].slice(1).map(el => Math.round(box(el).top)), wide: document.documentElement.scrollWidth - innerWidth,
+              out: controls.filter((at, n) => at.left < box(bar).left || at.right > box(bar).right || (n && at.left < controls[n - 1].right)).length, low: Math.min(44, ...controls.map(at => Math.round(at.height))) };
+          });
+        }
+      }
+      return seen;
+    };
+    const said = () => p.$eval('[data-update-said]', el => el.textContent), before = await bars();
+    for (const [where, { wide, out }] of Object.entries(before)) assert.deepEqual([wide <= 1, out], [true, 0], where);
+    assert.deepEqual([await said(), await p.$('[data-update]')], ['', null]);
+    const old = await p.title(), match = await saved(p);
+    await publishNext(html => html.replace('</title>', ', the next version</title>'));
+    await p.evaluate(async () => { await (await navigator.serviceWorker.getRegistration()).update(); });
+    await p.waitForSelector('[data-update]', { timeout: 60000 });
+    assert.equal(await said(), 'A new version is ready.');
+    assert.deepEqual(await bars(), Object.fromEntries(Object.entries(before).map(([where, seen]) => [where, { ...seen, low: 44 }])));
+    await p.setViewport({ width: 390, height: 844, hasTouch: true, isMobile: true });
+    await p.screenshot({ path: resolve(output, 'offline-update.png') });
+    // A reload brings nothing new, nor does a press the player takes back.
+    await p.reload({ waitUntil: 'domcontentloaded' }); await hand(p);
+    await p.waitForSelector('[data-update]', { timeout: 60000 });
+    word = 'dismiss'; await p.click('[data-update]');
+    assert.deepEqual([questions, await p.$eval('[data-update]', el => el.textContent), await p.title()], [['Load the new version now? Your match is kept.'], 'Update', old]);
+    // Another window would be left without its version's files: said as the
+    // question was, over whatever is on the screen.
+    word = 'accept';
+    const other = await b.newPage();
+    await other.goto(`http://127.0.0.1:${server.address().port}/mahjong/?mode=physical`, { waitUntil: 'domcontentloaded' });
+    await other.waitForSelector('.physical-play');
+    await p.bringToFront(); await p.click('[data-update]');
+    const asked = 'Load the new version now? Your match is kept.', refusal = 'Close the other Mahjong windows first.';
+    const refused = async times => {
+      for (let turn = 0; turn < 600 && questions.filter(words => words === refusal).length < times; turn++) await new Promise(done => setTimeout(done, 100));
+      await p.waitForFunction(() => document.querySelector('[data-update]').textContent === 'Update', { timeout: 60000 });
+    };
+    await refused(1);
+    assert.equal(await p.evaluate(() => document.activeElement === document.querySelector('[data-update]')), true, 'the button keeps focus');
+    // A second press while the first is under way asks nothing.
+    await p.evaluate(() => { const button = document.querySelector('[data-update]'); button.click(); button.click(); });
+    await refused(2);
+    assert.deepEqual(questions, [asked, asked, refusal, asked, refusal]);
+    assert.deepEqual([await p.title(), await other.title()], [old, old]);
+    await other.close();
+    await Promise.all([p.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 60000 }), p.click('[data-update]')]);
+    await hand(p);
+    assert.equal(await p.title(), `${old}, the next version`);
+    const kept = await saved(p);
+    assert.deepEqual([kept.seed, kept.commands], [match.seed, match.commands]);
+    await p.waitForSelector('[data-core-ready=true]');
+    assert.deepEqual([await said(), await p.$('[data-update]')], ['', null]);
+    await play(p, 1);
+    assert.deepEqual(p.errors, []);
   });
 } finally {
   for(const b of [...browsers])await close(b);

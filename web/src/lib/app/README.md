@@ -10,7 +10,7 @@ Presentation components cannot write a match or choose a fallback opponent.
 
 | Component | Boundary |
 | --- | --- |
-| `AppSettings` | Bind preference scalars to App, the review's two hiding settings among them, which the game's review binds in its header too; own the responsive settings dialog and focus; ask App to load another trained network, which App does by reloading the page. |
+| `AppSettings` | Bind preference scalars to App, the review's two hiding settings among them, which the game's review binds in its header too; own the responsive settings dialog and focus; ask App to load another trained network, which App does by reloading the page. While a new version waits, offer **Update** in the game's bar, moving nothing under it, and hand its press to App, which asks first, has the version take over and loads the page again, or says why it could not. |
 | `OfflineStatus` | Render actual core/AI persistence status and invoke an explicit download callback. |
 | `OpponentDialog` | Edit a separate draft; ask App to confirm replacement of the match. |
 | `MatchTable` | Render opponents and table inspection; own all regular-table breakpoints, and those of a review's table, which shows every hand face up as it stood at a past decision, or the opponents' turned face down in their racks (`concealed`), on a dense board from 761 pixels wide (the centre a bar across the top, the three opponents in one row), and, where the player answers a discard, outlines the tile on offer in the row of the seat that let it go. |
@@ -28,7 +28,8 @@ never receive it. Component-specific rules remain scoped.
 Interactive startup waits for the engine and the selected face set (including its
 back, fallback and foil images), and its line says which it still waits for: the
 graphics as they come in, and "Loading the game engine…" once they are all in
-and the engine is not. Full artwork/core caching continues independently
+and the engine is not. Full artwork/core caching begins once the page is ready,
+or has failed to start, and goes on independently
 through the service worker. A playable page does **not** imply the complete offline
 package is ready. `OfflineStatus` remains the authority for that separate claim.
 
@@ -39,7 +40,9 @@ which would cover that alert, `AppSettings` says it under the select; App's line
 selection or unmount aborts stale work. `image-preloader.js` limits concurrency,
 drains aborted workers, reuses verified decode successes and bounds retained Image
 objects to the displayed set plus the current partial attempt. Its timeout covers
-both load and decode. `tile-preload.js` owns the face-specific URL inventory.
+both load and decode, and counts only time the page is awake (`awake.js`): a player
+back from another app finds the graphics still loading, not failed.
+`tile-preload.js` owns the face-specific URL inventory.
 
 ## Settings focus
 

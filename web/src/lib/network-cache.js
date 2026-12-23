@@ -91,12 +91,14 @@ export async function hasStoredNetwork(url, expect, { scope } = {}) {
  * its excess is kept, and is returned with its response only when its
  * SHA-256 matches. The deadlines hold even when a mocked or broken transport
  * ignores cancellation. describe(kind, detail) words each failure for the
- * caller: 'status', 'overrun', 'size', 'digest' or 'timeout'.
+ * caller: 'status', 'overrun', 'size', 'digest', 'timeout' or 'connection',
+ * which each browser words in its own way ("Failed to fetch", "Load failed").
  *
  * With `resume`, a transfer that has received bytes and then stalls past its
  * idle deadline, whose connection fails (a TypeError, as fetch and its body
- * throw for a network error) or whose body ends short keeps them and is
- * asked again for the rest, `Range: bytes=<received>-`, after a pause of
+ * throw for a network error), whose host cannot answer just now (408, 429 or
+ * 5xx) or whose body ends short keeps them and is asked again for the rest,
+ * `Range: bytes=<received>-`, after a pause of
  * `pauseMs` that doubles with each attempt in a row that brought no new
  * byte, up to `resume` such attempts, before it fails as it would have
  * without; an attempt that brings new bytes starts the count and the pauses
@@ -167,8 +169,11 @@ export async function verifiedDownload(url, expect, { init, idleMs, totalMs, onP
         throw Object.assign(new Error(describe('status', response.status)), { resumable: true });
       }
       seen = start;
-    } else if (!response.ok) throw new Error(describe('status', response.status));
-    else seen = 0;
+    } else if (!response.ok) {
+      // A host that may answer later: the bytes in hand are worth asking it again.
+      const later = response.status >= 500 || [408, 429].includes(response.status);
+      throw Object.assign(new Error(describe('status', response.status)), { resumable: later });
+    } else seen = 0;
     if (reader) {
       for (;;) {
         const { done, value } = await bounded(reader.read());
@@ -204,7 +209,7 @@ export async function verifiedDownload(url, expect, { init, idleMs, totalMs, onP
         // response's headers, all its caller reads of it, came whole.
         if (broke && seen === size) { response = last; stopped = overall; break; }
         if (shown > best) { best = shown; inRow = 0; }
-        if (!broke || !shown || inRow >= resume) throw overall ?? error;
+        if (!broke || !shown || inRow >= resume) throw overall ?? (error instanceof TypeError ? new Error(describe('connection'), { cause: error }) : error);
       }
       said();
       await new Promise(done => { wake = done; pause = setTimeout(done, pauseMs * 2 ** inRow); });

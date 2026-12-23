@@ -37,8 +37,13 @@ test('trained readiness updates during the download and after it completes', () 
   assert.doesNotMatch(html, /data-download-ai/);
 });
 
-test('until the worker reports its build, no trained download is offered', () => {
+test('until the worker reports its build, no trained download is offered but the retry of one that failed', () => {
   const html = show({ aiReady: false, hasModel: false });
   assert.match(html, /Offline: game ready/);
   assert.doesNotMatch(html, /data-download-ai/);
+  assert.match(show({ aiReady: false, hasModel: false, phase: 'incomplete', warning: 'AI download incomplete' }), /<button[^>]*data-download-ai[^>]*>Retry trained AI download/);
+});
+
+test('the section says that Safari removes what is saved after seven days without a visit, matches too', () => {
+  assert.match(show(), /Safari removes everything saved here, matches too, after seven days without a visit, but not from the Home Screen app\./);
 });

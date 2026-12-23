@@ -23,7 +23,11 @@
     difficulty, opponents, ready, saveConflict, trainedAvailable, offline, standIn = false,
     changeOpponents, startFresh, configureTable, downloadAi, onfacechange,
     onconfirmationchange, onshortcutschange, loggedHands = 0, onsavegame, exportFailure = '',
+    updating = false, onupdate,
   }: SettingsProps = $props();
+  // A new version waits for the player's press, or is taking over at it: the
+  // page then loads again.
+  let update = $derived(offline.updateReady || updating);
   // Each mode's name in three parts: on a phone its buttons show the middle
   // one alone, "Watch", "Physical", "Guided", so that the four fit one row;
   // their names, said to a screen reader, and their text stay whole.
@@ -102,7 +106,11 @@
 </script>
 
 <header class="bar">
-  <h1>Riichi</h1>
+  <h1 class:beside={update}>Riichi</h1>
+  {#if update}<button class="app-control update" data-update aria-disabled={updating} onclick={onupdate}>{updating ? 'Updating…' : 'Update'}</button>{/if}
+  <!-- A screen reader hears a status line only once it knows it, so this one
+       waits here, empty, before its words arrive. -->
+  <p class="visually-hidden" data-update-said role="status">{update ? 'A new version is ready.' : ''}</p>
   {#if mode === 'play'}<label class="opponents">
     <span>Opponents</span>
     <!-- While Club stands in for Trained (Play Club meanwhile), the select
@@ -325,7 +333,11 @@
   h1 { margin: 0; font-size: 1.1rem; letter-spacing: .16em; text-transform: uppercase; }
   .opponents { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: .85rem; }
   .opponents select { padding-right: 34px; border-color: #ffffff24; border-radius: 12px; background-color: #ffffff09; }
-  .restart { font-size: .85rem; }
+  .restart, .update { font-size: .85rem; white-space: nowrap; }
+  /* Nothing under the bar moves as this one comes: in the modes whose bar
+     holds the site's name alone it stands past the line of its words. */
+  .update { min-height: 36px; margin-block: -5px; padding: 4px 14px; }
+  @media (pointer: coarse) { .update { min-height: 44px; margin-block: -9px; } }
   .preferences { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; min-width: 0; }
   .preferences :global(details[open]) { flex-basis: 100%; order: 1; }
   .options, .network-choice, .guide, .game-export { font-size: .85rem; min-width: 0; }
@@ -385,7 +397,15 @@
        buttons stop below the bar, which stays at the top of the screen, as
        the standings' heading does. */
     .game-modes, .game-modes button { scroll-margin-top: 72px; }
-    h1 { margin-right: auto; font-size: 1rem; letter-spacing: .18em; white-space: nowrap; }
+    h1:not(.beside), .update { margin-right: auto; }
+    h1 { font-size: 1rem; letter-spacing: .18em; white-space: nowrap; }
+    .update { min-height: 44px; margin-block: 0; padding: 8px 10px; border-color: #ffffff24; border-radius: 12px; }
+    /* The bar of an upright phone has no room for both: the site's name gives
+       way to Update, and only a screen reader still finds it. */
+    @media (max-width: 479.98px) {
+      h1.beside { position: absolute; clip-path: inset(50%); }
+      .update ~ .opponents, .update ~ .opponents select { min-width: 0; }
+    }
     .opponents { margin-left: 0; }
     /* Wide enough to show the Trained network with its version, "Trained 0.1.3000", whole: a select cuts its
        text off where its right padding, which holds the chevron, begins. Those sixteen characters take about
@@ -395,6 +415,7 @@
        words of 16 pixels need (app.css). */
     @media (max-width: 359.98px) {
       .bar { gap: 6px; }
+      .update { padding: 8px 6px; }
       h1 { font-size: .9rem; letter-spacing: .06em; }
       .opponents select { --menu-end: 26px; padding-left: 8px; }
     }

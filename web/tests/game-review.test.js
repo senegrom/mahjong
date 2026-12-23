@@ -10,6 +10,8 @@ import { Asking, BATCH, GPU_BATCH, FILTERS, FILTER_LABELS, FILTER_TITLES, FLAG_P
   decisionInBrief, decisionKey, differed, filterCounts, filterSaid, flaggedCount, handEntry, handName, hiddenAt, judgement, landing, listedIn,
   moveToken, moveWeight, neighbour, noneSaid, playlist, revealing, scanMatch, seatNotes, stepSaid, tableSaid } from '../src/lib/game-review.js';
 import { DAMA_RULE, DECLINE_RULE, SILENT_RULE } from '../src/lib/trained-move.js';
+import { loadModule } from './fixtures/load-module.js';
+import { suspendable } from './fixtures/suspended-page.js';
 
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
 
@@ -1582,7 +1584,7 @@ test('the review\'s time a position is measured afresh where its batches run cha
   // eight on WebAssembly and sixty-four on the graphics card, which is all the review hears of where its batches run.
   let clock = 0, most = BATCH, took = 0, meanwhile = null;
   const review = Object.assign(Object.create(MatchReview.prototype), { now: () => clock, batchMost: () => most, asked: 0, pending: 0,
-    timedMs: null, ranOn: null,
+    timedMs: null, ranOn: null, absence: () => () => false,
     analyzeBatch: async positions => { clock += took; meanwhile?.(); meanwhile = null; return positions.map(() => ({})); } });
   const timed = (count, ms, during = null) => { took = ms; meanwhile = during; return MatchReview.prototype.timed.call(review, Array.from({ length: count }, () => ({}))); };
   await timed(8, 2000);
@@ -1620,6 +1622,61 @@ test('the review\'s time a position is measured afresh where its batches run cha
   await timed(1, 120);
   assert.equal(review.positionMs, 120);
   assert.equal(review.pending, 8 * 4 + 16 + 2 + 2 + 16 + 1 + 1);
+});
+
+/** The page's own client of its worker (policy.js), the worker taking
+ * `positionMs` a position, on a phone that may suspend them both: `pass` is
+ * time awake, and `leave` time away, the player back to whatever the worker
+ * had answered just as they left (`answered`) before any overdue timer. */
+function phone(positionMs) {
+  let worker = null;
+  const page = suspendable();
+  class Worker {
+    constructor() { this.asked = []; worker = this; }
+    postMessage(message) { this.asked.push({ ...message, left: message.count * positionMs }); }
+    terminate() { this.asked = []; }
+    run(ms) {
+      const [request] = this.asked;
+      if (!request) return;
+      if (!request.begun) { request.begun = true; this.onmessage({ data: { id: request.id, progress: 'network ready', ready: true } }); }
+      request.left -= ms;
+      if (request.left > 0) return;
+      this.asked.shift();
+      const { id, mask, count } = request, width = mask.length / count;
+      this.onmessage({ data: { id, analyses: Array.from({ length: count }, (_, at) => decisive(mask.slice(at * width, (at + 1) * width))) } });
+    }
+  }
+  const { analyzeBatch } = loadModule('policy.js', { Worker, URL, DOMException, clearInterval: page.clearInterval, deadline: page.deadline,
+    document: { baseURI: 'https://test.invalid/mahjong/' }, __RUNTIME_DIRECTORY__: 'ort/0123abcd/', MEMORY_LIMITS_MIB: [384],
+    networkUrl: () => 'https://model.invalid/network', playedNetwork: () => ({}), prepareNetwork: async () => null,
+    networkReleased: () => {}, networkHeld: () => {}, resetCard: () => {}, batchesOnCard: (positions, signal, wasm) => wasm(positions, signal),
+  }, ['analyzeBatch']);
+  return { analyzeBatch, now: page.now, absence: page.watchAway,
+    pass: async ms => { page.skip(ms); worker?.run(ms); page.ring(); await turn(); },
+    leave: async (ms, answered) => { page.skip(ms); if (answered) { worker.run(Infinity); await turn(); } page.ring(); await turn(); } };
+}
+
+test('a review goes on by itself, at the pace and with the time left it had, once a player who left the app during a batch is back', async () => {
+  const fast = await ungatedSizes(game);
+  for (const [away, answered] of [[30, false], [120, true], [3600, false]]) {
+    const page = phone(120), sizes = [], left = `away ${away} s${answered ? ', the batch answered as they left' : ''}`;
+    const review = new MatchReview(Game, game, { now: page.now, absence: page.absence,
+      analyzeBatch: (positions, signal) => { sizes.push(positions.length); return page.analyzeBatch(positions, signal); } });
+    const passUntil = async (ready, what) => { for (let count = 0; count < 5000 && !ready(); count++) await page.pass(40); assert.ok(ready(), `${left}: ${what}`); };
+    try {
+      review.review();
+      await passUntil(() => sizes.length === 4, 'the fourth batch is asked');
+      const before = review.estimate;
+      await page.leave(away * 1000, answered);
+      await passUntil(() => sizes.length === 5, 'the next is asked');
+      assert.ok(before > 0 && review.estimate <= before, `${left}: ${review.estimate} s left, and ${before} s before`);
+      await passUntil(() => !review.busy, 'the review ends');
+      assert.equal(review.failure, '', left);
+      assert.deepEqual([review.held, review.complete, review.slow], [false, true, false], left);
+      assert.ok(Math.abs(review.positionMs - 120) < 20, `${left}: ${review.positionMs} ms a position`);
+      assert.deepEqual(sizes, fast, `${left}: no batch smaller`);
+    } finally { review.dispose(); }
+  }
 });
 
 test('two moves are the same move by their kind and tile, a move that names no tile as one whose tile is null', () => {

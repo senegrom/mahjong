@@ -7,6 +7,7 @@ import { networkUrl, playedNetwork } from './trained-network.js';
 import { MEMORY_LIMITS_MIB, nextMemoryLimit } from './memory-budget.js';
 import { batchesOnCard, resetCard } from './gpu-batches.js';
 import { networkHeld } from './network-held.js';
+import { deadline } from './awake.js';
 
 /** The trained opponent: the network itself, not a small copy taught to
  * imitate it. It reads Mortal's 1012 planes, which the engine in this page
@@ -18,7 +19,7 @@ import { networkHeld } from './network-held.js';
 // its address never serves another version's bytes, from any cache.
 const runtimeBase = () => new URL(__RUNTIME_DIRECTORY__, document.baseURI).href;
 // Two phases, two deadlines. Loading the network into a fresh worker can mean
-// downloading 116 MB, which takes minutes on a slow link, so it is bounded by
+// downloading 59 MB, which takes minutes on a slow link, so it is bounded by
 // silence: a worker that reports nothing for this long has stalled. Only a
 // worker holding the network is given a decision's deadline, and only from
 // when it begins the decision. It answers its requests in turn, so a decision
@@ -72,7 +73,7 @@ export function resetPolicy(reason = new DOMException('Match changed', 'AbortErr
   worker = null;
   loaded = false;
   networkHeld(false);
-  clearTimeout(loading);
+  clearInterval(loading);
   old?.terminate();
   for (const pending of waiting.values()) pending.reject(reason);
   waiting.clear();
@@ -84,10 +85,10 @@ export function resetPolicy(reason = new DOMException('Match changed', 'AbortErr
 
 /** Restarts the loading phase's deadline for this worker. */
 function stillLoading(current) {
-  clearTimeout(loading);
-  loading = setTimeout(() => {
+  clearInterval(loading);
+  loading = deadline(LOADING_SILENCE_MS, () => {
     if (worker === current) resetPolicy(new Error('The trained network stopped loading. Check the connection and retry.'));
-  }, LOADING_SILENCE_MS);
+  });
 }
 
 /** The worker holds the network and begins its next request now: once it has
@@ -98,7 +99,7 @@ function networkLoaded() {
   if (!loaded) onLoading?.('');
   loaded = true;
   networkHeld(true);
-  clearTimeout(loading);
+  clearInterval(loading);
   for (const request of waiting.values()) request.queued();
 }
 
@@ -174,13 +175,13 @@ function ensureWorker() {
     if (progress) {
       // While the network loads, a note about any request is the worker's
       // sign of life: a cancelled request's download serves the next one.
-      // Once it is loaded, the worker's notes only say again that the
-      // resident network is ready. Passing them on would replace the table's
-      // "… is thinking" with "network ready" on every later move, so they
-      // stop here; a worker replaced after a memory failure starts unloaded.
+      // The note that it is ready ends the loading words, so that the table
+      // says who is thinking. The worker says it again as it begins each
+      // later request, which goes no further than here; a worker replaced
+      // after a memory failure starts unloaded.
       if (!loaded) {
         if (ready) networkLoaded(); else { stillLoading(current); onLoading?.(progress); }
-        onProgress?.(progress);
+        onProgress?.(ready ? '' : progress);
       }
       // The worker says the network is ready as it begins each request, so
       // that request's own deadline runs from now: until now it waited for
@@ -206,6 +207,8 @@ function ensureWorker() {
 }
 
 export async function modelIsAvailable() {
+  // Loaded, it plays on whatever is stored or can be reached.
+  if (networkInWorker()) return true;
   try {
     // Offline, the runtime must be saved too, and only the service worker's
     // aiReady covers both. The opponent's worker can store the network by
@@ -280,22 +283,22 @@ async function requestPolicy(planes, mask, timeout, signal, count) {
     };
     let timer;
     const finish = (callback, value) => {
-      clearTimeout(timer);
+      clearInterval(timer);
       signal?.removeEventListener('abort', abort);
       waiting.delete(id);
       callback(value);
     };
     // Either clock, run out, ends the worker and every request waiting on it.
     const time = ms => {
-      clearTimeout(timer);
-      timer = setTimeout(() => resetPolicy(new Error('The trained opponent did not answer in time')), ms);
+      clearInterval(timer);
+      timer = deadline(ms, () => resetPolicy(new Error('The trained opponent did not answer in time')));
     };
     // Queued in a worker holding the network, this decision is timed by its
     // backstop, and once the worker begins it by its own deadline. A worker
     // still loading the network queues it when it is ready; a replacement
     // worker loads it again first.
     const dispatch = () => {
-      clearTimeout(timer);
+      clearInterval(timer);
       const copy = planes.slice();
       const target = ensureWorker();
       const message = { id, url: networkUrl(playedNetwork()), runtimeBase: runtimeBase(),

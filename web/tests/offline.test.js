@@ -104,23 +104,31 @@ const workerCrypto = {
     return hash.buffer.slice(hash.byteOffset, hash.byteOffset + hash.byteLength);
   } },
 };
-function worker({ files = bodies, caches = storage(), config = manifest(files), network, remote = 'weights', clock, clients = { async claim() {} } } = {}) {
+/** `browser` is what the browser's own cache holds, by name: a request for
+ * that cache alone is answered from it, or fails as fetch does, and is none
+ * the server sees (`counts`). */
+function worker({ files = bodies, caches = storage(), config = manifest(files), network, remote = 'weights', clock, clients = { async claim() {} }, browser = {} } = {}) {
   const events = {}, counts = new Map();
   const self = { registration: { scope: base }, clients, addEventListener: (type, fn) => events[type] = fn };
   vm.runInNewContext(template.replace('/* OFFLINE_CONFIG */ null', JSON.stringify(config)), {
-    self, URL, Request, Response, Map, Set, caches, crypto: workerCrypto, AbortController, DOMException,
+    self, URL, Request, Response, Map, Set, caches, crypto: workerCrypto, AbortController, DOMException, TypeError,
     AbortSignal: clock?.AbortSignal ?? AbortSignal,
     setTimeout: clock?.setTimeout ?? setTimeout, clearTimeout: clock?.clearTimeout ?? clearTimeout,
     fetch: async (url, init) => {
-      const address = new URL(url);
+      const address = new URL(url.url ?? url);
       const name = address.origin === new URL(base).origin ? address.pathname.slice('/mahjong/'.length) : address.href;
+      if (init?.cache === 'only-if-cached') {
+        assert.equal(init.mode, 'same-origin', 'fetch refuses any other');
+        if (!(name in browser)) throw new TypeError('Failed to fetch');
+        return new Response(browser[name]);
+      }
       counts.set(name, (counts.get(name) ?? 0) + 1);
       if (network) return network(name, init);
       if (config.networks.some(listed => externalUrl(listed) === name)) return new Response(remote);
       return new Response(files[name], { status: name in files ? 200 : 404 });
     },
   });
-  return { caches, counts, config, events,
+  return { caches, counts, config, events, self,
     async install() { let work; events.install({ waitUntil(p) { work = p; } }); await work; },
     async activate() { let work; events.activate({ waitUntil(p) { work = p; } }); await work; },
     // version is the one the asking page's player picked, as offline.js names it.
@@ -135,6 +143,12 @@ function worker({ files = bodies, caches = storage(), config = manifest(files), 
     async get(path, method = 'GET') {
       let response;
       events.fetch({ request: new Request(new URL(path, base), { method }), respondWith(p) { response = p; } });
+      return response;
+    },
+    /** The page itself loading: a Request that navigates only a browser can make. */
+    async navigate(path) {
+      let response;
+      events.fetch({ request: { method: 'GET', mode: 'navigate', url: new URL(path, base).href }, respondWith(p) { response = p; } });
       return response;
     },
   };
@@ -166,6 +180,13 @@ test('offline install saves the shell and all graphics, with AI explicitly incom
   assert.deepEqual([...w.counts.keys()].sort(), ['app.js', 'index.html', 'tiles/Haku.svg'], 'no runtime, no network');
   assert.equal(await (await w.get('?opponents=neural')).text(), bodies['index.html']);
   assert.equal(await (await w.get('tiles/Haku.svg')).text(), bodies['tiles/Haku.svg']);
+});
+test('an install takes what the page has just loaded from the browser\'s own cache, and asks the server past it for the rest and for what is another version\'s', async () => {
+  const w = worker({ browser: { 'app.js': bodies['app.js'], 'index.html': '<html>Older game</html>' },
+    network(name, init) { assert.equal(init.cache, 'no-store'); return new Response(bodies[name]); } });
+  await w.install();
+  assert.deepEqual(Object.fromEntries(w.counts), { 'index.html': 1, 'tiles/Haku.svg': 1 });
+  for (const name of ['index.html', 'app.js', 'tiles/Haku.svg']) assert.equal(await (await w.get(name)).text(), bodies[name]);
 });
 test('all AI bytes are durable before ready; simultaneous requests share downloads', async () => {
   const files = { ...bodies, 'ort/duplicate.wasm': bodies['ort/runtime.wasm'] };
@@ -266,6 +287,23 @@ test('a message from another origin is not answered and changes nothing', async 
   assert.equal([...w.counts.keys()].some(name => name.startsWith('ort/')), false, 'no runtime fetched');
   assert.equal((await status(w)).aiRequested, false);
 });
+test('a page whose saved copy is lost is the one the server holds, a newer version\'s too; no other file is', async () => {
+  const lost = (w, name) => w.caches.stores.get('mahjong-offline-v1:/mahjong/').delete(base + '__offline_content__/' + sha(bodies[name]));
+  // The server names the page by its folder as well.
+  let site = bodies;
+  const w = worker({ network(name) { if (!site) throw new TypeError('Failed to fetch'); return new Response(site[name || 'index.html'], { status: (name || 'index.html') in site ? 200 : 404 }); } });
+  await w.install();
+  site = { 'index.html': '<html>Newer game</html>', 'app-2.js': 'newer', 'app.js': 'another' };
+  assert.equal(await (await w.navigate('')).text(), bodies['index.html'], 'saved, it is this version\'s');
+  lost(w, 'index.html'); lost(w, 'app.js');
+  for (const path of ['', '?mode=watch', 'index.html']) assert.equal(await (await w.navigate(path)).text(), site['index.html'], path);
+  assert.equal(await w.get('app-2.js'), undefined, 'whose own files the browser asks the server for');
+  assert.equal((await w.get('app.js')).status, 503, 'a file of this version is never another\'s');
+  site = null;
+  const offline = await w.navigate('');
+  assert.equal(offline.status, 503);
+  assert.match(await offline.text(), /Not saved offline/);
+});
 test('a file that keeps arriving is saved however long it takes; one that stops for a minute ends', async () => {
   // At 10 s a byte the white dragon takes 170 s: longer than the fixed 90 s
   // the worker once allowed, which four 3 MB tiles on a slow link outlast.
@@ -345,10 +383,42 @@ test('a worker whose install fails tells its own pages why, and whether storage 
   const refusing = worker({ clients, network: name => new Response(bodies[name], { status: name === 'app.js' ? 503 : 200 }) });
   await assert.rejects(refusing.install(), /Download failed: app\.js \(HTTP 503\)/);
   assert.deepEqual(posts[0][1], { type: 'MAHJONG_INSTALL_FAILED', error: 'Download failed: app.js (HTTP 503)', storage: false });
+  // Nor is a connection that fails, said in no browser's own words.
+  const cut = worker({ clients, network(name) { if (name === 'app.js') throw new TypeError('Failed to fetch'); return new Response(bodies[name]); } });
+  await assert.rejects(cut.install(), /^Error: Download failed: app\.js \(no connection\)$/);
   // An install that succeeds says nothing.
   posts.length = 0;
   await worker({ clients }).install();
   assert.deepEqual(posts, []);
+});
+test('a version that waits takes over only for a page that is the site\'s one window', async () => {
+  let open;
+  const clients = { async claim() {}, async matchAll(options) {
+    assert.deepEqual({ ...options }, { type: 'window', includeUncontrolled: true });
+    return open;
+  } };
+  const page = (id, url = base) => ({ id, url }), mine = page('mine');
+  const w = worker({ clients });
+  let skipped = 0;
+  w.self.skipWaiting = async () => { skipped++; };
+  const ask = async () => {
+    let work, reply;
+    w.events.message({ origin: new URL(base).origin, source: mine, data: { type: 'MAHJONG_TAKE_OVER' },
+      ports: [{ postMessage(data) { reply = data; } }], waitUntil(p) { work = p; } });
+    await work;
+    return { ...reply };
+  };
+  await w.install();
+  assert.equal(skipped, 0, 'never by itself');
+  for (const other of [page('second'), page('watching', `${base}?mode=watch`)]) {
+    open = [mine, other];
+    assert.deepEqual(await ask(), { value: false });
+  }
+  assert.equal(skipped, 0);
+  // Another project's page on the same origin is no window of this one.
+  open = [mine, page('elsewhere', 'https://test.invalid/plateloader/')];
+  assert.deepEqual(await ask(), { value: true });
+  assert.equal(skipped, 1);
 });
 test('production inventory classifies the external model/runtime package', async t => {
   const root = await mkdtemp(join(tmpdir(), 'mahjong-offline-build-'));

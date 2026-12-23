@@ -4,14 +4,16 @@ import { setImmediate } from 'node:timers/promises';
 import { isMemoryError, MemoryBudget, MEMORY_LIMITS_MIB, nextMemoryLimit } from '../src/lib/memory-budget.js';
 import { MANIFEST, NETWORKS, networkUrl } from '../src/lib/trained-network.js';
 import { policyWeights } from '../src/lib/policy-weights.js';
+import { deadline } from '../src/lib/awake.js';
 import { loadModule } from './fixtures/load-module.js';
+import { suspendable } from './fixtures/suspended-page.js';
 
 // The page plays the default unless a test says otherwise.
 const NETWORK_URL = networkUrl(MANIFEST);
 /** The real request coordinator, given a stand-in Worker and offline
  * preparation; the page and its other imports are the same for every test. */
 const policy = globals => loadModule('policy.js', {
-  document: { baseURI: 'https://test.invalid/mahjong/' }, URL, DOMException, setTimeout, clearTimeout,
+  document: { baseURI: 'https://test.invalid/mahjong/' }, URL, DOMException, clearInterval, deadline,
   MEMORY_LIMITS_MIB, nextMemoryLimit, networkUrl, playedNetwork: () => MANIFEST, __RUNTIME_DIRECTORY__: 'ort/0123abcd/', navigator: { onLine: true },
   networkIsStored: async () => false, prepareNetwork: async () => null, refreshOffline: async () => null, networkReleased: () => {}, networkHeld: () => {},
   // Batches stay on WebAssembly here; the graphics card's routing has tests of its own (webgpu.test.js).
@@ -51,6 +53,28 @@ test('offline, Trained is offered only when its runtime is saved as well as the 
   const online = policy({ networkIsStored: async () => true,
     refreshOffline: async () => { throw new Error('online needs no offline status'); } });
   assert.equal(await online.modelIsAvailable(), true);
+});
+
+test('Trained is offered while the worker holds the network, whatever is stored or can be reached', async t => {
+  for (const [name, given] of [
+    ['offline, where nothing could be stored', { navigator: { onLine: false } }],
+    ['offline, with the network stored and its runtime not', { navigator: { onLine: false }, networkIsStored: async () => true, refreshOffline: async () => ({ coreReady: true, aiReady: false }) }],
+    ['online, nothing stored and the host silent', { AbortSignal, fetch: async () => { throw new DOMException('timed out', 'TimeoutError'); } }],
+  ]) await t.test(name, async t => {
+    let worker;
+    class Worker { constructor() { worker = this; } postMessage(message) { this.asked = message; } terminate() {} }
+    const api = policy({ Worker, ...given });
+    t.after(() => api.resetPolicy());
+    const move = api.analyzePolicy(new Float32Array(34), [1]);
+    await setImmediate();
+    assert.equal(await api.modelIsAvailable(), false, 'not while the worker only loads it');
+    worker.onmessage({ data: { id: worker.asked.id, progress: 'network ready', ready: true } });
+    worker.onmessage({ data: { id: worker.asked.id, action: 0 } });
+    await move;
+    assert.equal(await api.modelIsAvailable(), true);
+    api.resetPolicy();
+    assert.equal(await api.modelIsAvailable(), false, 'and not once it has gone');
+  });
 });
 
 // Run the real request coordinator with controllable downloads and responses.
@@ -235,9 +259,10 @@ test('a memory ceiling that was found to work survives an ordinary reset', async
 });
 
 /** The coordinator as the page runs it when offline saving could not hold the
- * network: the worker downloads it itself. The clock is the test's own. */
-function loadingClient(t) {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+ * network: the worker downloads it itself. The clock is the test's own, or
+ * `page`'s, which a phone may suspend. */
+function loadingClient(t, page) {
+  if (!page) t.mock.timers.enable({ apis: ['setInterval'] });
   const workers = [], notes = [];
   class Worker {
     constructor() { this.messages = []; this.terminated = false; workers.push(this); }
@@ -248,7 +273,7 @@ function loadingClient(t) {
   // Offline preparation resolves null: no service worker, a failed start or a
   // storage failure. The timers are looked up when called, so the mocked
   // clock drives the coordinator.
-  const api = policy({ Worker, setTimeout: (...args) => setTimeout(...args), clearTimeout: timer => clearTimeout(timer) });
+  const api = policy({ Worker, clearInterval: timer => (page ?? globalThis).clearInterval(timer), deadline: page?.deadline ?? deadline });
   api.reportProgress(note => notes.push(note));
   t.after(() => api.resetPolicy());
   const ask = signal => api.analyzePolicy(new Float32Array(34), [1, 1], signal);
@@ -343,6 +368,59 @@ test('a move is timed once the network is loaded, and a worker that misses it is
   assert.equal(await retry, 0);
 });
 
+test('a worker suspended with the page has its whole time again once the player is back, whenever they left, and a hung one ends on time after it', async t => {
+  // Seconds into the decision's twenty that the player left, and for how
+  // long: past its end; until a second before it, all that a deadline which
+  // looks only at its own end would leave the worker; and for long.
+  for (const [into, gone] of [[2, 25], [2, 17], [19, 600]]) await t.test(`left after ${into} s for ${gone} s`, async t => {
+    const page = suspendable(), { pass, away } = page, { ask, workers } = loadingClient(t, page);
+    const decision = ask(), hung = ask(), late = assert.rejects(hung, /did not answer in time/);
+    await setImmediate();
+    const [worker] = workers, [first, second] = worker.messages;
+    worker.say(first.id, { progress: 'network ready', ready: true });
+    pass(into * 1000);
+    away(gone * 1000);
+    pass(19000);
+    assert.equal(worker.terminated, false, 'its twenty seconds began again');
+    worker.say(first.id, { action: 1 });
+    assert.equal(await decision, 1);
+    // The next one never answers, with the page awake.
+    worker.say(second.id, { progress: 'network ready', ready: true });
+    pass(19999);
+    assert.equal(worker.terminated, false);
+    pass(1);
+    assert.equal(worker.terminated, true);
+    await late;
+  });
+  await t.test('while it loads the network', async t => {
+    const page = suspendable(), { pass, away } = page, { ask, workers, silence } = loadingClient(t, page);
+    const stalled = assert.rejects(ask(), /stopped loading/);
+    await setImmediate();
+    const [worker] = workers;
+    worker.say(worker.messages[0].id, { progress: 'downloading the network 40%' });
+    pass(silence - 5000);
+    away(600000);
+    pass(silence - 1000);
+    assert.equal(worker.terminated, false, 'silent for as long as the page was away');
+    pass(1000);
+    assert.equal(worker.terminated, true);
+    await stalled;
+  });
+});
+
+test('a hung worker ends on time where every timer comes a little late, as in a busy page: that is no absence', async t => {
+  const page = suspendable({ late: 200 }), { ask, workers } = loadingClient(t, page);
+  const late = assert.rejects(ask(), /did not answer in time/);
+  await setImmediate();
+  const [worker] = workers;
+  worker.say(worker.messages[0].id, { progress: 'network ready', ready: true });
+  page.pass(20000);
+  assert.equal(worker.terminated, false, 'it has its twenty seconds');
+  page.pass(4000);
+  assert.equal(worker.terminated, true, 'its twentieth second, each 200 ms late');
+  await late;
+});
+
 test('a loading worker that falls silent is abandoned', async t => {
   const { ask, workers, silence } = loadingClient(t);
   const decision = ask(), stalled = assert.rejects(decision, /stopped loading/);
@@ -429,8 +507,8 @@ test('a loaded network reports nothing more, so the table goes on saying who is 
   t.after(() => api.resetPolicy());
   const move = async () => (await api.analyzePolicy(new Float32Array(34), Array.from({ length: 46 }, (_, i) => Number(i === 0 || i === 45)))).action;
   assert.equal(await move(), 45);
-  assert.deepEqual(notes.splice(0), ['loading the network', 'starting the network', 'network ready'],
-    'the first move shows the network loading');
+  assert.deepEqual(notes.splice(0), ['loading the network', 'starting the network', ''],
+    'the first move shows the network loading, and then who is thinking');
   assert.equal(await move(), 45);
   assert.equal(await move(), 45);
   // The table shows the latest note in place of "… is thinking" until the
@@ -463,7 +541,7 @@ test('an answer proves the network is loaded, even from a worker that sends no n
  * worker that has begun `begins` requests dies without a word, and `fail()`
  * fails the request under way as a runtime out of memory does. */
 function slowClient(t, { positionMs = 2400, runMs = request => (request.count ?? 1) * positionMs, begins = Infinity } = {}) {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const workers = [];
   class Worker {
     constructor() { this.messages = []; this.queued = []; this.current = null; this.begun = 0; this.terminated = false; workers.push(this); }
@@ -498,7 +576,7 @@ function slowClient(t, { positionMs = 2400, runMs = request => (request.count ??
     say(data) { void setImmediate().then(() => { if (!this.terminated) this.onmessage?.({ data }); }); }
     terminate() { this.terminated = true; }
   }
-  const api = policy({ Worker, setTimeout: (...args) => setTimeout(...args), clearTimeout: timer => clearTimeout(timer) });
+  const api = policy({ Worker, clearInterval: timer => clearInterval(timer) });
   t.after(() => api.resetPolicy());
   const flush = async () => { for (let turn = 0; turn < 10; turn++) await setImmediate(); };
   const position = () => ({ planes: new Float32Array(34), mask: [1, 1] });

@@ -140,6 +140,13 @@ async function infer({ id, url, runtimeBase, scope, planes, mask, count, details
   }
 }
 
+// A file of the runtime's that could not be had: each browser tells it in
+// words of its own, of a module, a request or an answer that is no WebAssembly.
+const UNFETCHED = /dynamically imported module|module script|NetworkError|CompileError/;
+/** What the table says of a failure. */
+const told = error => (UNFETCHED.test(String(error)) ? "Trained AI's runtime could not be fetched from the site."
+  : String(error).replace(/^Error: /, ''));
+
 async function drain() {
   if (running || failed) return;
   running = true;
@@ -153,7 +160,7 @@ async function drain() {
         // The page discards it, even if this particular request was cancelled.
         failed = true;
         queued.clear();
-        self.postMessage({ id, error: String(error),
+        self.postMessage({ id, error: told(error),
           ...(isMemoryError(error) && runtimeMemory?.failure
             ? { memory: { ...runtimeMemory.failure, limitMiB: runtimeMemory.limitMiB } } : {}),
         });

@@ -12,7 +12,9 @@
   import AgentWeights from './AgentWeights.svelte';
   import AgentSelect from './AgentSelect.svelte';
 
-  let { trainedAvailable, storage, offline = null, workerNote = '', held = false } = $props();
+  // `onwarning` is told why the table cannot be saved, for App to say so
+  // before it loads a new version.
+  let { trainedAvailable, storage, offline = null, workerNote = '', held = false, onwarning = null } = $props();
   let position = $state(emptyPosition());
   let agent = $state('club');
   // A Trained analysis may be waiting for the network's first download.
@@ -45,7 +47,7 @@
   let revision = '';
   let store;
   const createStore = () => new PhysicalStore(storage, navigator.locks, {
-    onWarning: message => { if (!closed) saveWarning = message; },
+    onWarning: message => { if (!closed) { saveWarning = message; onwarning?.(message); } },
     onConflict: message => {
       if (closed) return;
       saveConflict = message; adviser.cancel(); busy = false; analysis = null;

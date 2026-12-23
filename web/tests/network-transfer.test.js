@@ -64,7 +64,7 @@ test('bytes for the runtime must have the right size AND digest; the stored reco
   assert.equal(f.fetches(), 1);
 });
 
-test('a stored-network check reads the record, never the 116 MB body', async t => {
+test('a stored-network check reads the record, never the 59 MB body', async t => {
   const f = fixture(t, { cached: good, headers: record });
   for (let i = 0; i < 3; i++) assert.equal(await hasStoredNetwork(url, expect), true);
   assert.equal(f.reads(), 0);
@@ -607,8 +607,10 @@ test('a body that ends short is a break too, and the total deadline ends every a
 
 test('a refusal, an overrun, or a host that cannot be reached before any byte came is said at once, not asked again', async t => {
   const unreachable = () => { throw new TypeError('Failed to fetch'); };
+  // A connection that fails is said in the page's words, whichever browser's it was told in.
+  const said = /^Error: No connection to the network's server\.$/;
   for (const [answer, reason] of [[() => new Response('', { status: 503 }), /503/],
-    [() => new Response(new Uint8Array(17)), /exceeded/], [unreachable, /Failed to fetch/]]) {
+    [() => new Response(new Uint8Array(17)), /exceeded/], [unreachable, said], [() => { throw new TypeError('Load failed'); }, said]]) {
     const h = host(t, [answer, () => new Response(packed)]);
     await assert.rejects(verifiedNetworkBytes({ url: halfUrl, expect: half, timeouts: quick }), reason);
     assert.equal(h.fetches(), 1, String(reason));
@@ -617,6 +619,24 @@ test('a refusal, an overrun, or a host that cannot be reached before any byte ca
   const h = host(t, [() => new Response(breaking(packed.slice(0, 6))), unreachable, () => part(6, 16)]);
   assert.deepEqual(await verifiedNetworkBytes({ url: halfUrl, expect: half, timeouts: quick }), packed);
   assert.deepEqual(h.asked, [null, 'bytes=6-', 'bytes=6-']);
+});
+
+test('a host that cannot answer just now costs none of the bytes in hand and is asked again; one that refuses is not', async t => {
+  const cut = () => new Response(breaking(packed.slice(0, 6))), says = status => () => new Response('', { status });
+  for (const status of [408, 429, 500, 502, 503, 504]) {
+    const h = host(t, [cut, says(status), () => part(6, 16)]);
+    assert.deepEqual(await verifiedNetworkBytes({ url: halfUrl, expect: half, timeouts: quick }), packed, String(status));
+    assert.deepEqual(h.asked, [null, 'bytes=6-', 'bytes=6-']);
+  }
+  // Every time, it fails as a link that stays broken does, by what the host said.
+  const down = host(t, [cut, ...Array.from({ length: 10 }, () => says(503))]);
+  await assert.rejects(verifiedNetworkBytes({ url: halfUrl, expect: half, timeouts: quick }), /could not be fetched: 503/);
+  assert.equal(down.fetches(), RESUME.attempts + 1);
+  for (const status of [403, 404]) {
+    const gone = host(t, [cut, says(status), () => part(6, 16)]);
+    await assert.rejects(verifiedNetworkBytes({ url: halfUrl, expect: half, timeouts: quick }), new RegExp(`could not be fetched: ${status}`));
+    assert.equal(gone.fetches(), 2);
+  }
 });
 
 test('each pause in a row is twice the last, and a waiting window still waits through a stall and the longest pause', async t => {
@@ -654,7 +674,7 @@ test('each pause in a row is twice the last, and a waiting window still waits th
 
 test('a network stored gzipped is never asked for a range, and a break fails it as before', async t => {
   const h = host(t, [() => new Response(breaking(good.slice(0, 2))), () => new Response(good)]);
-  await assert.rejects(verifiedNetworkBytes({ url, expect, timeouts: quick }), /network error/);
+  await assert.rejects(verifiedNetworkBytes({ url, expect, timeouts: quick }), /No connection to the network's server/);
   assert.deepEqual(h.asked, [null]);
 });
 

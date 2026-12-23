@@ -59,6 +59,14 @@ How the table is laid out follows the window, its height as well as its width.
   opened section stays where it was pressed, rather than going to the foot of
   the list.
 
+While a new version waits, **Update** stands in the game's bar, after the site's
+name, in every mode and at every size ([how a new version reaches a
+player](OFFLINE_PLAY.md#how-a-new-version-reaches-a-player)). Nothing under the
+bar moves as it comes, or as it reads **Updating…**: a line of its own between
+the bar and the table moved the hand 49 pixels under a finger. A window under 480
+pixels wide has no room in the bar for both, and there the site's name gives way
+to it, for the eye alone.
+
 While the bar stays at the top of the screen, on a phone and in a window zoomed
 to a phone's width, a control that focus brings into view from above stops 64
 pixels down, below it (`app.css`); a screen that sets a distance of its own
@@ -314,7 +322,8 @@ for: the worker's own note while it loads the network, and otherwise where
 the network stands (`offline.network`), "downloading the trained network
 (59 MB) 37%" while its bytes arrive, the size being the played network's as
 it is fetched, or "waiting for another window to download the trained
-network". Nothing is said of a first visit's install, which the network does
+network". Once the worker holds the network, the prompt says who is thinking,
+as on every later move. Nothing is said of a first visit's install, which the network does
 not wait for, nor of the save's runtime, held at 99 while the opponents
 already play. Only the words are in the prompt's live region. How far the download has got stands beside them, outside it, so
 a screen reader hears the download once and not at every percent.
@@ -1268,7 +1277,9 @@ decisions · about 2 minutes left"), which counts every position a decision has
 taken, goes on while its screen is closed, waits
 before each batch while a hand's own notes or its own reasoning about a
 decision ask Trained AI, which counts neither in the estimate nor against the
-device, and stops at **Stop** or when the player leaves Play. A device that
+device, and stops at **Stop** or when the player leaves Play. A player who
+leaves the app and comes back finds it going on as it was: the time away
+counts in neither. A device that
 takes over half a second a position holds after each hand
 ("Reviewed 1 of 3 hands; about 0.8 seconds a decision on this device.") and
 offers **Review next hand** or **Review the rest**; any hand can also be

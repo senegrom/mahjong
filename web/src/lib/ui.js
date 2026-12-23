@@ -12,6 +12,25 @@ export function startupWords(tiles, drawn, engine) {
   return tiles ? `Loading selected tile graphics… ${tiles.done}/${tiles.total}` : 'Loading the game and selected tile graphics…';
 }
 
+/** What the page asks before it loads a new version (App): what of the mode
+ * on the screen is kept and what is not, and Trained AI's review of the
+ * match, which is the page's alone, where there is one (`reviewed`). A
+ * browser that saves no match (`unsaved`) keeps nothing in any mode. The
+ * bytes of a network under way (`downloading`) are the page's alone too, and
+ * a new version may play a network it could not save yet, which an offline
+ * player who has Trained now would miss (`offline`). */
+export function updateQuestion(mode, { unsaved = false, reviewed = false, downloading = false, offline = false } = {}) {
+  const what = {
+    play: 'Your match is kept.',
+    watch: 'The watched game ends.',
+    physical: 'The table is kept, and its undo history starts afresh.',
+    guided: 'The guided game is kept.',
+  }[mode];
+  return `Load the new version now? ${unsaved ? 'This browser cannot save your game: it ends.'
+    : `${what}${reviewed ? " Trained AI's review of your match starts afresh." : ''}`}${downloading ? " Trained AI's download starts afresh." : ''}${
+    offline ? ' Offline, Trained AI plays only if the new version has saved it.' : ''}`;
+}
+
 /** A network's download in whole megabytes: what is fetched and kept
  * (storedBytes), or the network's own size where its listing gives no other. */
 const megabytes = network => Math.round((network.storedBytes ?? network.bytes) / 1e6);
@@ -19,7 +38,7 @@ const megabytes = network => Math.round((network.storedBytes ?? network.bytes) /
 /** What the table says while a Trained opponent waits for the network. The
  * opponent's worker reports its own loading; before that worker starts, the
  * page is saving the network for offline play (on a first visit, the whole
- * 116 MB), and that download is the wait. It is read from where the network
+ * 59 MB), and that download is the wait. It is read from where the network
  * itself stands, `offline.network` (offline.js), never from the whole save's
  * phase: the opponent plays as soon as the network is in hand, while the
  * phase stays 'ai' until the runtime is saved too, and a first visit's

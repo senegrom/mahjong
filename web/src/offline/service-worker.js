@@ -25,6 +25,7 @@ async function cached(cache, entry) {
 // keeps arriving goes on; one silent for a minute has stalled.
 const IDLE_MS = 60000;
 const failure = url => (kind, detail) => kind === 'status' ? `Download failed: ${url} (HTTP ${detail})`
+  : kind === 'connection' ? `Download failed: ${url} (no connection)`
   : kind === 'timeout' ? `Download stalled: ${url}` : `Incomplete or outdated download: ${url}`;
 // What storage refused, when it refuses one of the worker's own files: said
 // by what the player loses, not by the file.
@@ -33,6 +34,15 @@ const refused = (entry, cause) => networkTransfer.storageError(cause, undefined,
 /** Whether a failure is storage's own: no room, or storage that refuses. */
 const storageRefused = error => error.name === 'NetworkStorageError'
   || ['QuotaExceededError', 'SecurityError', 'InvalidStateError'].includes(error.name);
+/** A file of this version, verified: out of the browser's own cache, where a
+ * page that has just loaded left a good part of the game, or, where it is not
+ * there or is another version's, from the server past that cache. */
+async function fetched(entry) {
+  const from = init => networkTransfer.verifiedDownload(new URL(entry.url, scope), { bytes: entry.bytes, sha256: entry.hash },
+    { init, idleMs: IDLE_MS, describe: failure(entry.url) });
+  try { return await from({ cache: 'only-if-cached', mode: 'same-origin' }); }
+  catch { return from({ cache: 'no-store' }); }
+}
 async function ensure(entry, durable = true) {
   let cache, hit;
   try { cache = await caches.open(CACHE); hit = await cached(cache, entry); }
@@ -40,9 +50,7 @@ async function ensure(entry, durable = true) {
   if (hit) return hit;
   if (!downloads.has(entry.hash)) {
     const task = (async () => {
-      const { response, bytes } = await networkTransfer.verifiedDownload(new URL(entry.url, scope),
-        { bytes: entry.bytes, sha256: entry.hash },
-        { init: { cache: 'no-store' }, idleMs: IDLE_MS, describe: failure(entry.url) });
+      const { response, bytes } = await fetched(entry);
       const type = mimeTypes[entry.url.split('.').pop()] ?? response.headers.get('Content-Type') ?? 'application/octet-stream';
       const saved = new Response(bytes, { headers: { 'Content-Type': type, 'Content-Length': String(entry.bytes),
         'X-Mahjong-SHA256': entry.hash, 'X-Content-Type-Options': 'nosniff' } });
@@ -147,7 +155,8 @@ async function pruneNetworks(version, saved = false) {
   });
 }
 async function pruneObsoleteContent() {
-  // Activation happens only after the old worker no longer owns live clients.
+  // Activation happens only after the old worker no longer owns live clients,
+  // or at the word of the one that is left, which then loads again (takeOver).
   // Old version-specific bodies are then safe to remove. Metadata is retained,
   // so a user who requested Trained once keeps that preference across upgrades.
   const cache = await caches.open(CACHE);
@@ -158,23 +167,30 @@ async function pruneObsoleteContent() {
     if (url.pathname.startsWith(prefix) && !keep.has(request.url)) await cache.delete(request);
   }
 }
-/** Tells this installation's pages, controlled or not: a worker whose
- * install fails is gone before a page could ask it why. Other projects'
- * pages on the same origin are not told. */
+/** This installation's windows, controlled or not; other projects' pages on
+ * the same origin are none of them. */
+const windows = async () => (await self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
+  .filter(client => client.url.startsWith(scope.href));
+/** Tells this installation's pages: a worker whose install fails is gone
+ * before a page could ask it why. */
 async function tellPages(message) {
-  try {
-    for (const client of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) {
-      if (client.url.startsWith(scope.href)) client.postMessage(message);
-    }
-  } catch { /* Nobody to tell. */ }
+  try { for (const client of await windows()) client.postMessage(message); } catch { /* Nobody to tell. */ }
+}
+/** The player's word that this version replace the one that runs (offline.js
+ * takeUpdate). Refused while a window beside the one that asks is open: the
+ * files it was built with go with the old worker. */
+async function takeOver(asking) {
+  if ((await windows()).some(client => client.id !== asking?.id)) return false;
+  void self.skipWaiting();
+  return true;
 }
 self.addEventListener('install', event => {
   // The game only: an install still running when the browser's event deadline
   // passes is discarded, so the trained network is never part of one. A page
   // saves it by itself, beside this install, when Trained is wanted (or the
   // previous version's page saves it while this one waits). Failed updates
-  // leave the active worker and every verified asset intact. Normal
-  // waiting-worker lifecycle: no forced upgrade during a live match.
+  // leave the active worker and every verified asset intact. One that has
+  // installed waits for the player (takeOver), or for every window to close.
   //
   // An install that fails says why before it goes (offline.js): a device
   // with no room is not helped by being told to reconnect, and is not tried
@@ -200,7 +216,7 @@ self.addEventListener('message', event => {
   if (event.origin !== scope.origin) return;
   const port = event.ports[0];
   const groupOf = { MAHJONG_PREPARE_AI: 'ai', MAHJONG_PREPARE_CORE: 'core' };
-  if (!port || !['MAHJONG_STATUS', 'MAHJONG_NETWORK_SAVED', ...Object.keys(groupOf)].includes(event.data?.type)) return;
+  if (!port || !['MAHJONG_STATUS', 'MAHJONG_NETWORK_SAVED', 'MAHJONG_TAKE_OVER', ...Object.keys(groupOf)].includes(event.data?.type)) return;
   const progress = value => port.postMessage({ progress: value });
   // The version the asking page's player picked; a page of a build from
   // before networks were picked names none, and plays the default.
@@ -209,6 +225,7 @@ self.addEventListener('message', event => {
   const packings = Array.isArray(event.data.packing) ? event.data.packing.filter(packing => typeof packing === 'string') : [];
   const work = (async () => {
     if (event.data.type === 'MAHJONG_STATUS') return status(version, packings);
+    if (event.data.type === 'MAHJONG_TAKE_OVER') return takeOver(event.source);
     if (event.data.type === 'MAHJONG_NETWORK_SAVED') { await pruneNetworks(version, true); return status(version, packings); }
     if (event.data.type === 'MAHJONG_PREPARE_AI') {
       // Remembered across upgrades: later versions' pages save their own
@@ -232,6 +249,9 @@ self.addEventListener('fetch', event => {
   if (!entry) return; // Unknown resources never receive HTML disguised as JS/WASM.
   event.respondWith(ensure(entry, false).then(response => request.method === 'HEAD'
     ? new Response(null, { headers: response.headers }) : response)
+    // A page whose saved copy is lost once a newer version is published is
+    // that version's, whose files are all at the server.
+    .catch(error => { if (request.mode !== 'navigate') throw error; return fetch(request); })
     .catch(() => new Response('Not saved offline. Reconnect and finish the download.', { status: 503 })));
 });
 // Content-addressing reuses unchanged bodies during installation; activation

@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createImagePreloader } from '../src/lib/image-preloader.js';
+import { loadModule } from './fixtures/load-module.js';
+import { suspendable } from './fixtures/suspended-page.js';
 const turn = () => new Promise(resolve => setImmediate(resolve));
-function fixture(options = {}) {
+function fixture({ create = createImagePreloader, ...options } = {}) {
   const images = [], progress = [];
   let live = 0, peak = 0;
-  const loader = createImagePreloader({ concurrency: 2, timeoutMs: 2000, ...options, createImage: () => {
+  const loader = create({ concurrency: 2, timeoutMs: 2000, ...options, createImage: () => {
     let resolveDecode, rejectDecode;
     const decoded = new Promise((resolve, reject) => { resolveDecode = resolve; rejectDecode = reject; });
     // Rejection may happen before onload; always observe it.
@@ -69,6 +71,19 @@ test('timeout includes a decode that never settles and leaves retry possible', a
   await turn(); f.images[0].loaded(); await rejected;
   assert.equal(f.images[0].stopped, true);
   const next = f.loader.load(['a']); await turn(); f.images[1].good(); await next;
+});
+test('a page its phone suspended gives each graphic its whole time again as the player is back, and one that never comes still ends the load', async () => {
+  const page = suspendable();
+  const { createImagePreloader: create } = loadModule('image-preloader.js', { AbortController, DOMException, deadline: page.deadline, clearInterval: page.clearInterval },
+    ['createImagePreloader']);
+  const f = fixture({ create, timeoutMs: undefined });
+  const job = f.loader.load(['a', 'b', 'c']), rejected = assert.rejects(job, /Tile graphic timed out: c/);
+  await turn(); page.pass(30000); page.away(50000); await turn();
+  assert.equal(f.images.some(image => image.stopped), false, 'nothing timed out while nobody was there');
+  page.pass(40000); f.images.forEach(image => image.good()); await turn(); await turn();
+  assert.equal(f.images.length, 3);
+  page.pass(44000); await turn(); assert.equal(f.images[2].stopped, false);
+  page.pass(1000); await rejected;
 });
 test('completed switches release old sets, while failed switches keep the displayed set', async () => {
   const f = fixture(); let job = f.loader.load(['a']); await turn(); f.images[0].good(); await job;

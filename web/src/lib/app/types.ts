@@ -48,7 +48,11 @@ export interface OfflineState {
    * that storage refused) leaves the last value, which means nothing once
    * the phase has moved on. */
   progress: number; warning?: string; coreWarning?: string;
-  persistent?: boolean; updateReady?: boolean;
+  persistent?: boolean;
+  /** A new version waits for the player to take it: said once the network
+   * and runtime it plays are saved too, where the player has asked for them,
+   * or could not be. */
+  updateReady?: boolean;
   /** A first visit's service worker is still saving the game to activate.
    * A trained save runs beside it and does not wait for it. */
   installing?: boolean;
@@ -108,6 +112,10 @@ export interface SettingsProps extends OfflineStatusProps {
    * which may answer false when it could not; why it could not, said beside
    * Export game's button. */
   loggedHands?: number; onsavegame?: () => boolean | void; exportFailure?: string;
+  /** Update's press, which the bar offers while a new version waits
+   * (OfflineState.updateReady): App asks first, and `updating` says that the
+   * version is taking over, until the page loads again. */
+  onupdate?: () => void; updating?: boolean;
 }
 export interface OpponentDialogProps {
   customDialog?: HTMLDialogElement | null; draftOpponents: Opponent[];

@@ -8,7 +8,8 @@
   import { onMount, setContext, tick, untrack } from 'svelte';
   import init, { Game, PhysicalAnalysis, review_facts } from './wasm/riichi.js';
   import { preloadTiles } from './lib/tile-preload.js';
-  import { INITIAL_OFFLINE, startOffline, watchOffline, prepareOfflineAi, refreshOffline } from './lib/offline.js';
+  import { deadline } from './lib/awake.js';
+  import { INITIAL_OFFLINE, startOffline, watchOffline, prepareOfflineAi, refreshOffline, takeUpdate } from './lib/offline.js';
   import ScoreScreen from './lib/ScoreScreen.svelte';
   import Standings from './lib/Standings.svelte';
   import Review from './lib/Review.svelte';
@@ -25,7 +26,7 @@
   import { watchModelAvailability } from './lib/model-availability.js';
   import { MatchSession, readSettings, writeSettings } from './lib/session.js';
   import { HELD_ELSEWHERE, MEANWHILE_AFTER_MS, RELOAD_TO_CONTINUE, RESULT_SHEET, acceptsHandKey, handKeyActs, heldPress, endsGame, land, moveHandFocus, openHands, overtaken, pressedByKeyboard, repeatedClick, startupWords,
-    waitIsDownload, waitingNote } from './lib/ui.js';
+    updateQuestion, waitIsDownload, waitingNote } from './lib/ui.js';
   import { MatchStore, PLAYING_ELSEWHERE } from './lib/save-store.js';
   import { gameFileName, matchLabels, playerNames, saveLogFile } from './lib/game-log.js';
   import { TILE_FACE_CONTEXT, normalizeTileFace } from './lib/tile-faces.js';
@@ -416,8 +417,10 @@
   onMount(() => {
     let mounted = true;
     const unwatchOffline = watchOffline(value => { if (mounted) offline = value; });
+    let ended = () => {};
+    const started = new Promise(done => { ended = done; });
     const unwatchModel = watchModelAvailability({
-      probe: modelIsAvailable, watchOffline, refreshOffline,
+      probe: modelIsAvailable, watchOffline, refreshOffline, watchHeld: watchNetworkHeld, started,
       onChange: available => { if (mounted) trainedAvailable = available; },
     });
     reportProgress((note) => { if (mounted && thinking) loadNote = note; });
@@ -432,21 +435,32 @@
       matchReview?.notify();
     });
     const startup = new AbortController();
-    // Full-package caching has its own honest status. An unavailable unused
-    // face set must not prevent a game with the selected graphics opening.
-    void startOffline();
     // The page waits for the engine and the selected tile graphics at once,
     // and its line says which it still waits for (startupWords).
     let tiles = null, drawn = false, engine = false;
     const show = () => { if (mounted) startupNote = startupWords(tiles, drawn, engine); };
+    // The whole game is saved for offline play only once the page has started,
+    // also where the player came back to the page or online meanwhile
+    // (started): beside the page's own start it shared a slow line with it. It
+    // has its own honest status. An engine that never comes does not hold it
+    // back for good: a minute after the graphics it goes ahead, and a page
+    // loaded again finds the engine among what is saved.
+    let saving = false, late = null;
+    const save = () => {
+      clearInterval(late);
+      if (saving || startup.signal.aborted) return;
+      saving = true;
+      ended();
+      void startOffline();
+    };
     Promise.all([init().then(() => { engine = true; show(); }), preloadTiles((done, total) => {
       tiles = { done, total };
       show();
-    }, { face: tileFace, signal: startup.signal }).then(() => { drawn = true; show(); })]).then(() => {
+    }, { face: tileFace, signal: startup.signal }).then(() => { drawn = true; show(); if (!engine) late = deadline(60000, save); })]).then(() => {
       if (mounted && !startup.signal.aborted) ready = true;
     }).catch((error) => {
       if (mounted && !startup.signal.aborted) failure = `The game could not finish loading: ${error.message ?? error}. Reconnect and reload to retry.`;
-    });
+    }).finally(save);
     // Completed actions are already saved inside their writer transaction.
     // Never write an old snapshot during pagehide. A cached page must restore
     // the current record rather than resume a stale engine on Back navigation.
@@ -534,13 +548,38 @@
       notice = 'This browser is not keeping your settings, so another trained network cannot be loaded here.';
       return false;
     }
+    loadAgain();
+    return true;
+  }
+
+  // Why the mode on the screen cannot save what is played in it, `{ mode,
+  // message }`: Physical and Guided play keep saves of their own.
+  let modeWarning = $state.raw(null);
+
+  // A new version is taken at the player's word alone, asked for as another
+  // network is: the page loads again with it once it has taken over. Why it
+  // could not is said over whatever is on the screen, as the question was: on
+  // a phone a result's sheet covers the page's notice line, not the bar.
+  let updating = $state(false);
+  async function takeNewVersion() {
+    if (updating || !confirm(updateQuestion(mode, { unsaved: Boolean(storageWarning || (modeWarning?.mode === mode && modeWarning.message)),
+      reviewed: Boolean(matchReview?.decisions.length), downloading: waitIsDownload(workerNote, offline, { held: workerHolds }),
+      offline: !navigator.onLine && Boolean(offline.aiReady) }))) return;
+    updating = true;
+    const refused = await takeUpdate(loadAgain);
+    if (!refused) return;
+    updating = false;
+    alert(refused);
+  }
+
+  // Loads the page again in the mode it is in.
+  function loadAgain() {
     const address = new URL(location.href);
     if (mode === 'play') address.searchParams.delete('mode');
     else address.searchParams.set('mode', mode);
     // The same address with a fragment would only scroll, not load again.
     if (address.href === location.href) location.reload();
     else location.replace(address.href);
-    return true;
   }
 
   // Deals a new match: at the table named, which is the player's own pick
@@ -1047,6 +1086,7 @@
     network={network.version} runtime={trainedRuntime} onnetworkchange={changeNetwork}
     {difficulty} opponents={returnTable ?? opponents} {ready} {saveConflict} {trainedAvailable} {offline} standIn={Boolean(returnTable)}
     {changeOpponents} {startFresh} {configureTable} downloadAi={downloadAiForPlayer} {loggedHands} onsavegame={() => saveGame('export')} exportFailure={failures.export}
+    {updating} onupdate={takeNewVersion}
     onconfirmationchange={() => selected = null} onshortcutschange={() => picked = null} />
   <!-- On a phone the Tile face select is in the settings' dialog, and while
        that is open this alert would lie behind it, unheard and dimmed: the
@@ -1098,9 +1138,9 @@
   {:else if ready && mode === 'watch'}
     <AgentWatch {trainedAvailable} {hints} {offline} {workerNote} held={workerHolds} onchip={shown => { resultChip = shown; }} />
   {:else if ready && mode === 'guided'}
-    <GuidedPlay {trainedAvailable} {storage} {hints} {offline} {workerNote} held={workerHolds} />
+    <GuidedPlay {trainedAvailable} {storage} {hints} {offline} {workerNote} held={workerHolds} onwarning={message => { modeWarning = { mode, message }; }} />
   {:else if ready && mode === 'physical'}
-    <PhysicalPlay {trainedAvailable} {storage} {offline} {workerNote} held={workerHolds} />
+    <PhysicalPlay {trainedAvailable} {storage} {offline} {workerNote} held={workerHolds} onwarning={message => { modeWarning = { mode, message }; }} />
   {:else if mode === 'play' && view}
     {#if reviewingGame && matchReview}
       <GameReview review={matchReview} insight={matchInsight} trend={reviewTrend} {hints} {trainedAvailable} {offline} {workerNote} held={workerHolds} onclose={closeGameReview} {shortcuts} {touch}

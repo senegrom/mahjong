@@ -12,6 +12,7 @@
  * A build lists several networks and a page plays one of them, the one its
  * player picked (trained-network.js). Every message names that pick, so the
  * worker reports on, and keeps, the network the page plays. */
+import { awakeFor, deadline } from './awake.js';
 import { networkBytes, networkIsStored } from './network-store.js';
 import { heldBytes } from './network-cache.js';
 import { networkUrl, pickedVersion, playedNetwork } from './trained-network.js';
@@ -41,7 +42,8 @@ let coreJob = null;
 // (wanted).
 let filled = false;
 let wanted = false;
-const updatesSaved = new WeakSet();
+// The save of what a waiting update plays, one for each (updateSaved).
+const updatesSaved = new WeakMap();
 /** The state before anything is known, which App also renders until its
  * first report. Each update replaces the state; none is changed in place. */
 export const INITIAL_OFFLINE = Object.freeze({ supported: null, coreReady: false, aiReady: false, hasModel: false,
@@ -61,6 +63,8 @@ const listeners = new Set();
 // identity: that is dropped.
 function update({ network, ...values } = {}) {
   if (typeof network === 'string') values.network = network;
+  // A trained save that failed says no more once all of it is found saved.
+  if (values.aiReady && trained?.phase === 'incomplete') trained = null;
   state = { ...state, ...values, ...(trained ?? started) };
   for (const listener of listeners) listener(state);
 }
@@ -86,15 +90,16 @@ export function watchOffline(listener) {
   listener(state);
   return () => listeners.delete(listener);
 }
-function request(type, progress, target = worker) {
+function request(type, progress, target = worker, ms = 180000) {
   return new Promise((resolve, reject) => {
     const channel = new MessageChannel();
     // The worker's longest jobs are the runtime, 4 MB, and a repair of the
     // game and tile pictures, about 7 MB at most. The deadline is the whole
-    // job's: the progress it reports does not extend it.
-    const timer = setTimeout(() => finish(new Error('Offline preparation timed out. Please reconnect and retry.')), 180000);
+    // job's: the progress it reports does not extend it, and a player back
+    // from another app does (awake.js).
+    const timer = deadline(ms, () => finish(new Error('Offline preparation timed out. Please reconnect and retry.')));
     const finish = (error, value) => {
-      clearTimeout(timer); channel.port1.close();
+      clearInterval(timer); channel.port1.close();
       if (error) reject(error); else resolve(value);
     };
     channel.port1.onmessage = ({ data }) => {
@@ -249,48 +254,99 @@ async function persistentStorage(ask = false) {
     update({ persistent });
   } catch { /* Some browsers decline persistence; never claim it was granted. */ }
 }
-/** An update installs with the game alone and waits for this version's
- * windows to close. When Trained was requested, save the update's runtime and
- * network now, while this version runs, so the update does not start without
- * them on a plane: the network its worker names for this player's pick, which
- * is the one its page will play unless the update makes a new network the
- * default. Such an update's page forgets every earlier pick and plays its
- * default, which its worker cannot tell, so for a player who had picked
- * another network nothing new is saved here. Should this not finish, or save
- * nothing, the update's own page saves what it plays once it runs online. */
-async function saveUpdate(registration) {
-  const next = registration.waiting;
+/** An update installs with the game alone and waits for the player's word
+ * (takeUpdate), or for this version's windows to close. When Trained was
+ * requested, save the update's runtime and network now, while this version
+ * runs, so the update does not start without them on a plane: the network its
+ * worker names for this player's pick, which is the one its page will play
+ * unless the update makes a new network the default. Such an update's page
+ * forgets every earlier pick and plays its default, which its worker cannot
+ * tell, so for a player who had picked another network nothing new is saved
+ * here. Should this not finish, or save nothing, the update's own page saves
+ * what it plays once it runs online. Answers false where the connection
+ * failed it, and another may do. */
+async function saveUpdate(next) {
   // Storage that refused this page's network would refuse the update's: it
   // is not fetched to be refused. Nothing asks again for this update after
   // that, a retry of the player's that works included; its own page saves
   // what it plays once it runs.
-  if (!next || updatesSaved.has(next) || !navigator.onLine || refusedHere) return;
-  updatesSaved.add(next);
+  if (refusedHere) return true;
+  if (!navigator.onLine) return false;
   try {
     // This version's own preparation, when under way, comes first; its
     // network is then ahead of the update's in saveNetwork's queue. It may be
     // refused while this waits for it, which is the usual order: an update
     // is found while the page's own save still runs.
     await aiJob?.catch(() => {});
-    if (refusedHere) return;
+    if (refusedHere) return true;
     const info = await request('MAHJONG_STATUS', null, next);
-    if (!info?.hasModel || !info.aiRequested || info.aiReady || !info.network) return;
+    if (!info?.hasModel || !info.aiRequested || info.aiReady || !info.network) return true;
     await request('MAHJONG_PREPARE_AI', null, next);
     await saveNetwork(info.network.url, info.network);
-  } catch { /* The update's own page retries after activation. */ }
+    return true;
+  } catch { return false; }
 }
+// How long an update's offer waits for that save at most: its messages and
+// downloads have deadlines of their own, but a download may take three hours,
+// and the browser's storage may never answer.
+const UPDATE_WAIT_MS = 30 * 60 * 1000;
+/** Settles once an update's save has ended, well or not, or after that long
+ * with the page awake. One the connection failed may be asked for again. */
+function updateSaved(next) {
+  if (!updatesSaved.has(next)) updatesSaved.set(next, new Promise(done => {
+    const timer = awakeFor(UPDATE_WAIT_MS, done);
+    void saveUpdate(next).then(saved => {
+      clearInterval(timer);
+      if (!saved) updatesSaved.delete(next);
+      done();
+    });
+  }));
+  return updatesSaved.get(next);
+}
+/** Offers an update (`updateReady`) once what it plays is saved: taken before,
+ * its page would download from the start what this one was saving. */
 function observeUpdates(registration) {
-  const check = () => {
-    update({ updateReady: Boolean(registration.waiting) });
-    void saveUpdate(registration);
+  let offered = null;
+  const check = async () => {
+    const next = registration.waiting;
+    if (next === offered) return;
+    offered = null;
+    update({ updateReady: false });
+    if (!next) return;
+    await updateSaved(next);
+    // A newer one may have taken its place meanwhile.
+    if (registration.waiting !== next) return;
+    offered = next;
+    update({ updateReady: true });
   };
   // An update the browser found by itself, before the page began to listen,
   // is installing already: its updatefound has been and gone, and no other
   // comes for it.
   const watch = () => registration.installing?.addEventListener('statechange', check);
-  check();
+  void check();
   watch();
   registration.addEventListener('updatefound', watch);
+  // What an update plays that was offered without it, offline or as the
+  // connection went, is saved once there is a connection again.
+  globalThis.addEventListener?.('online', () => { if (registration.waiting) void updateSaved(registration.waiting); });
+}
+/** Has the version that waits take over, at the player's word alone, and runs
+ * `loadAgain` once it has. Answers what the player is told where it did not,
+ * and '' where the page is about to load again. */
+export async function takeUpdate(loadAgain) {
+  try {
+    const next = (await navigator.serviceWorker.getRegistration(base.href))?.waiting;
+    if (!next) { loadAgain(); return ''; }
+    const changed = () => { if (next.state === 'activated') loadAgain(); };
+    next.addEventListener('statechange', changed);
+    if (await request('MAHJONG_TAKE_OVER', null, next, 15000)) return '';
+    next.removeEventListener('statechange', changed);
+    return 'Close the other Mahjong windows first.';
+  } catch {
+    // No answer, as from a version that knows nothing of this. Should it
+    // take over after all, the page still loads again.
+    return 'Close every Mahjong window, then open it again.';
+  }
 }
 /** The worker reports on the network it resolved the player's pick to. Match
  * that identity to the network this page plays; a reply about another
@@ -342,7 +398,7 @@ async function prepareCore(info) {
       // Storage that refuses says so itself, by what it refused: a reconnect
       // would not help it.
       update({ coreReady: false, coreWarning: error.name === 'NetworkStorageError' ? error.message
-        : `Game and tile download incomplete: ${error.message} It will retry automatically when you reconnect or reopen the app.` });
+        : `Game and tile download incomplete: ${error.message.replace(/\.?$/, '.')} It will retry automatically when you reconnect or reopen the app.` });
       return null;
     }
   })().finally(() => { coreJob = null; });
@@ -401,7 +457,7 @@ export function startOffline() {
       // a failure after it, a registration the browser lost, say, waits five
       // seconds again, not the longest wait an earlier install came to.
       retryDelay = RETRY_INSTALL_MS.first;
-      // clients.claim() takes control on the first visit, before tile/ORT loads.
+      // clients.claim() takes control on the first visit.
       if (navigator.serviceWorker.controller?.scriptURL !== script) {
         await new Promise((resolve, reject) => {
           const timer = setTimeout(() => finish(new Error('Reload once to enable offline play.')), 15000);
@@ -434,6 +490,12 @@ export function startOffline() {
         // earlier attempt that never reached a worker said.
         startSays('checking', '', { supported: true, coreReady: false, aiReady: false, coreWarning: error.message });
         refreshWhenControlled();
+      } else if (error.name === 'TypeError') {
+        // How a browser says that it could not fetch the worker's own file:
+        // the connection failed, not storage, and the next try may do.
+        retryInstall();
+        startSays('checking', '', { supported: true, coreReady: false, aiReady: false,
+          coreWarning: 'The game could not be saved yet. It will be tried again; stay connected.' });
       } else {
         startSays('unavailable', `Offline saving is not ready: ${error.message}`, { supported: false, coreReady: false, aiReady: false });
       }
@@ -473,7 +535,7 @@ export async function refreshOffline() {
  *
  * While it runs the phase is 'ai', and the progress is the percent of the
  * network received: what the table's note calls it, and nearly all of the
- * save, the runtime being four megabytes of its hundred and more. It is held
+ * save, the runtime being four megabytes of its sixty and more. It is held
  * at 99 until the runtime is saved too and the worker told, so that it never
  * says a save is whole that is not. Where the network itself stands is said
  * apart from the whole save, in `network` (OfflineState.network): the
@@ -555,7 +617,7 @@ async function saveTrained(handOver, live, end) {
   // on a first visit after its install, which the network does not wait for.
   // This adds only the runtime. Core preparation has its own automatic
   // startup/reconnect path and is not opt-in.
-  const runtime = (async () => {
+  const saveRuntime = async () => {
     if (!(await startOffline())) return null;
     const info = await withNetwork(await request('MAHJONG_STATUS'));
     if (live()) update(info);
@@ -563,8 +625,9 @@ async function saveTrained(handOver, live, end) {
     saving();
     await request('MAHJONG_PREPARE_AI');
     return info;
-  })();
+  };
   // Judged below, once the network is in hand.
+  const runtime = saveRuntime();
   runtime.catch(() => {});
   try {
     // Storage that refuses, the network or the runtime, leaves online play
@@ -602,7 +665,12 @@ async function saveTrained(handOver, live, end) {
     had = true;
     handOver(handed);
     let info = null;
-    try { info = await runtime; } catch (error) {
+    try {
+      info = await runtime;
+      // An install too slow for the page's wait, or that failed once, may
+      // have ended well while the network arrived: its worker is there now.
+      if (!info && worker) info = await saveRuntime();
+    } catch (error) {
       if (error.name !== 'NetworkStorageError') throw error;
       refused ??= error;
     }

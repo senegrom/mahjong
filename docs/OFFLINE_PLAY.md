@@ -4,7 +4,7 @@
 
 Open the updated game while connected. On iPhone, open the actual Home Screen
 app you will use on the flight. The complete game and all tile graphics download
-and save automatically at startup. **No click is required for the game, graphics,
+and save automatically once the page has started. **No click is required for the game, graphics,
 Beginner or Club opponents.** Play becomes available once the engine and selected
 face set are ready; this does not mean the full offline package has finished.
 
@@ -36,25 +36,35 @@ actual output, including hashed JavaScript chunks, the rules engine, all runtime
 tile graphics, the white-dragon artwork, icons and installation manifest.
 
 Interactive startup loads and decodes only the selected face set and its back,
-fallback and foil images. Other sets continue saving through the service worker.
+fallback and foil images. Other sets are saved by the service worker.
 An unavailable unused set therefore does not prevent play, but the offline panel
 correctly remains incomplete until every required core file has been verified.
 A failed selected-set load stops startup rather than showing missing artwork.
 
+The service worker begins to save the game only once the page is ready, or has
+failed to start, or a minute after the graphics where the engine still has not
+come, also where the player leaves meanwhile and comes back, or reconnects:
+beside the page's own start it shared a slow link with it, and a first table
+waited half as long again. It takes each file from the browser's own cache,
+where the page has just left a good part of them, and from the server, past
+that cache, where it is not there or its digest does not fit.
+
 Changing tile faces decodes the new set before displaying or saving that choice.
 Failure keeps the previous tiles and match; select the desired face again to
 retry. Loading has bounded concurrency and a timeout covering both transport
-and decode. Replacement attempts cancel and drain old work, ignore stale progress,
+and decode, which starts again for a player who comes back from another app.
+Replacement attempts cancel and drain old work, ignore stale progress,
 reuse successful decodes and release images no longer needed by the displayed set.
 
 The status panel separates **Game and all tile graphics — automatic** from
 **Trained AI — optional**. Missing core files are repaired automatically at
 startup, on reconnect and when returning to the app. This recovery never opts
 into AI. A first install that outlasts the page's two-minute wait, one that
-failed, and a page that a hard reload loaded past its worker are each named in
-the game's line, never reported as storage the browser lacks; the panel checks
-again by itself when the finished worker takes control of the page. A first
-install that fails, within that wait or after it, is said in the same line and
+failed, one that a failed connection kept from beginning, and a page that a hard
+reload loaded past its worker are each named in the game's line, never reported
+as storage the browser lacks; the panel checks again by itself when the finished
+worker takes control of the page. A first install that fails, within that wait
+or after it, or could not begin, is said in the same line and
 tried again by itself while the page stays open and connected: after five
 seconds, then twice as long each time, up to five minutes, each attempt
 keeping the files it finished. Offline, a reconnect starts it instead. An
@@ -125,7 +135,8 @@ soon for the network on a slow link (see [cache lifetime and
 upgrades](ONNX_RUNTIME.md#cache-lifetime-and-upgrades)). A page has no such
 deadline: a transfer that keeps receiving bytes may take up to three hours.
 A packed network's transfer that has received bytes and then stalls for a
-minute, or whose connection drops, keeps them and asks for the rest after a
+minute, whose connection drops, or whose host cannot answer just now (408, 429
+or 5xx), keeps them and asks for the rest after a
 pause of two seconds, then four, eight, sixteen and thirty-two while
 nothing new arrives, about a minute in all, the pauses starting over once
 bytes come again; the whole file's digest still decides. One that fails
@@ -138,8 +149,9 @@ packed file where the network is packed, and never goes back.
 The two are saved side by side, in either order. The page begins the network
 the moment a Trained player is chosen and waits for no service worker; the
 worker saves the runtime once it is active, on a first visit after its
-install, or, where that install outlasts the page's wait for it, when it takes
-control of the page. The panel's percentage, and the table's, is the share of
+install, or, where that install outlasts the page's wait for it or fails the
+first time, when it takes control of the page, or once the network has
+arrived where it was still arriving then. The panel's percentage, and the table's, is the share of
 the network received; the panel's is held at 99 until the runtime is saved
 too, and the panel says **Offline: game + AI ready** only once both are
 saved. The table speaks only of the network itself: it shows the percentage
@@ -176,6 +188,8 @@ reloading, retrying an AI worker or starting another match reads the downloaded
 bytes, not the server. Offline, Trained is offered only when the service worker
 reports the runtime saved as well as the network: the opponent's worker can
 store the network by itself, and a network without its runtime cannot play.
+Once that worker has loaded the network, Trained is offered whatever is stored
+or an earlier look at its host said.
 
 Every file is checked against its build-time byte length and SHA-256 before it
 is marked as saved. Captive portals, partial responses and failed writes cannot
@@ -190,40 +204,26 @@ engine's 1.8 MB, within those minutes, a few tens of kilobits a second,
 never completes it; play still works online. Storage is scoped to this app;
 other projects on the same GitHub Pages origin are untouched.
 The service worker responds cache-first and caches neither unknown URLs nor
-error responses. Equal content is stored once, including unchanged files
-across application updates. The runtime is served from a folder named by a
-hash of its files (`ort/<hash>/`), so no address ever holds two versions'
-bytes in a browser, CDN or service-worker cache. A version
+error responses. A page whose own saved copy is lost while a newer version is
+published is loaded as the server has it. Equal content is stored once,
+including unchanged files across application updates. The runtime is served from
+a folder named by a hash of its files (`ort/<hash>/`), so no address ever holds
+two versions' bytes in a browser, CDN or service-worker cache. A version
 whose runtime was never saved cannot fetch it once a later deploy has removed
-its folder; Trained opponents then wait for that version's windows to close so
-the update takes over.
-
-Updates wait until existing Mahjong windows close. An update installs with the
-game and graphics alone, never the network, and on a slow link it resumes over
-several attempts like a first install. The panel says when one has installed,
-whether the browser found it before the page began to watch for one or after.
-When Trained AI was ever requested, the
-update's runtime and network are saved while you play; if that does not
-finish, the update saves them itself once it starts, with the status panel
-showing progress (see [cache lifetime and
-upgrades](ONNX_RUNTIME.md#cache-lifetime-and-upgrades)). The update plays the
-network you picked while it still lists it, and its own default otherwise. An
-update that makes a new network the default forgets every earlier pick and
-plays that default, which is saved ahead only if you had picked nothing;
-otherwise the update saves it once it runs while connected. Until the network
-it plays is saved, **Offline: game ready** is shown and Trained
-opponents need a connection. Check for **Offline: game + AI ready** after an
-update before flying. The previous network stays stored until the new one is
-saved. No downloaded model is replaced merely because a newer UI was published.
+its folder; Trained opponents then wait for the update to take over, and the
+table says **Trained AI's runtime could not be fetched from the site.**, as it
+does without a connection.
 
 The app requests persistent storage where supported, once a trained AI has
 been saved, and reports whether the browser granted it; at every start it
 only reads the answer. Firefox puts that question to the player, so it is
 left until the download they asked for by choosing a Trained player is on the
 device, and asked once for each such download. Clearing website data removes
-downloads. Browsers may also
-evict non-persistent storage under storage pressure; no web app can guarantee
-retention after the operating system deletes its data. Readiness is checked
+downloads. Browsers may also evict non-persistent storage under storage
+pressure, and Safari removes all that a site has stored, its saved matches too,
+after seven days without a visit, though not from the Home Screen app; no web app
+can guarantee retention after the operating system deletes its data. Readiness
+is checked
 against CacheStorage at startup and when the app returns to the foreground,
 not inferred from a flag in the saved match. Unsupported storage is explicitly
 labelled online-only. Saved matches remain a separate, unchanged mechanism.
@@ -243,6 +243,51 @@ recorded when the network was verified and stored. The network is checked in
 full again each time it is loaded to play (see [verification and
 memory](ONNX_RUNTIME.md#verification-and-memory)).
 
+## How a new version reaches a player
+
+The page is loaded from its saved copy, so a version published since does not
+show, however often it is reloaded. The browser looks for one as the page
+loads, and the page asks again once it has started. An update installs beside
+the version that runs, with the game and graphics alone, never the network, and
+on a slow link it resumes over several attempts like a first install. Then it
+waits, and a button, **Update**, comes into the game's bar, in every mode,
+whether the browser found it before the page began to watch for one or after.
+Nothing under the bar moves, so that no press meant for a tile lands on another,
+and a screen reader hears **A new version is ready.** Nothing changes by itself.
+
+Pressed, **Update** asks first, and says what the new version keeps and what it
+does not: a match, a guided game and a physical table come back as they were; a
+watched game ends, and the physical table's undo history starts afresh, as do
+Trained AI's review of the match, whose answers the page alone holds, and a
+download of its network still under way. Where the browser saves nothing, in
+Play or in the mode on the screen, it says that instead, and to an offline
+player who has Trained AI that it plays only if the new version has saved it.
+Then the waiting version takes over, the button reads **Updating…**, and the
+page loads again in the mode it was in. The files of the version it replaces go
+with that version's worker, so the waiting version counts the site's windows
+and refuses while another is open, a tab or the installed app beside a tab: the
+page then says **Close the other Mahjong windows first.** over whatever is on
+the screen, as it asked: on a phone a result's sheet covers the page, not the
+bar. Closing every window brings the new version too, the next time one is
+opened.
+
+When Trained AI was ever requested, the update's runtime and network are saved
+while you play, and the update is offered only once they are, or could not be,
+or after half an hour with the page awake: taken before, it would fetch them
+again from the start. Where the connection failed that save, it is tried again
+once there is one. If it does not finish, the update saves them itself once it
+starts, with the status panel showing progress (see [cache lifetime and
+upgrades](ONNX_RUNTIME.md#cache-lifetime-and-upgrades)). The update plays the
+network you picked while it still lists it, and its own default otherwise. An
+update that makes a new network the default forgets every earlier pick and
+plays that default, which is saved ahead only if you had picked nothing;
+otherwise the update saves it once it runs while connected. Until the network
+it plays is saved, **Offline: game ready** is shown and Trained opponents need
+a connection. So take an update before a flight, not on it, and check for
+**Offline: game + AI ready** after it. The previous network stays stored until
+the new one is saved. No downloaded model is replaced merely because a newer UI
+was published.
+
 ## Verification
 
 Run `npm run verify` in `web` for the checks of CI's npm audit and web app jobs.
@@ -255,7 +300,8 @@ preload cancellation and retry.
 `scripts/offline-check.mjs`, part of `npm run test:browser`, exercises the real
 production service worker and the default network, including a browser-process restart with HTTP cache cleared, disabled
 network access, all graphics reloaded offline, continued mixed-opponent play,
-interrupted downloads and version updates. It also checks that the optional
+interrupted downloads and version updates, **Update** in the game's bar at each
+size and in each mode, with a second window open and without. It also checks that the optional
 button downloads only trained-AI bytes without changing the match, and that
 missing tile and icon entries are repaired on reconnect without downloading
 AI. Unit tests independently cover hash/length validation, quotas, eviction,

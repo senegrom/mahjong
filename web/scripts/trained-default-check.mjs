@@ -1,7 +1,7 @@
 /** Trained is the default opponent, watch agent, review adviser and guided
  * adviser, in the production build with its real service worker. The
  * network's host is made unreachable for the whole browser and the page's
- * availability probe is answered here, so no check downloads the 116 MB
+ * availability probe is answered here, so no check downloads the 59 MB
  * network: each one either never needs it or meets a download that fails,
  * which is exactly when the Club fallbacks must work. */
 import assert from 'node:assert/strict';
@@ -217,6 +217,7 @@ try {
     // The network itself cannot be had: the table offers its fallbacks.
     await failNetwork(page);
     await page.waitForSelector('.failure .recovery-actions', { timeout: 120000 });
+    assert.equal(await page.$eval('.failure [role="alert"]', el => el.textContent), "No connection to the network's server.", 'in the page\'s words, not the browser\'s');
     assert.ok(await page.evaluate(() => window.networkDownloads) > 0, 'the network download was attempted');
     const offered = await page.$$eval('.failure .recovery-actions button', buttons => buttons.map(button => button.textContent.trim()));
     assert.ok(offered.includes('Retry trained opponent'), offered.join(', '));

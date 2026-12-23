@@ -1,15 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
+import vm from 'node:vm';
 import { MessageChannel } from 'node:worker_threads';
+import { parse } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import { componentLoader } from './fixtures/load-component.js';
 import { loadModule } from './fixtures/load-module.js';
+import { unmarked } from './fixtures/markup-text.js';
 import { heldBytes } from '../src/lib/network-cache.js';
 
-// The offline panel itself, to read what a state says to the player.
-const Status = await componentLoader()('app/OfflineStatus.svelte');
+// The offline panel itself, and the game's bar over it, to read what a state
+// says to the player.
+const load = componentLoader();
+const Status = await load('app/OfflineStatus.svelte'), Settings = await load('app/AppSettings.svelte');
 const panel = offline => render(Status, { props: { offline, downloadAi: () => {} } }).body;
+const bar = (offline, props = {}) => /<header[^]*?<\/header>/.exec(unmarked(render(Settings, { props: { offline, mode: 'play', tileFace: 'classic', difficulty: 'club',
+  opponents: ['club', 'club', 'club'], ready: true, saveConflict: '', trainedAvailable: false, ...props } }).body))[0];
 
 const NETWORK = { url: 'https://model.invalid/g1', version: '0.1.1', sha256: '1'.repeat(64), bytes: 116 };
 const NEXT = { url: 'https://model.invalid/g2', version: '0.1.2', sha256: '2'.repeat(64), bytes: 117 };
@@ -17,7 +25,9 @@ const NEXT = { url: 'https://model.invalid/g2', version: '0.1.2', sha256: '2'.re
 /** A service worker speaking the real message contract: it saves the game and
  * the runtime, reports whether the network is stored, and never fetches it.
  * It answers about `network`, whatever version a page names; which network a
- * version names is the real worker's business (offline.test.js). */
+ * version names is the real worker's business (offline.test.js). Asked to
+ * take over, it answers `info.takes`, and nothing where that is not given, as
+ * a worker of a build from before it could be asked. */
 function fakeWorker({ calls, asked, network, stored, info, faults, label = '' }) {
   return {
     scriptURL: 'https://test.invalid/mahjong/sw.js',
@@ -27,9 +37,11 @@ function fakeWorker({ calls, asked, network, stored, info, faults, label = '' })
       assert.deepEqual([...packing], ['half']);
       calls.push(label + type);
       asked.push([label + type, version]);
+      if (type === 'MAHJONG_TAKE_OVER' && info.takes === undefined) return;
       queueMicrotask(() => {
         const reply = () => ({ ...info, aiReady: info.runtime && stored.has(network.url), network });
-        if (type === 'MAHJONG_PREPARE_CORE' && faults.core) port.postMessage(faults.core === true ? { error: 'Connection lost' } : faults.core);
+        if (type === 'MAHJONG_TAKE_OVER') port.postMessage({ value: info.takes });
+        else if (type === 'MAHJONG_PREPARE_CORE' && faults.core) port.postMessage(faults.core === true ? { error: 'Connection lost' } : faults.core);
         else if (type === 'MAHJONG_PREPARE_AI' && faults.ai) port.postMessage({ error: 'AI interrupted', storage: faults.storage });
         else {
           if (type === 'MAHJONG_PREPARE_CORE') info.coreReady = true;
@@ -63,8 +75,8 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
   const changes = new Set();
   const installer = () => ({ state: 'installing', addEventListener: (_, listener) => changes.add(listener),
     removeEventListener: (_, listener) => changes.delete(listener) });
-  const nextWorker = info => fakeWorker({ calls, asked, network: NEXT, stored, faults: {},
-    info: { coreReady: true, runtime: false, hasModel: true, ...info }, label: 'next:' });
+  const nextWorker = info => Object.assign(new EventTarget(), { state: 'installed' }, fakeWorker({ calls, asked, network: info.network ?? NEXT, stored, faults: {},
+    info: { coreReady: true, runtime: false, hasModel: true, ...info }, label: 'next:' }));
   const registration = { scope: 'https://test.invalid/mahjong/', active: installs ? null : active,
     installing: installs || updating ? installer() : null,
     addEventListener() {}, async update() {}, waiting: waiting && nextWorker(waiting) };
@@ -81,6 +93,12 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
     registration.waiting = nextWorker(updating);
     for (const listener of [...changes]) listener();
   }
+  /** The waiting worker takes over, as far as `state`. */
+  const takeOver = (next, state) => {
+    if (state === 'activating') registration.waiting = null;
+    next.state = state;
+    next.dispatchEvent(new Event('statechange'));
+  };
   // Without control, the page is a first visit's before its worker claims it,
   // or one a hard reload loaded past the worker.
   const serviceWorker = Object.assign(new EventTarget(), {
@@ -88,7 +106,7 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
     async getRegistration() { return registered ? registration : undefined; },
     async register() {
       registrations++;
-      if (faults.registration) throw new Error('Connection lost');
+      if (faults.registration) throw faults.registration;
       registered = true;
       if (installs && !registration.active) registration.installing ??= installer();
       return registration;
@@ -101,19 +119,25 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
   }
   const navigator = { onLine: online, storage: {}, serviceWorker };
   // Impatient, the page's two-minute wait for an install and its 15-second
-  // wait for control end at once, as on a link too slow for either. The wait
-  // before a failed install is tried again is never left to the clock: the
-  // test ends it (retries), and reads how long it would have been.
-  const retries = [];
+  // waits, for control and for a waiting update's answer, end at once, as on
+  // a link too slow for either. The wait before a failed install is tried
+  // again is never left to the clock, nor the half hour an update's offer
+  // waits for its save: the test ends them (retries, offers), and reads how
+  // long each would have been. `waited` holds every wait that began.
+  const retries = [], offers = [], waited = [], reconnects = [];
   let waits = 0;
   const wait = (fn, ms) => {
+    waited.push(ms);
     if ([120000, 15000, 180000].includes(ms)) return setTimeout(fn, impatient && ms !== 180000 ? 20 : ms);
-    retries.push({ id: `retry ${++waits}`, fn, ms });
-    return retries.at(-1).id;
+    (ms === 1800000 ? offers : retries).push({ id: `held ${++waits}`, fn, ms });
+    return `held ${waits}`;
   };
   const clear = id => {
-    const at = retries.findIndex(retry => retry.id === id);
-    if (at >= 0) retries.splice(at, 1); else clearTimeout(id);
+    for (const held of [retries, offers]) {
+      const at = held.findIndex(entry => entry.id === id);
+      if (at >= 0) { held.splice(at, 1); return; }
+    }
+    clearTimeout(id);
   };
   /** The installing worker tells its pages why its install failed, before it goes. */
   function installFailed(error, storage, scriptURL = active.scriptURL) {
@@ -123,7 +147,10 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
   // offline.js's imports, network-store.js and the page's choice of network
   // in trained-network.js, are stood in for here.
   const api = loadModule('offline.js', { document: { baseURI: 'https://test.invalid/mahjong/' }, navigator,
-    URL, MessageChannel, setTimeout: wait, clearTimeout: clear, caches: {}, isSecureContext: true, WeakSet,
+    URL, MessageChannel, setTimeout: wait, clearTimeout: clear, caches: {}, isSecureContext: true,
+    // Its clocks that stop while the page is away (awake.js) are the same waits here.
+    deadline: (ms, fn) => wait(fn, ms), awakeFor: (ms, fn) => wait(fn, ms), clearInterval: clear,
+    addEventListener: (type, listener) => { if (type === 'online') reconnects.push(listener); },
     networkUrl: entry => entry.url, playedNetwork: () => network, pickedVersion: () => pick, heldBytes,
     // The page's own record of a saved network: a header check, never a read.
     networkIsStored: async (url = network.url) => stored.has(url),
@@ -138,12 +165,18 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
       onProgress?.({ bytes: 1, total: 2 });
       stored.add(url);
       return new Uint8Array(1);
-    } }, ['startOffline', 'refreshOffline', 'prepareOfflineAi', 'prepareNetwork', 'networkReleased', 'watchOffline'], { 'import.meta.env.DEV': 'false' });
+    } }, ['startOffline', 'refreshOffline', 'prepareOfflineAi', 'prepareNetwork', 'networkReleased', 'watchOffline', 'takeUpdate'], { 'import.meta.env.DEV': 'false' });
   api.watchOffline(value => latest = value);
-  return { api, calls, asked, info, faults, stored, saves, navigator, retries, state: () => latest,
-    registrations: () => registrations, finishInstall, finishUpdate, installFailed, claim };
+  /** The connection is back, as the browser tells the page. */
+  const reconnect = () => { navigator.onLine = true; for (const listener of reconnects) listener(); };
+  return { api, calls, asked, info, faults, stored, saves, navigator, retries, offers, waited, reconnect, state: () => latest,
+    registrations: () => registrations, finishInstall, finishUpdate, installFailed, claim, waiting: () => registration.waiting, takeOver };
 }
 const settle = async () => { for (let i = 0; i < 20; i++) await setImmediate(); };
+/** How a browser fails a registration whose sw.js it could not fetch, and
+ * one the player's settings do not allow. */
+const UNFETCHED = new TypeError('Failed to register a ServiceWorker: An unknown error occurred when fetching the script.');
+const REFUSED = new DOMException('The user denied permission to use Service Worker.', 'SecurityError');
 /** Settles until `met()` holds, for work that takes several messages. */
 async function until(met, what) {
   for (let turn = 0; turn < 50 && !met(); turn++) await settle();
@@ -185,14 +218,37 @@ test('foreground and reconnect repair missing base assets automatically and neve
 
 test('an interrupted first registration retries on reconnect without an AI download', async () => {
   const c = coordinator({ registered: false });
-  c.faults.registration = true;
+  c.faults.registration = UNFETCHED;
   assert.equal(await c.api.startOffline(), null);
-  assert.equal(c.state().supported, false);
-  c.faults.registration = false;
+  assert.equal(c.state().coreReady, false);
+  c.faults.registration = null;
   await c.api.refreshOffline();
   assert.equal(c.registrations(), 2);
   assert.equal(c.state().coreReady, true);
   assert.equal(c.calls.includes('MAHJONG_PREPARE_AI'), false);
+});
+
+test('a first visit whose connection fails is not told that storage is unavailable: it is not saved yet, and tried again as a failed install is', async () => {
+  const c = coordinator({ registered: false, coreReady: true });
+  c.faults.registration = UNFETCHED;
+  assert.equal(await c.api.startOffline(), null);
+  assert.match(panel(c.state()), /The game could not be saved yet\. It will be tried again; stay connected\./);
+  assert.doesNotMatch(panel(c.state()), /unavailable here|fetching the script/);
+  assert.equal(c.state().supported, true);
+  assert.deepEqual(c.retries.map(retry => retry.ms), [5000]);
+  c.retries.shift().fn();
+  await until(() => c.retries.length === 1, 'failed again');
+  assert.deepEqual(c.retries.map(retry => retry.ms), [10000]);
+  c.faults.registration = null;
+  c.retries.shift().fn();
+  await until(() => c.state().coreReady, 'saved');
+  assert.match(panel(c.state()), /Offline: game ready.*Fully saved on this device/s);
+  // A browser told to keep nothing for the site is another matter.
+  const refused = coordinator({ registered: false });
+  refused.faults.registration = REFUSED;
+  assert.equal(await refused.api.startOffline(), null);
+  assert.match(panel(refused.state()), /Offline storage is unavailable here/);
+  assert.deepEqual(refused.retries, []);
 });
 
 test('a first visit says the game is installing until its worker activates or fails', async () => {
@@ -359,11 +415,174 @@ test('an update already installing when the page begins to watch is reported, an
   assert.equal(c.state().updateReady, false);
   assert.deepEqual(c.saves, []);
   c.finishUpdate();
-  await until(() => c.saves.length === 1, 'the update\'s network is saved while this version runs');
-  assert.equal(c.state().updateReady, true);
+  await until(() => c.state().updateReady, 'reported');
   assert.deepEqual(c.calls.filter(call => call.startsWith('next:')), ['next:MAHJONG_STATUS', 'next:MAHJONG_PREPARE_AI']);
   assert.deepEqual(c.saves, [{ url: NEXT.url, expect: NEXT, requireStored: true }]);
-  assert.match(panel(c.state()), /A new version is downloaded/);
+  assert.match(bar(c.state()), /A new version is ready\./);
+});
+
+test('a new version is offered only once its Trained AI is saved, or could not be, and after half an hour at most', async () => {
+  const asked = { coreReady: true, aiReady: true, aiRequested: true, waiting: { aiRequested: true } };
+  // Its network is arriving.
+  const c = coordinator(asked);
+  let arrive;
+  c.faults.transfer = () => new Promise(done => { arrive = done; });
+  await c.api.startOffline();
+  await until(() => arrive, 'the update\'s network is on its way');
+  assert.equal(c.state().updateReady, false);
+  arrive();
+  await until(() => c.state().updateReady, 'saved');
+  assert.deepEqual([[...c.stored], c.offers], [[NETWORK.url, NEXT.url], []]);
+  // It cannot be had: the update's own page fetches it.
+  const failed = coordinator(asked);
+  failed.faults.network = new Error('No connection to the network\'s server.');
+  await failed.api.startOffline();
+  await until(() => failed.state().updateReady, 'offered all the same');
+  assert.equal(failed.saves.length, 1);
+  // It never ends, as where the browser's storage does not answer.
+  const hung = coordinator(asked);
+  hung.faults.transfer = () => new Promise(() => {});
+  await hung.api.startOffline();
+  await until(() => hung.saves.length === 1, 'the save began');
+  assert.deepEqual([hung.state().updateReady, hung.offers.map(offer => offer.ms)], [false, [1800000]]);
+  hung.offers.shift().fn();
+  await until(() => hung.state().updateReady, 'offered after half an hour');
+  // A player who never asked for Trained waits for nothing.
+  const club = coordinator({ coreReady: true, waiting: {} });
+  await club.api.startOffline();
+  await until(() => club.state().updateReady, 'offered');
+  assert.deepEqual(club.saves, []);
+});
+
+test('what a new version plays that was offered without it is saved once there is a connection again', async () => {
+  const asked = { coreReady: true, aiReady: true, aiRequested: true, waiting: { aiRequested: true } };
+  // Offline, the waiting version is asked nothing yet, and is offered.
+  const offline = coordinator({ ...asked, online: false });
+  await offline.api.startOffline();
+  await until(() => offline.state().updateReady, 'offered');
+  assert.deepEqual([offline.saves, offline.calls.filter(call => call.startsWith('next:'))], [[], []]);
+  offline.reconnect();
+  await until(() => offline.stored.has(NEXT.url), 'saved');
+  assert.equal(offline.state().updateReady, true);
+  // And so where the connection went during its save; saved, it is not fetched again.
+  const cut = coordinator(asked);
+  cut.faults.network = new Error('No connection to the network\'s server.');
+  await cut.api.startOffline();
+  await until(() => cut.state().updateReady, 'offered');
+  cut.faults.network = null;
+  for (let times = 0; times < 2; times++) { cut.reconnect(); await until(() => cut.stored.has(NEXT.url), 'saved'); await settle(); }
+  assert.equal(cut.saves.filter(({ url }) => url === NEXT.url).length, 2, 'the one that failed and the one that did');
+});
+
+test('a newer version that takes the place of one offered, or of one still being saved, is offered once its own Trained AI is saved', async () => {
+  const LATER = { url: 'https://model.invalid/g3', version: '0.1.3', sha256: '3'.repeat(64), bytes: 118 };
+  for (const first of ['offered', 'still being saved']) {
+    const c = coordinator({ coreReady: true, aiReady: true, aiRequested: true, waiting: { aiRequested: true }, updating: { aiRequested: true, network: LATER } });
+    const arrive = [];
+    c.faults.transfer = () => new Promise(done => { arrive.push(done); });
+    await c.api.startOffline();
+    await until(() => arrive.length === 1, 'the first one\'s network is on its way');
+    if (first === 'offered') { arrive[0](); await until(() => c.state().updateReady, first); }
+    c.finishUpdate();
+    arrive[0]();
+    await until(() => arrive.length === 2, 'the newer one\'s network is');
+    assert.equal(c.state().updateReady, false, first);
+    arrive[1]();
+    await until(() => c.state().updateReady, 'the newer');
+  }
+});
+
+test('a new version is offered in the game\'s bar in every mode, and takes over at the player\'s word alone: the page loads again once it has', async () => {
+  const c = coordinator({ coreReady: true, waiting: { takes: true } });
+  assert.match(bar(c.state()), /<h1[^>]*>Riichi<\/h1>\s*<p[^>]*role="status"[^>]*><\/p>/, 'nothing waits yet, and a line waits for the words');
+  await c.api.startOffline();
+  await settle();
+  for (const mode of ['play', 'watch', 'physical', 'guided']) {
+    assert.match(bar(c.state(), { mode }), /<h1[^>]*>Riichi<\/h1>\s*<button[^>]*aria-disabled="false"[^>]*>Update<\/button>\s*<p class="visually-hidden[^>]*role="status"[^>]*>A new version is ready\.<\/p>/, mode);
+  }
+  assert.doesNotMatch(panel(c.state()), /new version/i, 'in the open, not in the folded section');
+  // Pressed, it stays until the page loads again, though nothing waits any more.
+  for (const updateReady of [true, false]) assert.match(bar({ ...c.state(), updateReady }, { updating: true }), /<button[^>]*aria-disabled="true"[^>]*>Updating…<\/button>/);
+  assert.equal(c.calls.includes('next:MAHJONG_TAKE_OVER'), false, 'nobody has asked');
+  const next = c.waiting();
+  let loads = 0;
+  const again = () => { loads++; };
+  assert.equal(await c.api.takeUpdate(again), '');
+  assert.equal(c.calls.at(-1), 'next:MAHJONG_TAKE_OVER');
+  c.takeOver(next, 'activating');
+  assert.equal(loads, 0, 'not before the new version is there to load it');
+  c.takeOver(next, 'activated');
+  assert.equal(loads, 1);
+  // Taken over already, there is only the page left to load.
+  assert.equal(await c.api.takeUpdate(again), '');
+  assert.equal(loads, 2);
+});
+
+test('a new version refused for the other windows open says so, and one that does not answer says what helps; neither loads the page', async () => {
+  for (const [takes, said] of [[false, 'Close the other Mahjong windows first.'], [undefined, 'Close every Mahjong window, then open it again.']]) {
+    const c = coordinator({ coreReady: true, waiting: { takes }, impatient: true });
+    await c.api.startOffline();
+    const next = c.waiting();
+    let loads = 0;
+    assert.equal(await c.api.takeUpdate(() => { loads++; }), said);
+    assert.equal(loads, 0);
+    assert.equal(c.waited.at(-1), 15000, 'it has fifteen seconds to answer');
+    // Refused, nothing the worker does later loads the page by itself; one that
+    // takes over after all, having not answered, has the page load again.
+    c.takeOver(next, 'activated');
+    assert.equal(loads, takes === false ? 0 : 1);
+  }
+});
+
+test('Update asks first, and says of each mode what the new version keeps and what it does not', () => {
+  assert.equal(updateQuestion('play'), 'Load the new version now? Your match is kept.');
+  assert.equal(updateQuestion('watch'), 'Load the new version now? The watched game ends.');
+  assert.equal(updateQuestion('physical'), 'Load the new version now? The table is kept, and its undo history starts afresh.');
+  assert.equal(updateQuestion('guided'), 'Load the new version now? The guided game is kept.');
+  // Trained AI's answers in the review of the match are the page's alone, whatever mode is on the screen.
+  for (const mode of ['play', 'watch', 'physical', 'guided']) {
+    assert.equal(updateQuestion(mode, { reviewed: true }), `${updateQuestion(mode)} Trained AI's review of your match starts afresh.`);
+  }
+  // A browser that saves no match keeps nothing of what it plays.
+  assert.equal(updateQuestion('play', { unsaved: true, reviewed: true }), 'Load the new version now? This browser cannot save your game: it ends.');
+  // What Trained AI loses is said whatever is played.
+  assert.equal(updateQuestion('guided', { downloading: true }), "Load the new version now? The guided game is kept. Trained AI's download starts afresh.");
+  assert.equal(updateQuestion('play', { offline: true }), 'Load the new version now? Your match is kept. Offline, Trained AI plays only if the new version has saved it.');
+});
+
+test('the page asks before an update by what it holds, and says a refusal over whatever is on the screen', async () => {
+  // App's own function, run as it is written, with the page's state stood in for.
+  const source = readFileSync(new URL('../src/App.svelte', import.meta.url), 'utf8');
+  const found = parse(source, { modern: true }).instance.content.body.find(node => node.type === 'FunctionDeclaration' && node.id.name === 'takeNewVersion');
+  const asked = async (page, answer = false, refused = 'Close the other Mahjong windows first.') => {
+    const said = [], taken = [];
+    const state = { mode: 'play', updating: false, storageWarning: '', modeWarning: null, matchReview: null, workerNote: '', workerHolds: false, loadAgain: null,
+      offline: { network: 'ready', aiReady: true }, navigator: { onLine: true }, updateQuestion, waitIsDownload, Boolean,
+      confirm: question => { said.push(question.replace('Load the new version now? ', '')); return answer; }, alert: words => { said.push(words); },
+      takeUpdate: async () => { taken.push(1); return refused; }, ...page };
+    await vm.runInContext(`(${source.slice(found.start, found.end)})`, vm.createContext(state))();
+    return { said, taken: taken.length, updating: state.updating };
+  };
+  const question = async page => (await asked(page)).said;
+  assert.deepEqual(await question({}), ['Your match is kept.']);
+  assert.deepEqual(await question({ matchReview: { decisions: [{}] } }), ["Your match is kept. Trained AI's review of your match starts afresh."]);
+  assert.deepEqual(await question({ storageWarning: 'unsaved' }), ['This browser cannot save your game: it ends.']);
+  // Physical and Guided play say themselves whether they can save, and only of their own.
+  const warned = { modeWarning: { mode: 'physical', message: 'The table cannot be saved.' } };
+  assert.deepEqual(await question({ mode: 'physical', ...warned }), ['This browser cannot save your game: it ends.']);
+  assert.deepEqual(await question({ mode: 'guided', ...warned }), ['The guided game is kept.']);
+  assert.deepEqual(await question({ mode: 'physical', modeWarning: { mode: 'physical', message: '' } }), ['The table is kept, and its undo history starts afresh.']);
+  for (const downloading of [{ offline: { network: 'downloading' } }, { workerNote: 'downloading the trained network (59 MB) 12%' }]) {
+    assert.deepEqual(await question(downloading), ["Your match is kept. Trained AI's download starts afresh."], JSON.stringify(downloading));
+  }
+  const away = { navigator: { onLine: false } };
+  assert.deepEqual(await question(away), ['Your match is kept. Offline, Trained AI plays only if the new version has saved it.']);
+  assert.deepEqual(await question({ ...away, offline: { network: 'none', aiReady: false } }), ['Your match is kept.'], 'without Trained nothing is missed');
+  // Taken back, nothing is asked of the new version; refused, why is said and Update can be pressed again.
+  assert.equal((await asked({})).taken, 0);
+  assert.deepEqual(await asked({}, true), { said: ['Your match is kept.', 'Close the other Mahjong windows first.'], taken: 1, updating: false });
+  assert.deepEqual(await asked({}, true, ''), { said: ['Your match is kept.'], taken: 1, updating: true });
+  assert.deepEqual(await asked({ updating: true }, true), { said: [], taken: 0, updating: true });
 });
 
 test('a page a hard reload loaded past its worker says to reload, not that storage is unavailable', async () => {
@@ -376,11 +595,11 @@ test('a page a hard reload loaded past its worker says to reload, not that stora
 
 test('a first visit that lost its connection and then outlasts the wait keeps nothing of the lost attempt', async () => {
   const c = coordinator({ registered: false, coreReady: true, installs: true, controlled: false, impatient: true });
-  c.faults.registration = true;
+  c.faults.registration = REFUSED;
   assert.equal(await c.api.startOffline(), null);
   assert.equal(c.state().phase, 'unavailable');
-  // The connection returns, and the install it starts outlasts the wait.
-  c.faults.registration = false;
+  // It may now be saved, and the install that starts outlasts the wait.
+  c.faults.registration = null;
   assert.equal(await c.api.startOffline(), null, 'the page stopped waiting');
   const { supported, phase, warning } = c.state();
   assert.deepEqual({ supported, phase, warning }, { supported: true, phase: 'checking', warning: '' });
@@ -482,6 +701,7 @@ test('the opponent\'s worker waits for the network alone, and a network that fai
   assert.match(c.state().warning, /AI download incomplete/);
   // The install still runs, and the first save's runtime still waits for it:
   // the retry starts another save all the same, and its network is fetched.
+  assert.match(panel(c.state()), /<button[^>]*data-download-ai(?![^>]*disabled)[^>]*>Retry trained AI download/, 'offered before the worker is there');
   c.faults.network = null;
   assert.equal(await c.api.prepareNetwork(), null);
   assert.equal(c.saves.length, 2);
@@ -524,6 +744,48 @@ test('a runtime owed to a worker that came late is saved when that worker takes 
   assert.ok(c.calls.includes('MAHJONG_PREPARE_AI'));
   assert.equal(c.saves.length, 1, 'and fetches no network again');
   assert.match(panel(c.state()), /Offline: game \+ AI ready/);
+});
+
+test('a runtime whose worker came only while the network was arriving is saved once the network is in hand', async () => {
+  for (const late of ['the install outlasted the page\'s wait', 'the first install failed, and the next did not']) {
+    const slow = late.startsWith('the install');
+    const c = coordinator({ registered: false, coreReady: true, installs: true, controlled: !slow, impatient: true, held: false });
+    let arrive;
+    c.faults.transfer = () => new Promise(done => { arrive = done; });
+    const job = c.api.prepareOfflineAi();
+    if (!slow) {
+      await until(() => c.state().installing, 'the install runs');
+      c.finishInstall('redundant');
+      await until(() => c.retries.length === 1 && !c.state().installing, 'the page plans another');
+      c.retries.shift().fn();
+      await until(() => c.registrations() === 2 && c.state().installing, 'and starts it');
+    } else assert.equal(await c.api.startOffline(), null, 'the page stopped waiting');
+    c.finishInstall('activated');
+    if (slow) c.claim();
+    await until(() => c.state().coreReady, `${late}: the worker is there`);
+    assert.deepEqual([c.state().network, c.calls.includes('MAHJONG_PREPARE_AI')], ['downloading', false]);
+    arrive();
+    assert.equal((await job)?.aiReady, true, late);
+    assert.match(panel(c.state()), /Offline: game \+ AI ready/);
+    assert.deepEqual([c.saves.length, c.calls.filter(call => call === 'MAHJONG_PREPARE_AI').length], [1, 1]);
+  }
+});
+
+test('a trained save that failed says no more once the network and its runtime are found saved', async () => {
+  const c = coordinator({ coreReady: true, held: false, failAi: true });
+  await c.api.startOffline();
+  await assert.rejects(c.api.prepareOfflineAi(), /AI interrupted/);
+  assert.match(panel(c.state()), /AI download incomplete: AI interrupted/);
+  // The page tries once more by itself as the player comes back, and fails.
+  await c.api.refreshOffline();
+  await settle();
+  assert.equal(c.state().phase, 'incomplete');
+  // The opponent's worker loaded the runtime meanwhile, and the service
+  // worker saved what it served.
+  c.info.runtime = true;
+  await c.api.refreshOffline();
+  assert.match(panel(c.state()), /Offline: game \+ AI ready.*The network and its runtime are saved too/s);
+  assert.doesNotMatch(panel(c.state()), /incomplete|interrupted/i);
 });
 
 test('where nothing can be saved the page leaves the network to the opponent\'s worker', async () => {
@@ -608,7 +870,7 @@ test('a waiting update\'s network waits for this version\'s own', async () => {
 });
 
 test('one network download at a time: a retry waits for a waiting update\'s download under way', async () => {
-  // Each transfer holds a whole network, 116 MB, until it is stored.
+  // Each transfer holds a whole network, 59 MB, until it is stored.
   const c = coordinator({ coreReady: true, aiRequested: true, held: false, waiting: { aiRequested: true } });
   let running = 0, most = 0, ownTries = 0, release;
   c.faults.transfer = async url => {
@@ -643,11 +905,11 @@ test('a waiting update is left alone without a Trained request or a connection',
 
 test('a Trained request after a failed start tries the service worker again', async () => {
   const c = coordinator({ registered: false, coreReady: true });
-  c.faults.registration = true;
+  c.faults.registration = UNFETCHED;
   assert.equal(await c.api.startOffline(), null);
   assert.equal(await c.api.prepareOfflineAi(), null, 'still failing: online play, with its warning');
   assert.equal(c.registrations(), 2, 'a failed start is not handed back');
-  c.faults.registration = false;
+  c.faults.registration = null;
   const info = await c.api.prepareOfflineAi();
   assert.equal(c.registrations(), 3);
   assert.equal(info.aiReady, true);
@@ -767,7 +1029,7 @@ test('persistent storage is asked for once a trained AI has been saved, and only
 
 // Where the network itself stands (OfflineState.network), which the table's
 // note reads, apart from the whole save's phase.
-const { waitingNote } = await import('../src/lib/ui.js');
+const { updateQuestion, waitIsDownload, waitingNote } = await import('../src/lib/ui.js');
 
 test('the network is downloading while its bytes arrive and ready once stored, while the save waits for its runtime', async () => {
   // A first visit: the install still runs, so the runtime waits for it.

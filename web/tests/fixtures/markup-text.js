@@ -1,3 +1,8 @@
+/** A piece of markup the renderer wrote without its comment markers, its tags
+ * kept: what stands before each marker and after it, and no pattern that
+ * deletes comments, which is no sanitizer either (text, below). */
+export const unmarked = markup => markup.split('<!--').map((part, at) => (at ? part.slice(part.indexOf('-->') + 3) : part)).join('');
+
 /** The text of a piece of markup the renderer wrote: what lies between its
  * tags, a space where each tag was, as the page lays its elements apart, and
  * nothing where the renderer left one of its comment markers. With `joined`,
