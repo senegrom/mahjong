@@ -36,6 +36,12 @@ pub enum Danger {
 pub enum Reason {
     /// The move played is the one advised.
     Agreed,
+    /// The adviser would have taken a win that was passed up.
+    Win,
+    /// Both throw the same tile, and only the adviser declares riichi on it.
+    Riichi,
+    /// Both throw the same tile, and only the player declared riichi on it.
+    NoRiichi,
     /// The advised tile leaves the hand closer to complete.
     Shape,
     /// Both leave the same distance, but more tiles improve the hand after
@@ -56,12 +62,21 @@ impl Reason {
     pub fn line(self) -> &'static str {
         match self {
             Reason::Agreed => "the move the adviser would have made",
+            Reason::Win => "the adviser would take the available win",
+            Reason::Riichi => "the adviser would declare riichi",
+            Reason::NoRiichi => "the adviser would not declare riichi",
             Reason::Shape => "the advised tile leaves the hand closer to complete",
             Reason::Acceptance => "the advised tile leaves more tiles that improve the hand",
             Reason::Defence => "the advised tile could not deal in, the one played could",
             Reason::Value => "the tile played was dora, which is a han thrown away",
             Reason::Judgement => "a trade of speed against value or safety",
         }
+    }
+
+    /// Whether the note's numbers set two hands side by side. A win ends the
+    /// hand, and the same tile leaves the same one, riichi or not.
+    pub fn compares(self) -> bool {
+        !matches!(self, Reason::Win | Reason::Riichi | Reason::NoRiichi)
     }
 }
 
@@ -182,6 +197,17 @@ fn after(hand: &Hand, seat: Wind, action: Action) -> (i32, u32) {
     (distance, acceptance)
 }
 
+/// Why the adviser would have played something else, where the two moves say
+/// so before any number does.
+fn by_the_moves(played: Action, advised: Action) -> Option<Reason> {
+    match (played, advised) {
+        (_, Action::Tsumo) => Some(Reason::Win),
+        (Action::Discard(ours), Action::Riichi(theirs)) if ours == theirs => Some(Reason::Riichi),
+        (Action::Riichi(ours), Action::Discard(theirs)) if ours == theirs => Some(Reason::NoRiichi),
+        _ => None,
+    }
+}
+
 /// Judges one decision. `hand` is the position as it stood before the move,
 /// and `played` is what was done from it.
 pub fn judge(hand: &Hand, played: Action, adviser: &mut Bot) -> Note {
@@ -200,6 +226,8 @@ pub fn judge(hand: &Hand, played: Action, adviser: &mut Bot) -> Note {
 
     let reason = if played == advised {
         Reason::Agreed
+    } else if let Some(reason) = by_the_moves(played, advised) {
+        reason
     } else if shanten_advised < shanten_played {
         Reason::Shape
     } else if danger_played == Danger::Live && danger_advised == Danger::Safe {
@@ -333,6 +361,70 @@ mod tests {
         assert_eq!(note.reason, Reason::Acceptance);
     }
 
+    /// East to act on `hand`, which holds `drawn`, the tile just drawn.
+    fn east_to_act(hand: &str, drawn: &str) -> Hand {
+        let mut dealt = Hand::deal(
+            &mut Rng::from_seed(20260903),
+            Wind::East,
+            1,
+            0,
+            0,
+            [30000; 4],
+        );
+        dealt.players[0].hand = hand.parse().unwrap();
+        dealt.drawn = Some(drawn.parse().unwrap());
+        dealt.phase = Phase::Act;
+        dealt.turn = Wind::East;
+        dealt
+    }
+
+    /// A self-draw passed up is named as the win it was, whatever was done
+    /// instead, and not as a tile that left the hand further from complete.
+    #[test]
+    fn a_self_draw_passed_up_is_named_as_a_win() {
+        let hand = east_to_act("123456789m11p234p", "4p");
+        for thrown in ["4p", "1p", "9m"] {
+            let played = Action::Discard(thrown.parse().unwrap());
+            let note = judge(&hand, played, &mut Bot::new(1));
+            assert_eq!(note.advised, Action::Tsumo, "{thrown}");
+            assert_eq!(note.reason, Reason::Win, "{thrown}");
+            assert!(!note.reason.compares(), "a win leaves no hand to compare");
+        }
+        let taken = judge(&hand, Action::Tsumo, &mut Bot::new(1));
+        assert_eq!(taken.reason, Reason::Agreed);
+    }
+
+    /// The same tile with a riichi and without leaves the same hand, so the
+    /// note names the riichi, and which way, rather than weigh the tile
+    /// against itself. Another tile is judged by the numbers as before.
+    #[test]
+    fn the_same_tile_is_told_apart_by_the_riichi_alone() {
+        let hand = east_to_act("123456789m11p23p9s", "9s");
+        let [nine, one]: [Tile; 2] = ["9s", "1p"].map(|tile| tile.parse().unwrap());
+        let note = judge(&hand, Action::Discard(nine), &mut Bot::new(1));
+        assert_eq!(note.advised, Action::Riichi(nine));
+        assert_eq!(note.reason, Reason::Riichi);
+        assert!(!note.reason.compares());
+        assert_eq!(
+            (note.shanten_played, note.acceptance_played),
+            (note.shanten_advised, note.acceptance_advised)
+        );
+        // This adviser declares whenever it may, so the other way round is
+        // read from the two moves alone.
+        assert_eq!(
+            by_the_moves(Action::Riichi(nine), Action::Discard(nine)),
+            Some(Reason::NoRiichi)
+        );
+        for (played, advised) in [
+            (Action::Discard(one), Action::Riichi(nine)),
+            (Action::Riichi(one), Action::Riichi(nine)),
+            (Action::ConcealedKan(nine), Action::Discard(nine)),
+            (Action::ExtendedKan(nine), Action::ConcealedKan(one)),
+        ] {
+            assert_eq!(by_the_moves(played, advised), None);
+        }
+    }
+
     /// With somebody waiting on a declared riichi, a tile that is already
     /// through cannot deal in and a fresh one can. Throwing the fresh one
     /// when the safe one was there is named as a defence note.
@@ -418,6 +510,9 @@ mod tests {
     fn every_reason_reads_as_a_sentence() {
         for reason in [
             Reason::Agreed,
+            Reason::Win,
+            Reason::Riichi,
+            Reason::NoRiichi,
             Reason::Shape,
             Reason::Acceptance,
             Reason::Defence,

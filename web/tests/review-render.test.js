@@ -4,12 +4,16 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { parse } from 'svelte/compiler';
 import { render } from 'svelte/server';
+import init, { Game } from '../src/wasm/riichi.js';
 import { readBeliefs } from '../src/lib/beliefs.js';
 import { Asking } from '../src/lib/game-review.js';
 import { anyGate, countedBatches } from '../src/lib/review-insight-policy.js';
+import { MatchSession } from '../src/lib/session.js';
 import { reviewFallbackNote } from '../src/lib/ui.js';
 import { componentLoader } from './fixtures/load-component.js';
 import { text } from './fixtures/markup-text.js';
+
+await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
 
 // Render the production components, substituting only the browser-only
 // policy worker (SSR never executes the analysis effect).
@@ -32,6 +36,37 @@ test('a missed ron shows the offered tile and responder advice without invented 
   assert.match(html, /wins on the discard/);
   assert.match(html, /the adviser would take the available win/);
   assert.doesNotMatch(html, /<table|Hand left|Tiles that improve it/);
+});
+
+test('a self-draw win passed up is explained as a missed ron is, and a riichi left undeclared on the same tile as that, with no table beside either', () => {
+  // The engine's own notes of a hand whose player follows Club, but throws
+  // on past a self-draw win, and throws a riichi's tile undeclared.
+  const match = new MatchSession(Game, 1, 'club');
+  let notes;
+  try {
+    match.advance(false);
+    while (!match.engine.hand_is_over()) {
+      const advised = match.engine.agent_pick('club');
+      const thrown = { tsumo: match.view.seats[0].drawn, riichi: advised.tile }[advised.kind];
+      match.apply({ type: 'choose', kind: thrown ? 'discard' : advised.kind, tile: thrown ?? advised.tile ?? null });
+      match.advance(false);
+    }
+    notes = match.engine.review();
+  } finally { match.dispose(); }
+  const differing = notes.filter(note => !note.agreed);
+  const won = differing.filter(note => note.advised === 'wins by self-draw');
+  const silent = differing.filter(note => note.advised === `declares riichi on ${note.played.replace('discards ', '')}`);
+  assert.ok(won.length && silent.length, JSON.stringify(differing.map(note => [note.played, note.advised])));
+  for (const [kind, reason] of [[won, 'the adviser would take the available win'], [silent, 'the adviser would declare riichi']]) {
+    for (const note of kind) {
+      const html = review([note]);
+      assert.match(html, new RegExp(`<p class="why[^"]*">${reason}</p>`), note.advised);
+      assert.doesNotMatch(html, /<table|Hand left/, note.advised);
+    }
+  }
+  // Two different tiles are weighed by the numbers as before.
+  const other = differing.find(note => !won.includes(note) && !silent.includes(note));
+  assert.match(review([other]), /<table/);
 });
 
 test('turn action reviews retain their readiness and improvement comparisons', () => {

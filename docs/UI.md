@@ -520,6 +520,13 @@ rules do, under "by rule": "In South 4, the last hand, Trained AI skips riichi
 where every win keeps it first or none could lift it off last, and declines a
 win that would leave it last."
 
+With Club as the adviser, a decision where the player chose otherwise gives
+Club's reason and, for a turn, a table of what each of the two moves left.
+Where Club would have won, or would have declared riichi on the very tile the
+player threw, the reason says that and nothing else ("the adviser would take
+the available win", "the adviser would declare riichi"), with no table: a win
+leaves no hand to compare, and the same tile leaves the same one.
+
 A decision with one legal move, as every discard after a riichi is, was no
 choice. Its line says **Only move** in place of an adviser's answer, whichever
 adviser reviews and whether or not the answers are kept back, and it is left
