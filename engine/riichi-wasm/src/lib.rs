@@ -1313,10 +1313,10 @@ impl Game {
 
     /// The hands laid open at an exhaustive draw, in the order the outcome
     /// names them: every waiting player's, the viewer's own among them, since
-    /// a player in riichi and one who is paid for waiting must show their
-    /// hand (EMA section 3.4.2). None at any other time: no hand is told
-    /// while it is played, and after a win only the winners show theirs,
-    /// which the outcome holds.
+    /// those in riichi and those who announce tenpai, as every waiting hand
+    /// here does, reveal theirs (EMA section 3.4.2). None at any other
+    /// time: no hand is told while it is played, and after a win only the
+    /// winners show theirs, which the outcome holds.
     ///
     /// Not a part of `view`: a saved match is compared with its view word for
     /// word as it is restored, so anything new there would refuse the matches

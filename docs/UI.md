@@ -208,7 +208,7 @@ to eligible winners. A zero ura-dora bonus still shows the revealed indicators;
 a yakuman result explains that dora do not add to its value.
 
 At an exhaustive draw every waiting player's hand is laid open, as the rules
-have a player in riichi and one who is paid for waiting do (EMA section 3.4.2).
+have those in riichi and those who announce tenpai do (EMA section 3.4.2).
 The result shows each under its seat's wind, or You, with its called sets beside
 it and what it was waiting on, and the table turns those hands face up in their
 seats, where the others stay face down; Watch's result shows them too. On a

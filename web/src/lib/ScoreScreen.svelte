@@ -332,9 +332,12 @@
      wide as the result leaves room for, up to the winning hand's size: a
      small tile is 0.62 of --tile-width, and 26 pixels are the twelve gaps
      and two to spare. Called sets that do not fit beside them go under them,
-     set by set. */
+     set by set. A browser without container units keeps the winning hand's
+     size, and wraps as that does. */
   .open-hand { container-type: inline-size; gap: 6px; }
-  .open-hand .tiles { --tile-width: min(46px, calc((100cqi - 26px) / 8.06)); }
+  @supports (width: 1cqi) {
+    .open-hand .tiles { --tile-width: min(46px, calc((100cqi - 26px) / 8.06)); }
+  }
   .open-hand .win-heading { justify-content: flex-start; align-items: center; }
   .win-heading .waits { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: .8rem; opacity: 1; }
   .gap { width: 12px; }

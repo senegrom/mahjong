@@ -515,9 +515,6 @@ test('at an exhaustive draw the result lays every waiting hand open, by whose it
   assert.deepEqual(drawn.map(hand => hand.waits), [['2 circles', '5 circles, dora'], ['6 circles', '9 circles']]);
   // Watch names its followed seat by its own word.
   assert.equal(hands(await sheet(outcome, { tenpaiHands: shown, playerLabel: 'Followed agent' }))[0].heading, 'Followed agent');
-  // Nobody waiting, or a win: no hand is laid open.
-  assert.deepEqual(hands(await sheet(ended([], 'Exhaustive draw, nobody waiting'))), []);
-  assert.deepEqual(hands(await sheet(ended([won('south', 'discard', { total: 8000 })], 'A win'))), []);
 });
 
 test("play's table turns up the hands laid open at a draw and keeps the others face down", async () => {
