@@ -163,6 +163,8 @@ export interface PlayerHandProps {
   note?: string;
   /** Whether the arrow keys mark a tile and preview its discard. */
   keys?: boolean;
+  /** Whether the hand is tapped with a finger rather than pressed with a mouse. */
+  touch?: boolean;
   /** A review's words over each tile, by its place in the hand, such as
    * ['You', 'AI'], a line kept for them on every tile; null, as in play, for none. */
   tags?: string[][] | null;

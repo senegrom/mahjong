@@ -18,7 +18,7 @@
   let {
     view, engine, closed, hints, busy, blocked, discardChoices, confirmDiscards, picked, selected,
     canDiscard, selectTile, syncHandFocus, handElement = $bindable(null), controls = null,
-    handLabel = 'your tiles', listed = false, note = '', tags = null, keys = false,
+    handLabel = 'your tiles', listed = false, note = '', tags = null, keys = false, touch = false,
   }: PlayerHandProps = $props();
   let me = $derived(view?.seats[0]);
   let handTiles = $derived(me ? [...me.hand, ...(me.drawn ? [me.drawn] : [])] : []);
@@ -42,6 +42,11 @@
   // are on.
   let readyWords = $derived(confirmDiscards ? 'Select a discard to see its waits'
     : keys ? `${shapeWords(0)}: the arrow keys show each discard's waits` : shapeWords(0));
+  // A selected tile is thrown by a second press on it. The button that says so
+  // too comes after the seat's discards, below the screen of a phone or of a
+  // tablet held sideways; this line is in sight wherever the hand is.
+  let again = $derived(confirmDiscards && myTurn && selected !== null && previewTile
+    ? `${touch ? 'Tap' : 'Press'} again to discard ${tileWords(previewTile)}` : '');
   // Marked for as long as it lasts, and said once as it begins.
   let furiten = $derived(hints && view?.furiten && view.phase !== 'over');
 </script>
@@ -59,17 +64,18 @@
       <span class="hint">
         {#if !discardHint && view.shanten < 0}{shapeWords(view.shanten)}
         {:else if displayWaits.length}
-          {discardHint ? `After discarding ${tileWords(previewTile)}, waiting on` : me.riichi || !me.drawn ? 'Waiting on' : 'Wait before this draw:'}
+          {discardHint ? (again ? `${again} and wait on` : `After discarding ${tileWords(previewTile)}, waiting on`) : me.riichi || !me.drawn ? 'Waiting on' : 'Wait before this draw:'}
           {#each displayWaits as wait, index (index)}
             <span class="wait"><Tile tile={wait} size="tiny" dora={shownDora.includes(wait)} /><span class="remaining" class:none={displayLeft[index] === 0} role="img" aria-label="{displayLeft[index]} unseen">{displayLeft[index]}</span></span>
           {/each}
         {:else if (discardHint?.shanten ?? view.shanten) === 0}
           {readyWords}
         {:else}
-          {#if discardHint}After discarding {tileWords(previewTile)}: {/if}
+          {#if discardHint}{again || `After discarding ${tileWords(previewTile)}`}: {/if}
           {shapeWords(discardHint?.shanten ?? view.shanten)}
         {/if}
       </span>
+    {:else if again}<span class="hint">{again}</span>
     {/if}
   </header>
   {#if hints && (safeCount || view.dora.length)}

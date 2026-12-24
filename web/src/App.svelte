@@ -693,12 +693,18 @@
   // answer at once the next turn's tile is in its place before the second
   // press of a double click lands, which is let go (repeatedClick). With
   // confirmation the first press only selects, and a second on the same tile
-  // is how it is thrown.
-  function selectTile(tile, index, event) {
+  // is how it is thrown. The line over the hand grows a row as it shows what
+  // the hand would wait on, so the page moves by as much: the tile stays under
+  // the finger, and the choices where they were.
+  async function selectTile(tile, index, event) {
     if (!canDiscard(tile) || (!confirmDiscards && repeatedClick(event))) return;
     picked = null;
-    if (confirmDiscards && selected !== index) selected = index;
-    else discard(tile, pressedByKeyboard(event));
+    if (!confirmDiscards || selected === index) { discard(tile, pressedByKeyboard(event)); return; }
+    const top = handElement?.getBoundingClientRect().top;
+    selected = index;
+    await tick();
+    const moved = handElement ? handElement.getBoundingClientRect().top - top : 0;
+    if (moved) window.scrollBy({ top: moved, behavior: 'instant' });
   }
 
   // The confirmation's two buttons go as either is pressed. Where one of
@@ -730,7 +736,9 @@
     const index = tile ? Number(tile.dataset.handIndex) : null;
     if (picked !== null) picked = index;
     // Native Tab navigation must not leave a confirmation for a different tile.
-    if (selected !== null && selected !== index) selected = null;
+    // A press moves focus too, before it selects its own tile: a selection that
+    // went first would move the hand, and the press would land beside its tile.
+    if (selected !== null && selected !== index && event.target.matches(':focus-visible')) selected = null;
   }
 
   async function onKey(event) {
@@ -1154,7 +1162,7 @@
 
       <div class="play-area" class:ended={view.phase === 'over' || Boolean(standings)}>
         <PlayerHand {view} engine={session?.engine} closed={session?.closed ?? false}
-          {hints} keys={shortcuts && !touch} {busy} blocked={Boolean(failure || saveConflict)} {discardChoices} {confirmDiscards} {picked} {selected}
+          {hints} {touch} keys={shortcuts && !touch} {busy} blocked={Boolean(failure || saveConflict)} {discardChoices} {confirmDiscards} {picked} {selected}
           {canDiscard} {selectTile} {syncHandFocus} bind:handElement controls={choicesInSeat ? controls : null} />
 
         {#if !choicesInSeat}{@render controls()}{/if}

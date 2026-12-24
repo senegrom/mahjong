@@ -787,6 +787,18 @@ try {
         const buttons=await page.$$eval('.controls button',ns=>ns.map(n=>{const r=n.getBoundingClientRect();return {width:r.width,left:r.left,right:r.right};}));
         assert.ok(buttons.every(r=>r.left>=0&&r.right<=width+1),JSON.stringify(buttons));
         await shot(page,`review2-${name}-${width}x${height}`);noErrors(page);
+        // With larger text a digit cut off would be another amount. A change of
+        // style eases for a frame or two (app.css), so each size is measured
+        // once nothing eases any more.
+        if(name==='standings'&&width<=390) for(const text of ['150%','200%']) {
+          await page.evaluate(text=>{document.documentElement.style.fontSize=text;},text);
+          await page.waitForFunction(()=>!document.getAnimations().some(animation=>animation instanceof CSSTransition));
+          assert.deepEqual(await page.$$eval('.standings td.number',ns=>ns.filter(n=>{
+            const words=document.createRange();words.selectNodeContents(n);
+            const said=words.getBoundingClientRect(),cell=n.getBoundingClientRect();
+            return said.left<cell.left-1||said.right>cell.right+1||said.right>n.closest('.standings').getBoundingClientRect().right;
+          }).map(n=>n.textContent)),[],`digits cut with the text at ${text}`);
+        }
       });
     }
   }

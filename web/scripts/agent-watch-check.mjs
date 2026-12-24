@@ -377,6 +377,36 @@ try {
   // steps aside, and its chip, after the standings' buttons, brings it back
   // with focus. Pressed by a mouse or a finger, the page asks for no scroll,
   // and on a phone the result stays up and the page where it was.
+  await check('a hand after the first is played on the screen, controls, round and followed hand', async () => {
+    // Where the result is no sheet, the page has gone down to it by then.
+    for (const [width, height] of [[1366, 650], [1080, 740], [844, 390]]) {
+      const page = await open(23, width, { height, touch: width < 1300 });
+      await page.evaluate(async () => {
+        const button = () => document.querySelector('.watch-controls > button'), over = () => Boolean(document.querySelector('.agent-watch .screen'));
+        for (const started = performance.now(); !over();) {
+          if (performance.now() - started > 60000) throw new Error('the first hand does not end');
+          if (!button().disabled) button().click();
+          await new Promise(done => setTimeout(done, 1));
+        }
+      });
+      await page.waitForFunction(() => document.activeElement?.matches('.agent-watch .screen'));
+      await page.$eval('.agent-watch .screen .buttons .primary', button => button.click());
+      const where = () => page.evaluate(() => {
+        const box = query => document.querySelector(query)?.getBoundingClientRect(), bar = document.querySelector('.bar');
+        const roof = getComputedStyle(bar).position === 'sticky' ? bar.getBoundingClientRect().bottom : 0;
+        return { result: Boolean(document.querySelector('.agent-watch .screen')), waiting: document.querySelector('.watch-controls > button').disabled,
+          top: Math.round(box('.watch-controls').top - roof), round: Math.round(box('.watch-round').top - roof), foot: Math.round(innerHeight - box('.agent-watch .hand').bottom) };
+      });
+      let now;
+      for (const started = Date.now(); Date.now() - started < 15000; await new Promise(done => setTimeout(done, 50))) {
+        now = await where();
+        if (!now.result && !now.waiting && now.top >= 0 && now.foot >= 0) break;
+      }
+      assert.ok(!now.result && now.top >= 0 && now.round >= 0 && now.foot >= 0, `${width}x${height}: ${JSON.stringify(now)}`);
+      assert.deepEqual(page.problems, []);
+    }
+  });
+
   await check('Next hand on a watched game\'s last hand hands focus to the standings, and moves the page only for a keyboard', async () => {
     // How many presses of the controls' button bring the game to its last
     // hand's result, counted on a copy that plays the same game.

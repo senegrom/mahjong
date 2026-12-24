@@ -33,10 +33,10 @@ const calling = fixture(1, opening.slice(0, 4)), riichi = fixture(31, [['riichi'
 const server = createServer(createFixtureHandler({ root: dist, headers: { 'Cache-Control': 'no-store' } }));
 const { check, openContext, report } = browserChecks();
 let browser;
-async function open(f, width = 1100, height = 900) {
+async function open(f, width = 1100, height = 900, touch = width < 600) {
   const p = await (await openContext(browser)).newPage(); p.problems = [];
   p.on('pageerror', error => p.problems.push(error.message));
-  await p.setViewport({ width, height, hasTouch:width < 600, isMobile:width < 600, deviceScaleFactor:1 });
+  await p.setViewport({ width, height, hasTouch:touch, isMobile:touch, deviceScaleFactor:1 });
   await p.emulateMediaFeatures([{ name:'prefers-reduced-motion', value:'reduce' }]);
   await p.evaluateOnNewDocument((key, settings, snapshot) => {
     localStorage.setItem(key, JSON.stringify(snapshot));
@@ -79,12 +79,12 @@ try {
     for (const [tile, expected] of [['2z',['green dragon']], ['6z',['south wind']], ['7m',[]], ['2z',['green dragon']]]) {
       await p.click(`.hand button[data-tile="${tile}"]`);
       assert.deepEqual(await waits(p), expected);
-      assert.match(await p.$eval('.hint', el => el.textContent), /After discarding/i);
+      assert.match(await p.$eval('.hint', el => el.textContent), /Press again to discard/);
       if (tile === '7m') assert.match(await p.$eval('.hint', el => el.textContent), /1 tile from a wait/);
       assert.equal(await saved(p), before);
     }
     await p.keyboard.press('Escape');
-    assert.doesNotMatch(await p.$eval('.hint', el => el.textContent), /After discarding/i);
+    assert.doesNotMatch(await p.$eval('.hint', el => el.textContent), /to discard|After discarding/i);
     await assertRings(p, closed.expected);
   });
   await check('keyboard selection and native Tab preview the same focused discard', async () => {
@@ -116,6 +116,9 @@ try {
     assert.equal(drawn.ringed, false); assert.match(drawn.label, /just drawn/);
     const c = await open(closed); await openPanel(c, '.options summary'); await c.click('.option-fields input');
     assert.equal(await c.$('[data-readiness]'), null); assert.equal(await c.$('.hint'), null);
+    // How a selected tile is thrown is no hint about the hand.
+    await c.click('.hand [data-tile="2z"]'); assert.equal(await c.$eval('.hint', el => el.textContent.trim()), 'Press again to discard south wind');
+    await c.keyboard.press('Escape'); assert.equal(await c.$('.hint'), null);
     assert.equal(await c.$eval('.hand .hand-tile[data-hand-drawn=true]', el => getComputedStyle(el).marginInlineStart), '18px');
     await c.click('.option-fields input'); await assertRings(c, closed.expected);
   });
@@ -127,6 +130,26 @@ try {
     await assertRings(p, next.expected);
     assert.doesNotMatch(await p.$eval('.hint', el => el.textContent), /After discarding/);
   });
+  // The button under the seat's discards is below these screens, so the line
+  // over the hand says how a tile is thrown; it grows a row for the waits, and
+  // the page moves with it.
+  for (const [width, height] of [[390,664],[1080,740]]) {
+    await check(`a tapped tile says how it is thrown, stays under the finger and leaves Riichi in its place at ${width}x${height}`, async () => {
+      const p = await open(closed, width, height, true), before = await saved(p);
+      const place = () => p.evaluate(() => { const box = q => document.querySelector(q).getBoundingClientRect(); const whole = b => b.top >= 0 && b.bottom <= innerHeight;
+        return { hand:box('.hand').top, riichi:whole(box('[data-choice=riichi]')), line:whole(box('.hint')), words:document.querySelector('.hint').textContent.trim() }; });
+      const tap = async tile => { const at = await p.$eval(`.hand button[data-tile="${tile}"]`, el => { const b = el.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }); await p.touchscreen.tap(...at); return at; };
+      await p.$eval('[data-choice=riichi]', el => el.scrollIntoView({ block:'end' })); const at = await place(); assert.ok(at.riichi);
+      for (const tile of ['2z', '7m', '6z']) {
+        await tap(tile); await p.waitForSelector(`.hand button[data-tile="${tile}"][aria-pressed=true]`);
+        const now = await place(); assert.match(now.words, /^Tap again to discard/); assert.ok(now.line, 'the line is on the screen'); assert.ok(now.riichi, `Riichi with ${tile} selected`);
+        assert.ok(Math.abs(now.hand - at.hand) <= 1, `the hand moved from ${at.hand} to ${now.hand}`);
+      }
+      assert.equal(await saved(p), before);
+      await tap('6z'); await p.waitForFunction((key, was) => localStorage.getItem(key) !== was, {}, SAVE_KEY, before);
+      assert.equal(JSON.parse(await saved(p)).commands.at(-1).tile, '6z'); assert.deepEqual(p.problems, []);
+    });
+  }
   for (const [width, height] of [[320,568],[375,667],[390,844],[568,320],[844,390],[1440,1000]]) {
     await check(`separate drawn tile retains equal size and fits ${width}x${height}`, async () => {
       for (const f of [closed, openHand]) {
