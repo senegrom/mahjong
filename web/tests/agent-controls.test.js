@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { parse } from 'svelte/compiler';
 import { emptyPosition, firstTurnsLeft, withCount, withoutStaleDraw } from '../src/lib/physical-position.js';
 import { pressedMove } from '../src/lib/action-weights.js';
+import { repeatedClick } from '../src/lib/ui.js';
 
 function component(path) {
   const source = readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -335,7 +336,7 @@ test("a guided step hands focus on to the next prompt's heading, and a refused o
   const landed = [], heading = { name: 'the prompt heading' };
   const state = { closed: false, promptHeading: null, taken: true, act: () => state.taken,
     // The next prompt, and its heading, are drawn by the time the tick is over.
-    tick: async () => { state.promptHeading = heading; }, land: (...where) => landed.push(where) };
+    tick: async () => { state.promptHeading = heading; }, land: (...where) => landed.push(where), repeatedClick };
   const step = vm.runInContext(`${written('arrive')}\n${written('step')}\nstep`, vm.createContext(state));
   const settled = () => new Promise(resolve => setImmediate(resolve));
   // A tap moves the page to show the heading as a keyboard's press does:
@@ -350,8 +351,15 @@ test("a guided step hands focus on to the next prompt's heading, and a refused o
   state.taken = true; state.closed = true;
   step({ type: 'hand' }, { detail: 0 }); await settled();
   assert.equal(landed.length, 2);
+  // A double click's second press would answer the prompt its first has
+  // brought, and is let go, but for one a dialog was just answered for.
+  const events = []; state.closed = false; state.act = event => { events.push(event.type); return true; };
+  assert.deepEqual([step({ type: 'indicator' }, { detail: 1 }), step({ type: 'draw' }, { detail: 2 }), step({ type: 'finish' }, { detail: 2 }, true)], [true, false, true]);
+  assert.deepEqual(events, ['indicator', 'finish']); await settled();
   // Every press that takes a step goes through it, with its click.
-  assert.doesNotMatch(guided.source.slice(guided.ast.instance.end), /\bact\(/);
+  const markup = guided.source.slice(guided.ast.instance.end);
+  assert.doesNotMatch(markup, /\bact\(/);
+  assert.equal((markup.match(/\bstep\(/g) ?? []).length, (markup.match(/\}, press(?:, true)?\)/g) ?? []).length);
   assert.equal((guided.source.match(/<h3 tabindex="-1" bind:this=\{promptHeading\}>/g) ?? []).length,
     (guided.source.match(/<h3[ >]/g) ?? []).length, 'every prompt heading can take focus');
 });
@@ -395,7 +403,7 @@ test('a refused correction is said by the guide, and goes with a step, an Undo o
   const written = name => at(find(ast.instance, node => node.type === 'FunctionDeclaration' && node.id?.name === name));
   const shown = [], state = { blocked: false, fixPlace: 1, fixWhich: '', fixChii: null, fixRefusal: null, fixLine: { scrollIntoView(how) { shown.push(how.block); } },
     position: { indicators: [], players: [{}, { discards: [{ tile: '9m' }] }] }, game: { log: ['one', 'two'] }, snapshot: () => state.game, validate: null, settle_physical: null,
-    choicesOf: null, tick: async () => {}, guidedEvent() { throw new Error('Undo to enter the discard on offer again'); } };
+    choicesOf: null, tick: async () => {}, repeatedClick, guidedEvent() { throw new Error('Undo to enter the discard on offer again'); } };
   const context = vm.createContext(state), correct = vm.runInContext(`${written('refuseFix')}\n${written('correct')}\ncorrect`, context);
   const settled = () => new Promise(resolve => setImmediate(resolve)), said = () => state.fixRefusal && [state.fixRefusal.at, state.fixRefusal.words];
   // The palette is told nothing: its own line stayed until it was pressed again.
@@ -403,6 +411,9 @@ test('a refused correction is said by the guide, and goes with a step, an Undo o
   assert.deepEqual(said(), ['tile', 'Choose the tile to correct first']);
   state.fixWhich = '0'; correct('9p'); await settled();
   assert.deepEqual([said(), shown], [['tile', 'Undo to enter the discard on offer again'], ['nearest', 'nearest']]);
+  // The second press of a double click asks for nothing under a correction just taken.
+  Object.assign(state, { fixRefusal: null, fixWhich: '' }); correct('9p', { detail: 2 }); await settled();
+  assert.equal(said(), null); state.fixWhich = '0'; correct('9p', { detail: 1 }); await settled();
   // What it hangs on: the steps taken, Where and Which.
   const key = find(ast.instance, node => node.type === 'VariableDeclarator' && node.id.name === 'fixKey').init.arguments[0];
   const now = () => vm.runInContext(at(key), context), first = now();

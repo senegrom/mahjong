@@ -301,7 +301,9 @@ where nothing takes a pressed button's place. Space presses as it is let go,
 once. A double click presses once too: its second press is let go where the
 first has already acted, since the next decision is drawn where the last one
 was (on a tile only while Select before discarding is off; with it on, a second
-press on the selected tile is how it is thrown). The browser tells a double
+press on the selected tile is how it is thrown). A guided game's prompts do the
+same; a list of tiles stays where it is, and there two quick presses on one are
+two of it. The browser tells a double
 click by its second press alone, so two deliberate presses at the same spot
 inside the system's double-click time are one press too: throwing the drawn
 tile turn after turn against Club, the second turn's press is let go and must

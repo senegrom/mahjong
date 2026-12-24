@@ -8,7 +8,7 @@
   import { PhysicalStore } from './physical-store.js';
   import { borrowedRiichi, emptyGuided, endsGame, guidedEvent, editGuided, undoGuided, GUIDED_FORMAT, parseGuided, visibleCounts, doraTiles, viewMelds } from './guided-game.js';
   import { TILE_TYPES, WINDS, sequenceWords, tileWords } from './tiles.js';
-  import { land, points, waitingNote, wheelMovesPage } from './ui.js';
+  import { land, points, repeatedClick, waitingNote, wheelMovesPage } from './ui.js';
   import TileEntry from './TileEntry.svelte';
   import Tile from './Tile.svelte';
   import HandTile from './HandTile.svelte';
@@ -158,8 +158,11 @@
   }
   /** One table event from a press: whether it was taken, and focus then on
    * the prompt it leads to. A refused one leaves focus where it was pressed,
-   * and brings the line that says why into view (refuse). */
-  function step(event) {
+   * and brings the line that says why into view (refuse). The second press of
+   * a double click is let go: the first has put the next prompt there, whose
+   * tile or button it would press. Not where a dialog has just been answered. */
+  function step(event, press, answered = false) {
+    if (!answered && repeatedClick(press)) return false;
     const taken = act(event);
     if (taken) void arrive();
     return taken;
@@ -179,7 +182,7 @@
     if (blocked || !source || key !== decisionKey()) return;
     if (confirm && !window.confirm(`Record this physical move: ${choice.label}?`)) return;
     if (closed || blocked || source !== analysis || key !== decisionKey()) return;
-    step({ type: 'choice', choice, choices: JSON.parse(JSON.stringify([...source.choices, ...borrowed])) }, press);
+    step({ type: 'choice', choice, choices: JSON.parse(JSON.stringify([...source.choices, ...borrowed])) }, press, confirm);
   }
   function undo() {
     // A result undone to is drawn anew from what was typed for it.
@@ -211,9 +214,10 @@
       fixWhich = ''; fixSelect?.focus({ preventScroll: true });
     } catch (error) { void refuseFix(error, 'riichi'); }
   }
-  // Focus stays on the palette, which the correction leaves in place.
-  function correct(tile) {
-    if (blocked) return;
+  // Focus stays on the palette, which the correction leaves in place; a double
+  // click's second press corrects nothing more (step).
+  function correct(tile, press) {
+    if (blocked || repeatedClick(press)) return;
     const which = Number(fixWhich), event = fixPlace === 'hand'
       ? fixWhich === 'drawn' ? { type: 'correct', from: position.drawn, tile, drawn: true } : { type: 'correct', from: fixWhich, tile }
       : fixPlace === 'dora' ? { type: 'correct', indicator: which, from: position.indicators[which], tile }
@@ -250,7 +254,7 @@
     const on = resultKind === 'Ron' && position.phase === 'call' && position.pending
       ? ` on ${WINDS[position.turn]}'s ${position.pending_kind === 'discard' ? '' : 'kan of the '}${tileWords(position.pending)}` : '';
     if (window.confirm(`Finish this hand: ${result}${on}?`)) step({ type: 'finish', result,
-      kind: resultKind === 'Exhaustive draw' ? 'draw' : resultKind === 'Other hand end' ? 'manual' : resultKind.toLowerCase(), winner: resultSeat }, press);
+      kind: resultKind === 'Exhaustive draw' ? 'draw' : resultKind === 'Other hand end' ? 'manual' : resultKind.toLowerCase(), winner: resultSeat }, press, true);
   }
   onDestroy(() => { closed = true; adviser.cancel(); loadedStore?.close(); });
 </script>
@@ -340,7 +344,7 @@
         <p class="eyebrow">Hand complete</p><h3 tabindex="-1" bind:this={promptHeading}>{state.result || 'Hand finished'}</h3>
         {#if state.ending && state.ending.kind !== 'manual'}
           {#key `${loads} ${JSON.stringify(state.ending)}`}<GuidedResult {state} onsettle={(input, press) => step({ type: 'settle', input }, press)} onnext={(repeat, press) => step({ type: 'next-hand', repeat }, press)}
-            onmanual={press => { if (window.confirm('End this hand without a settlement? You type the points yourself.')) step({ type: 'finish', kind: 'manual', result: 'Other hand end' }, press); }}
+            onmanual={press => { if (window.confirm('End this hand without a settlement? You type the points yourself.')) step({ type: 'finish', kind: 'manual', result: 'Other hand end' }, press, true); }}
             ondraft={draft => edit(s => { s.draft = draft; })} />{/key}
         {:else}
           <p>This is a legacy or manually adjudicated hand end. Automatic scoring has not been applied.</p>
