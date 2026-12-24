@@ -206,7 +206,9 @@ other projects on the same GitHub Pages origin are untouched.
 The service worker responds cache-first and caches neither unknown URLs nor
 error responses. A page whose own saved copy is lost while a newer version is
 published is loaded as the server has it. Equal content is stored once,
-including unchanged files across application updates. The runtime is served from
+including unchanged files across application updates. A version's files go as the
+next one takes over, or at the takeover after that where a still newer version
+is being saved or waits meanwhile. The runtime is served from
 a folder named by a hash of its files (`ort/<hash>/`), so no address ever holds
 two versions' bytes in a browser, CDN or service-worker cache. A version
 whose runtime was never saved cannot fetch it once a later deploy has removed

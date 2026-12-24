@@ -87,6 +87,22 @@ test('the active worker keeps its network and the previous one, pruning after a 
   }
 });
 
+test('a version that takes over while a newer one is saved or waits leaves it every file', async () => {
+  const caches = cacheStorageFixture();
+  const first = worker(caches, 1); await first.install(); await first.activate();
+  const second = worker(caches, 2); await second.install();
+  const third = worker(caches, 3); await third.install();
+  const ready = async w => (await w.status()).coreReady;
+  for (const state of ['installing', 'waiting']) {
+    Object.assign(second.registration, { installing: null, waiting: null, [state]: {} });
+    await second.activate();
+    assert.equal(await ready(second), true, state); assert.equal(await ready(third), true, state);
+  }
+  // With nothing newer on its way, only its own files stay.
+  await third.activate();
+  assert.deepEqual([await ready(first), await ready(second), await ready(third)], [false, false, true]);
+});
+
 test('a network saved while its version waits becomes current at activation', async () => {
   const caches = cacheStorageFixture(), cache = await caches.open(networkCacheName(scope));
   for (const n of [1, 2]) { const w = worker(caches, n); await w.install(); await w.activate(); await w.download(); }
