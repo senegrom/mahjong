@@ -1712,7 +1712,7 @@ try {
     assert.deepEqual(page.errors, []);
   });
 
-  await cases.check("the review's own buttons hand focus on as they change, by keyboard", async () => {
+  await cases.check("the review's own buttons hand focus on as they change, by keyboard, Enter held down on a hand's Review too, and the hand pressed says that it is next", async () => {
     const page = await openPage(1100, 900);
     await page.click('.standings [data-review-game]');
     const focused = selector => page.waitForFunction(selector => document.activeElement?.matches(selector), { timeout: 15000 }, selector);
@@ -1729,10 +1729,25 @@ try {
     // focus goes to the hand's name, beside where the button was.
     await openList(page);
     await page.waitForSelector('[data-review-index] [data-review-hand]');
-    const hand = await page.$eval('[data-review-index] [data-review-hand]', button => button.dataset.reviewHand);
+    const hand = await page.$eval('[data-review-index] [data-review-hand]', button => button.dataset.reviewHand), place = await stepText(page);
+    assert.notEqual(place, placeOf(hands[hand], 0), 'a hand that is not on show');
     await page.focus(`[data-review-index] [data-review-hand="${hand}"]`);
-    await page.keyboard.press('Enter');
+    // Held down, Enter does not go on to press the name, which goes to the hand.
+    await page.keyboard.down('Enter');
     await focused(`[data-review-index] [data-hand-row="${hand}"]`);
+    await page.keyboard.down('Enter');
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await settle(page);
+    assert.equal(await stepText(page), place, 'a held Enter reviews the hand and goes nowhere');
+    // Another hand's Review, pressed while that one is under review: it says
+    // that it is next, and focus stays beside it.
+    const then = await page.$eval('[data-review-index] [data-review-hand]:not(:disabled)', button => button.dataset.reviewHand);
+    await page.focus(`[data-review-index] [data-review-hand="${then}"]`);
+    await page.keyboard.press('Enter');
+    await focused(`[data-review-index] [data-hand-row="${then}"]`);
+    const said = await page.$eval(`[data-review-index] [data-hand="${then}"]`, item => ({ status: item.dataset.status, state: item.querySelector('.state')?.textContent }));
+    assert.ok(said.status !== 'waiting' || / next$/.test(said.state), JSON.stringify(said));
     assert.deepEqual(page.errors, []);
   });
 

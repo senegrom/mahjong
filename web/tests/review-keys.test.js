@@ -73,7 +73,7 @@ test("a review's keys are left alone with Ctrl, Alt or Meta held, while text is 
   assert.equal(REVIEW_WIDE, '(min-width: 1100px) and (min-height: 600px)');
 });
 
-test("a held Enter presses a button of the review's step bar, of Trained AI's reasoning or of the review's controls once, and is left alone anywhere else", () => {
+test("a held Enter presses a button of the review's step bar, of Trained AI's reasoning, of the review's controls or of its list once, and is left alone anywhere else", () => {
   // A button inside the element `around` names, as `closest` finds it,
   // matching the selector as the page's own does, any of its parts.
   const inside = around => ({ closest: selector => (selector.split(', ').includes(around) ? {} : null) });
@@ -85,12 +85,39 @@ test("a held Enter presses a button of the review's step bar, of Trained AI's re
   // Stop and Continue take each other's place, so a held Enter would stop and
   // start the review by turns.
   assert.equal(heldEnter(key('Enter', { repeat: true, target: inside('[data-review-controls]') })), true, "held on the review's controls");
+  // A hand's Review hands focus to the hand's name, which a held Enter would
+  // press: it goes to that hand.
+  assert.equal(heldEnter(key('Enter', { repeat: true, target: inside('[data-review-index]') })), true, "held on the list's buttons");
   assert.equal(heldEnter(key('Enter', { repeat: false, target: bar })), false, 'pressed once, it presses');
   assert.equal(heldEnter(key('Enter', { repeat: false, target: reasoning })), false, 'pressed once, it presses there too');
   assert.equal(heldEnter(key('ArrowRight', { repeat: true, target: bar })), false, 'held arrows step on');
   assert.equal(heldEnter(key(' ', { repeat: true, target: reasoning })), false, 'Space presses as it is let go');
   assert.equal(heldEnter(key('Enter', { repeat: true })), false, 'held anywhere else');
   assert.equal(heldEnter(key('Enter', { repeat: true, target: null })), false, 'with nothing focused');
+});
+
+test("the list's buttons let go of the second press of a double click or tap, which lands on what moved up as a hand's Review went", () => {
+  // The list's own handlers, from its source, pressed on stand-ins.
+  const source = readFileSync(new URL('../src/lib/ReviewIndex.svelte', import.meta.url), 'utf8'), ast = parse(source, { modern: true });
+  const handlers = [];
+  const visit = node => {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'RegularElement' && node.name === 'button') handlers.push(node.attributes.find(attribute => attribute.name === 'onclick').value.expression);
+    for (const [name, value] of Object.entries(node)) if (name !== 'parent') visit(value);
+  };
+  visit(ast.fragment);
+  assert.equal(handlers.length, 3, "a hand's name, its Review and a decision's line");
+  const once = ast.instance.content.body.flatMap(statement => (statement.type === 'VariableDeclaration' ? statement.declarations : [])).find(declared => declared.id.name === 'once');
+  assert.ok(once, 'the handlers let go of a repeated click');
+  const written = node => `(${source.slice(node.start, node.end)})`;
+  for (const handler of handlers) {
+    const pressed = [], act = (...given) => { pressed.push(given); };
+    const context = vm.createContext({ repeatedClick, onplace: act, onreview: act, handEntry: () => ({}), hands: [], filter: 'every', hand: { index: 2 }, step: 1 });
+    context.once = vm.runInContext(written(once.init), context);
+    const press = vm.runInContext(written(handler), context);
+    for (const detail of [1, 2, 3, 0]) press({ detail });
+    assert.equal(pressed.length, 2, `${written(handler)}: a click and a key's press, and not a double click's others`);
+  }
 });
 
 test("the review's controls, which take each other's place, let go of the second press of a double click or tap", () => {

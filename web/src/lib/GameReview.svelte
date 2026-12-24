@@ -257,12 +257,13 @@
   // play's do, and not on a touch screen; never while a dialog is open over
   // the page, such as the settings' or the table's discards, nor in a field.
   // Whatever the shortcuts, a held Enter presses the step bar's buttons, the
-  // reasoning's and the review's controls only once (heldEnter): held on Show
-  // answer or a tile of the live hand, it would press Next as the reveal
-  // handed focus there, and step past the answer it had just shown; held on
-  // "What would change its mind?", it would press Cancel as the search handed
-  // focus there, and the button again as Cancel handed it back; and held on
-  // Stop, Continue and Stop by turns.
+  // reasoning's, the review's controls and the list's only once (heldEnter):
+  // held on Show answer or a tile of the live hand, it would press Next as the
+  // reveal handed focus there, and step past the answer it had just shown;
+  // held on "What would change its mind?", it would press Cancel as the search
+  // handed focus there, and the button again as Cancel handed it back; held on
+  // Stop, Continue and Stop by turns; and held on a hand's Review, the hand's
+  // name.
   function press(event) {
     if (heldEnter(event)) {
       event.preventDefault();

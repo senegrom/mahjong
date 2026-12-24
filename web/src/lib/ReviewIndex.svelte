@@ -3,7 +3,7 @@
   import Tile from './Tile.svelte';
   import DecisionFilter from './DecisionFilter.svelte';
   import { decisionInBrief, decisionKey, handEntry, hiddenAt, listedIn } from './game-review.js';
-  import { signed } from './ui.js';
+  import { repeatedClick, signed } from './ui.js';
 
   /**
    * The review's list of hands and decisions, from which the player goes to
@@ -173,6 +173,11 @@
   // the one on show wherever the filter leaves it out.
   const steps = hand => hand.frames.flatMap((_, step) => (listedIn(hand.decisions?.[step] ?? null, filter) || on(hand.index, step) ? [step] : []));
 
+  // A hand's Review goes as it is pressed, and what was below it moves up
+  // under the pointer: the second press of a double click or tap was meant
+  // for the Review, not for that.
+  const once = act => event => { if (!repeatedClick(event)) act(); };
+
   function handState(hand) {
     if (!hand.frames.length) return 'No decisions';
     if (hand.status === 'reviewing') return `Reviewing, ${hand.done ?? 0} of ${hand.frames.length}`;
@@ -199,7 +204,7 @@
           <!-- A hand's name goes to its first decision the filter keeps, or
                to its first decision if the filter keeps none there. -->
           {#if hand.frames.length}
-            <button type="button" class="name" data-hand-row={hand.index} onclick={() => onplace(handEntry(hands, filter, hand.index))}>{hand.name}</button>
+            <button type="button" class="name" data-hand-row={hand.index} onclick={once(() => onplace(handEntry(hands, filter, hand.index)))}>{hand.name}</button>
           {:else}
             <span class="name">{hand.name}</span>
           {/if}
@@ -209,7 +214,7 @@
           <!-- The header names the hand, so the button need only say what it
                does; its accessible name names the hand too, after that word. -->
           {#if hand.status === 'waiting' && hand.index !== upNext && hand.frames.length && trainedAvailable}
-            <button type="button" class="app-control review" data-review-hand={hand.index} onclick={() => onreview(hand.index)}
+            <button type="button" class="app-control review" data-review-hand={hand.index} onclick={once(() => onreview(hand.index))}
               aria-label={`Review: ${hand.name}`}>Review</button>
           {/if}
         </div>
@@ -229,7 +234,7 @@
               <li>
                 <button type="button" class="line" class:flag={line.flagged} class:outside={!listedIn(decision, filter)}
                   data-step-to={key} data-flagged={line.flagged ? key : undefined} aria-current={on(hand.index, step) ? 'step' : undefined}
-                  aria-label={`Decision ${step + 1}. ${line.said}`} onclick={() => onplace({ hand: hand.index, step })}>
+                  aria-label={`Decision ${step + 1}. ${line.said}`} onclick={once(() => onplace({ hand: hand.index, step }))}>
                   <span class="number">{step + 1}</span>
                   {#if line.offered}<span class="token">on <Tile tile={line.offered} size="tiny" dora={dora.includes(line.offered)} /></span>{/if}
                   {@render token(line.you, dora)}
