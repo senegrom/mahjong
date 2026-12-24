@@ -26,16 +26,23 @@ const aborted = signal => {
   if (signal?.aborted) throw new DOMException('Review changed', 'AbortError');
 };
 
+/** A turn of the event loop, in which the page can draw and hear a press. By
+ * a message, since a hidden page's timers come a second apart or slower, and
+ * a review goes on in one. */
+const pageTurn = () => new Promise(resolve => {
+  const { port1, port2 } = new MessageChannel();
+  port1.onmessage = () => { port1.close(); resolve(); };
+  port2.postMessage(null);
+});
+
 export async function reviewWithStrong(engine, notes, analyze, { signal, onProgress = () => {}, batch = null, skipForced = false } = {}) {
   aborted(signal);
-  // Copy the small observations before awaiting anything. The engine calls
-  // that follow an await, for a reach's second question, for the renamed
-  // game of a question Trained AI hesitates over, for the last hand's codes
-  // and to translate the answers back, are guarded only by the abort signal
-  // checked after each await, so the caller must abort the review when the
-  // hand moves on or the engine is freed. Each input is released as it is
-  // consumed; no engine positions are cloned or retained.
-  const inputs = notes.map((_, index) => ({ ...reviewTable(engine, index), choices: engine.review_choices(index) }));
+  // Every engine call that follows an await, a decision's table and choices,
+  // a reach's second question, the renamed game of a question Trained AI
+  // hesitates over, the last hand's codes and the answers translated back, is
+  // guarded only by the abort signal checked after each await, so the caller
+  // must abort the review when the hand moves on or the engine is freed. No
+  // engine positions are cloned or retained.
   // Positions in one request, or one position without a batch.
   const request = async positions => {
     const replies = batch ? await batch.analyze(positions, signal)
@@ -50,10 +57,16 @@ export async function reviewWithStrong(engine, notes, analyze, { signal, onProgr
   for (let start = 0, size; start < notes.length; start += size) {
     aborted(signal);
     size = batch ? batch.size() : 1;
+    // A decision is written for Trained AI as its group begins, and the page
+    // has a turn between two: an early one looks two and three tiles ahead,
+    // and a whole hand's in one go held a phone's page up to half a second.
     const group = [];
     for (let index = start; index < Math.min(notes.length, start + size); index++) {
-      group.push({ index, ...inputs[index] });
-      inputs[index] = null;
+      if (group.length) {
+        await pageTurn();
+        aborted(signal);
+      }
+      group.push({ index, ...reviewTable(engine, index), choices: engine.review_choices(index) });
     }
     onProgress(start, notes.length);
     // Trained AI's moves at the group's decisions: its first questions in one

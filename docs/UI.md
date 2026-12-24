@@ -1297,7 +1297,10 @@ as many as take about ten seconds and at least one, so that on a device that
 takes up to ten seconds a position a batch ends well within its deadline and
 nothing waits long behind it ([UI reliability](UI_RELIABILITY.md)). The
 positions asked again, renamed, go in a batch of their own, so a hesitant
-group never counts as a slow device. The review runs in the
+group never counts as a slow device. Each decision is written for Trained AI
+only as it is asked, the page having a turn between two of a batch: up to some
+16 ms each, all of a hand's at once held the page 22 ms in the middle and 104
+at the worst, four to six times that on a phone. The review runs in the
 background with its progress and an estimate of the time left ("3 of 6
 decisions · about 2 minutes left"), which counts every position a decision has
 taken, goes on while its screen is closed, waits
