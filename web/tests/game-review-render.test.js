@@ -411,6 +411,14 @@ test('the trend states the change against earlier games without judging it, with
   assert.match(partial, /so far/);
   assert.match(partial, /Joins your trend once fully reviewed\./);
   assert.doesNotMatch(partial, /points against|class="now/);
+  // Reviewed whole before a reload, it is in the trend already, and in the
+  // table under the line.
+  const again = render(ReviewTrend, { props: { figure, complete: false, current: 'g1', games: games.slice(0, 2) } }).body;
+  assert.match(again, /\(this game\)/);
+  assert.doesNotMatch(again, /Joins your trend|points against/);
+  // Judged by another version of Trained AI, it is not in this one's trend.
+  const elsewhere = render(ReviewTrend, { props: { figure, complete: false, current: 'g1', games: [games[0], { ...games[1], network: `${network}-other` }] } }).body;
+  assert.match(elsewhere, /Joins your trend once fully reviewed\./);
   // A game reviewed as it is played joins once it is over, too.
   const playing = render(ReviewTrend, { props: { figure, complete: false, over: false, current: 'g9', games: games.slice(0, 2) } }).body;
   assert.match(playing, /so far/);
