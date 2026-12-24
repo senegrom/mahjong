@@ -447,8 +447,10 @@ export class MatchReview {
     this.busy = false;
     this.failure = '';
     this.held = false;
-    // Whether the player asked for every hand on a slow device.
+    // Whether the player asked for every hand on a slow device, and the hands
+    // they named while another was under review, which no hold comes before.
     this.patient = false;
+    this.named = new Set();
     this.closed = false;
     // Whether anything has been asked for since the review was last taken on
     // to new hands or to the match's end, and whether the finished match's
@@ -521,6 +523,13 @@ export class MatchReview {
    * group whose decisions Trained AI hesitated over, asked twice, is not
    * held against it. */
   get slow() { return this.positionMs != null && this.positionMs > SLOW_MS; }
+  /** Whether the review holds before it goes on to the first hand queued, for
+   * the player to choose: on a slow device, unless they asked for every hand
+   * or named that one. */
+  get holds() { return this.slow && !this.patient && !this.named.has(this.queue[0]); }
+  /** The hand that follows the one under review with no further word from the
+   * player, or null. */
+  get upNext() { return this.busy && !this.holds ? this.queue[0] ?? null : null; }
   /** What the trend keeps of a finished review, and that its judge averaged
    * over the suits (review-trend.js). */
   get summary() {
@@ -565,13 +574,16 @@ export class MatchReview {
   }
 
   /** Reviews these hands next, in this order, then whatever was queued
-   * already; by default every hand not yet reviewed, in `order`. `patient`
-   * is the player's word that a slow device should go on to the end. */
-  review(indices = this.order, { patient = false } = {}) {
+   * already; by default every hand not yet reviewed, in `order`. Hands named
+   * while another is under review are chosen already, so a slow device holds
+   * only after them. `patient` is the player's word that a slow device should
+   * go on to the end. */
+  review(indices, { patient = false } = {}) {
     if (this.closed) return;
     this.requested = true;
-    const wanted = indices.filter(index => this.hands[index] && this.hands[index].status !== 'done' && index !== this.current);
+    const wanted = (indices ?? this.order).filter(index => this.hands[index] && this.hands[index].status !== 'done' && index !== this.current);
     this.queue = [...wanted, ...this.queue.filter(index => !wanted.includes(index))];
+    if (indices && this.busy) for (const index of wanted) this.named.add(index);
     this.patient ||= patient;
     this.held = false;
     this.failure = '';
@@ -586,6 +598,7 @@ export class MatchReview {
    * already reviewed stay reviewed. */
   stop() {
     this.queue = [];
+    this.named.clear();
     this.held = false;
     if (this.busy) {
       this.abort.abort();
@@ -628,6 +641,7 @@ export class MatchReview {
     if (added.length || this.over !== wasOver) {
       this.requested = false;
       this.patient = false;
+      this.named.clear();
     }
     // A game whose every hand was reviewed as it was played is whole the
     // moment it ends.
@@ -652,16 +666,18 @@ export class MatchReview {
           if (error?.name === 'AbortError') continue;
           this.failure = error?.message ?? String(error);
           this.queue = [];
+          this.named.clear();
           break;
         } finally {
           this.current = null;
         }
+        this.named.delete(hand.index);
         this.report();
         // A slow device holds after each hand: the player chooses whether to
         // go on, one hand or the rest, knowing how long it would take. A hand
         // in which the player made no decision asked nothing, and is no hand
         // to hold after.
-        if (this.slow && !this.patient && hand.frames.length && this.queue.length) this.held = true;
+        if (hand.frames.length && this.queue.length && this.holds) this.held = true;
         this.notify();
       }
     } finally {

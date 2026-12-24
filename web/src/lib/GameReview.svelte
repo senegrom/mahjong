@@ -60,7 +60,7 @@
   const read = owner => ({
     hands: owner.hands.map(hand => ({ ...hand })), busy: owner.busy, failure: owner.failure, held: owner.held,
     estimate: owner.estimate, complete: owner.complete, requested: owner.requested,
-    positionMs: owner.positionMs, decisionMs: owner.decisionMs, over: owner.over,
+    positionMs: owner.positionMs, decisionMs: owner.decisionMs, over: owner.over, upNext: owner.upNext,
   });
   // The review tells this screen when it changes; the screen reads it again.
   let version = $state(0);
@@ -439,7 +439,7 @@
      the line keeps clear of as a step makes the bar taller. -->
 {#snippet index(open)}
   <ReviewIndex hands={status.hands} place={at} bind:filter {counts} {hints} {trainedAvailable} {empty} complete={status.complete} over={status.over}
-    {open} bar={barHeight} {hideMove} {revealed}
+    upNext={status.upNext} {open} bar={barHeight} {hideMove} {revealed}
     onplace={go} onreview={hand => review.review([hand])}>
     {#if figure.decisions}
       <ReviewTrend {figure} complete={status.complete && status.over} over={status.over} games={trend} current={review.id}

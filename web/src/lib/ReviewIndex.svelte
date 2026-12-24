@@ -12,7 +12,7 @@
    * its name, what it changed for the player and how it ended, with a line
    * for each decision the filter keeps, the player's move and Trained AI's in
    * tiles. A hand not yet reviewed says how far its review has got, and
-   * offers to be reviewed next.
+   * offers to be reviewed next; the one that is (`upNext`) says so instead.
    *
    * `place` is the decision on show, whose line is current; where the filter
    * does not keep it, its line is drawn in its place all the same, dim, until
@@ -28,7 +28,7 @@
    * line keeps it back too, "?" in its place, until the player reveals that
    * decision (`revealed`, by "hand:step", hiddenAt).
    */
-  let { hands, place = null, filter = $bindable('flagged'), counts, hints = true, trainedAvailable = false, empty = '', complete = true, over = true,
+  let { hands, upNext = null, place = null, filter = $bindable('flagged'), counts, hints = true, trainedAvailable = false, empty = '', complete = true, over = true,
     open = true, bar = 0, hideMove = false, revealed = {}, onplace, onreview, children } = $props();
   let root = $state(null);
 
@@ -176,7 +176,7 @@
   function handState(hand) {
     if (!hand.frames.length) return 'No decisions';
     if (hand.status === 'reviewing') return `Reviewing, ${hand.done ?? 0} of ${hand.frames.length}`;
-    if (hand.status !== 'done') return `${hand.frames.length} decision${hand.frames.length === 1 ? '' : 's'}, not reviewed`;
+    if (hand.status !== 'done') return `${hand.frames.length} decision${hand.frames.length === 1 ? '' : 's'}, ${hand.index === upNext ? 'next' : 'not reviewed'}`;
     return '';
   }
 </script>
@@ -208,7 +208,7 @@
           {#if said}<span class="state">{said}</span>{/if}
           <!-- The header names the hand, so the button need only say what it
                does; its accessible name names the hand too, after that word. -->
-          {#if hand.status === 'waiting' && hand.frames.length && trainedAvailable}
+          {#if hand.status === 'waiting' && hand.index !== upNext && hand.frames.length && trainedAvailable}
             <button type="button" class="app-control review" data-review-hand={hand.index} onclick={() => onreview(hand.index)}
               aria-label={`Review: ${hand.name}`}>Review</button>
           {/if}

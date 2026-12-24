@@ -176,6 +176,16 @@ test('the list gives every hand in the order played, its name, what it changed a
   assert.equal(every[3].label, 'Decision 4. You: discards the 7 characters. Only move.');
 });
 
+test('while a hand is under review, the hand that follows it says that it is next in place of its Review', () => {
+  const state = html => heads(html).map(({ state, review }) => [state, review]);
+  const reviewing = hand(0, { status: 'reviewing', done: 1 });
+  assert.deepEqual(state(page({ review: review({ busy: true, upNext: 2, hands: [reviewing, hand(1), hand(2)] }) })),
+    [['Reviewing, 1 of 2', null], ['2 decisions, not reviewed', 'Review: East 2'], ['2 decisions, next', null]]);
+  // None follows by itself: a slow device's review will hold.
+  assert.deepEqual(state(page({ review: review({ busy: true, upNext: null, hands: [reviewing, hand(1), hand(2)] }) })),
+    [['Reviewing, 1 of 2', null], ['2 decisions, not reviewed', 'Review: East 2'], ['2 decisions, not reviewed', 'Review: East 3']]);
+});
+
 test("the filter's buttons say in a word what each keeps, with how many, every decision of every hand counted, and the step bar is named for it", () => {
   const near = decision({ judgement: { stage: 'move', played: 0.2, preferred: 0.7, gap: 0.5, flagged: false } });
   const first = hand(0, { status: 'done', frames: [frame, frame, frame], decisions: [decision(), near, decision({ agreed: true, judgement: null })] });

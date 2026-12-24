@@ -839,6 +839,49 @@ test('a slow device holds after each hand until the player asks for the next one
   } finally { review.dispose(); }
 });
 
+test('a hand named while another is under review is next, on a slow device too, which holds only after it', async () => {
+  let clock = 0;
+  const order = [], saved = savedAfter(game, scanMatch(Game, game)[3].end);
+  // What the player presses while a hand is under review: `presses[hand]`,
+  // as its third batch is asked, when the device is known to be slow.
+  const slow = (presses, batches = {}) => {
+    const review = new MatchReview(Game, saved, { now: () => clock, analyzeBatch: async (positions, signal) => {
+      clock += positions.length * (SLOW_MS + 100);
+      const at = review.current;
+      if (order.at(-1) !== at) order.push(at);
+      if ((batches[at] = (batches[at] ?? 0) + 1) === 3) presses[at]?.(review);
+      return network()(positions, signal);
+    } });
+    return review;
+  };
+  const said = [], review = slow({ 3: review => {
+    said.push(review.upNext);
+    review.review([1]);
+    said.push(review.upNext);
+    review.review([2]);
+    said.push(review.upNext);
+  } });
+  try {
+    assert.equal(review.upNext, null, 'nothing is under review');
+    review.review();
+    assert.equal(review.upNext, 0, 'not known to be slow yet, it goes on to the first hand queued');
+    await settled(review);
+    // Slow, it would have held: nothing was next until a hand was named, and
+    // both named are reviewed, the last pressed first, before it holds.
+    assert.deepEqual([said, order, review.held, review.upNext, review.queue], [[null, 1, 2], [3, 2, 1], true, null, [0]]);
+  } finally { review.dispose(); }
+  // Named and then stopped, a hand has no word left that keeps a hold off.
+  order.length = 0;
+  const stopped = slow({ 3: review => { review.review([1]); review.stop(); } });
+  try {
+    stopped.review();
+    await settled(stopped);
+    stopped.review([2, 1]);
+    await settled(stopped);
+    assert.deepEqual([order, stopped.held, stopped.queue], [[3, 2], true, [1]]);
+  } finally { stopped.dispose(); }
+});
+
 test('the time left is what the rest then takes, batch by batch within a hand as well as between hands, and a hand stopped counts whole again', async () => {
   // A clock of the test's own, 1.2 seconds a position. The game has no forced
   // move, and the network is sure of each and declares nothing: a decision is
