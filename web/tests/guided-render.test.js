@@ -53,24 +53,26 @@ function find(wanted) {
   }
   return null;
 }
-/** What the buttons of the guide's prompt say. */
-const buttons = markup => [...markup.slice(markup.indexOf('guide-prompt')).matchAll(/<button[^>]*>(.*?)<\/button>/gs)].map(([, inside]) => text(inside, { joined: true }));
+/** A piece of the markup, from where it says `from` to where it next says `to`. */
+const piece = (markup, from, to) => { const at = markup.indexOf(from); assert.ok(at >= 0, from); return markup.slice(at, markup.indexOf(to, at)); };
+/** What the first button of the guide's prompt says. */
+const firstButton = markup => text(piece(markup.slice(markup.indexOf('guide-prompt')), '<button', '</button>'), { joined: true });
 
 test('the only legal move can be recorded before the adviser has answered', () => {
   // East declares riichi at its first turn: from the second on it throws what it draws, and nothing else.
   const riichi = thrown(act(choose(act(start(0, '123m456p789s1122z'), { type: 'draw', tile: '9m' }), 'riichi', '9m'), { type: 'continue' }), ['8p', '8p', '8p']);
   const forced = drawn(act(riichi, { type: 'draw', tile: '9p' }));
-  assert.deepEqual(buttons(forced).slice(0, 1), ['Record: discards the 9 circles']);
-  assert.match(forced, /<button class="primary record-best[^"]*">Record: /);
+  assert.equal(firstButton(forced), 'Record: discards the 9 circles');
+  assert.ok(forced.includes('record-best'));
   // With another move beside it the adviser's word is waited for, a win among them.
-  assert.doesNotMatch(drawn(act(riichi, { type: 'draw', tile: '1z' })), /record-best/);
-  assert.doesNotMatch(drawn(act(start(0, '123m456p789s1123z'), { type: 'draw', tile: '4z' })), /record-best/);
+  assert.equal(drawn(act(riichi, { type: 'draw', tile: '1z' })).includes('record-best'), false);
+  assert.equal(drawn(act(start(0, '123m456p789s1123z'), { type: 'draw', tile: '4z' })).includes('record-best'), false);
   // Nor is there one to record where nothing is asked.
-  assert.doesNotMatch(drawn(act(start(3, '123m456p789s1123z'), { type: 'discard', tile: '9m' })), /record-best/);
+  assert.equal(drawn(act(start(3, '123m456p789s1123z'), { type: 'discard', tile: '9m' })).includes('record-best'), false);
 });
 
-/** The tiles of the player's hand as they are drawn, by their names. */
-const held = markup => [...markup.slice(markup.indexOf('held-tiles'), markup.indexOf('guide-prompt')).matchAll(/class="tile [^>]*aria-label="([^"]*)"/g)].map(([, name]) => name);
+/** The tiles of the player's hand as they are drawn, by their names; the count under each has a name of its own. */
+const held = markup => piece(markup, 'held-tiles', 'guide-prompt').split(' aria-label="').slice(1).map(part => part.slice(0, part.indexOf('"'))).filter(name => !name.includes('unseen'));
 
 test('the tile just drawn is the last of the hand, and apart from it', () => {
   const drew = tile => held(drawn(act(start(0, '123m456p789s1122z'), { type: 'draw', tile })));
@@ -83,7 +85,7 @@ test('the tile just drawn is the last of the hand, and apart from it', () => {
 });
 
 test('a furiten hand is marked for either reason, and only while the hand is played', () => {
-  const caption = game => text(/<div class="hand-caption[^>]*>(.*?)<\/div>/s.exec(drawn(game))[1]);
+  const caption = game => text(piece(drawn(game), '<div class="hand-caption', '</div>'));
   // South waits on the east and south winds, and has thrown an east wind.
   const ownWait = act(choose(act(thrown(start(1, '123m456p789s1123z'), ['9p', '1z', '9p', '9p', '9p']), { type: 'draw', tile: '2z' }), 'discard', '3z'), { type: 'continue' });
   assert.equal(caption(ownWait), 'Your hand Furiten · no ron · 64 live tiles left');
