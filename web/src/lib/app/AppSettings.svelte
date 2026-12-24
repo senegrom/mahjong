@@ -202,7 +202,7 @@
   </details>
 {/if}
 <details class="guide" bind:open={guideOpen}>
-  <summary>Tile markings and rules</summary>
+  <summary>Tile markings, rules and licence</summary>
   <div class="guide-body">
     <dl>
       <dt>3 tiles away from a wait</dt>
@@ -298,6 +298,14 @@
         edition, in force since 1 January 2026. Unlike there, riichi needs
         1,000 points in hand.
       </dd>
+
+      <!-- In a tab of their own: leaving the page would end a watched game. -->
+      <dt>Licence</dt>
+      <dd>
+        Free software under the <a href="LICENSE.txt" target="_blank" rel="noopener">GNU AGPL</a>, without any warranty:
+        its <a href="https://github.com/senegrom/mahjong" target="_blank" rel="noopener">source code</a>.
+        The engine contains Mortal by Equim, changed here, and Trained AI goes on from a network by VoidShine.
+      </dd>
     </dl>
   </div>
 </details>
@@ -350,6 +358,8 @@
   input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--gold); }
   .guide-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 8px 28px; padding: 10px 14px; border-radius: 10px; background: #0003; }
   .guide dl { margin: 0; min-width: 0; }
+  /* The browser's own blue cannot be read on the felt. */
+  .guide a { color: inherit; }
   .guide dt { font-weight: 600; margin-top: 8px; display: flex; align-items: center; gap: 6px; }
   .guide dd { margin: 2px 0 0; max-width: 62ch; }
   .swatch { display: inline-block; width: 12px; height: 16px; margin-right: 4px; border-radius: 3px; background: var(--ivory); flex: none; }

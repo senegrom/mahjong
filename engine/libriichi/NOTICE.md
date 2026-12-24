@@ -1,5 +1,7 @@
 # libriichi, vendored from Mortal
 
+Mortal is Copyright (C) 2021-2022 Equim.
+
 This directory is the `libriichi` crate from Mortal, by Equim, copied from
 <https://github.com/Equim-chan/Mortal> at commit `0cff2b5` on 7 September
 2026, under its AGPL-3.0-or-later licence (see LICENSE). This project is
