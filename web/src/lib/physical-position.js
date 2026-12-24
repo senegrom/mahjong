@@ -14,11 +14,14 @@ export function parseTiles(text) {
 }
 
 /** A new table. The physical table's page counts its live wall for it from
- * then on (`wall_counted`, withCount), until the player types a count. */
+ * then on (`wall_counted`, withCount), until the player types a count. It may
+ * be one joined in mid-hand, so its first turns count as over until the player
+ * says that the hand has just begun: a blessing taken for granted is a win
+ * without a yaku. */
 export function emptyPosition() {
   return { seat: 0, turn: 0, phase: 'act', round: 0, kyoku: 1, counters: 0, riichi_sticks: 0,
     wall: 69, wall_counted: true, indicators: [], drawn: null, pending: null, pending_kind: 'discard', just_claimed: null,
-    after_quad: false, first_turns: true,
+    after_quad: false, first_turns: false,
     players: Array.from({ length: 4 }, () => ({ hand: [], melds: [], discards: [], score: 30000, riichi: 'none', ippatsu: false, furiten: false })) };
 }
 
@@ -70,7 +73,10 @@ export function missingNumber(position) {
   const within = (value, least, most) => Number.isInteger(value) && value >= least && value <= most;
   if (!within(position?.round, 0, 3)) return 'Choose the round wind';
   for (const [index, player] of (position?.players ?? []).entries()) {
-    if (!Number.isInteger(player?.score)) return `Enter ${WINDS[index]}'s points`;
+    if (!Number.isFinite(player?.score)) return `Enter ${WINDS[index]}'s points`;
+    // Every payment is rounded up to a hundred (EMA 4.1.2). A number field
+    // reads 25.000 as 25, and in some languages 25,000 too.
+    if (player.score % 100) return `${WINDS[index]}'s points must be whole hundreds, typed as 25000`;
     if (!within(player.score, -100000, 200000)) return `${WINDS[index]}'s points must be -100,000 to 200,000`;
     if ((player.melds ?? []).some(m => !within(m?.from, 0, 3))) return `Choose who supplied each of ${WINDS[index]}'s called sets`;
     if ((player.discards ?? []).some(d => !within(d?.order, 0, MAX_ORDER - 1))) {
@@ -235,6 +241,72 @@ function beganWithCall(p, seat) {
   return last.claimed || called.length > river.filter((entry, at) => entry.claimed && river[at + 1]?.from === seat).length;
 }
 
+/** Physical sets in display order. A chii comes from the left, so its
+ * actual claimed tile is first (the sideways position). Counting and call
+ * validation use this same multiset; they do not depend on sequence order.
+ * Older drafts without the optional metadata keep their previous ordering. */
+export function setTiles(meld) {
+  const tiles = meld.kind === 'chii'
+    ? runTiles(meld.tile)
+    : Array(meld.kind.includes('kan') ? 4 : 3).fill(meld.tile);
+  const claimed = tiles.indexOf(meld.claimed_tile);
+  if (meld.kind === 'chii' && claimed > 0) {
+    tiles.splice(claimed, 1);
+    tiles.unshift(meld.claimed_tile);
+  }
+  return tiles;
+}
+
+/** Whether `tile` completes `concealed`, the tiles `seat` waits with beside
+ * its sets. Who lets such a tile go is furiten until they next draw or claim,
+ * and in riichi to the end of the hand, also where the hand has no yaku (EMA
+ * 3.3.9). The engine is asked (`choicesOf`, a position to its choices) about a
+ * table of its own that holds the hand, its sets and the tile alone, since the
+ * real one may be half entered. It offers ron, or says that a pass causes
+ * furiten. A concealed kan is robbed only by thirteen orphans, so it is asked
+ * as one. */
+export function completesHand(p, seat, concealed, { tile, kind }, choicesOf) {
+  const { melds } = p.players[seat], probe = emptyPosition(), from = (seat + 1) % 4, quad = kind === 'concealed-kan';
+  Object.assign(probe, { seat, round: p.round, kyoku: p.kyoku, wall: 50, first_turns: false,
+    turn: from, phase: 'call', pending: tile, pending_kind: quad ? kind : 'discard' });
+  probe.players[seat].hand = concealed;
+  probe.players[seat].melds = melds.map(({ kind, tile, from, claimed_tile }) => ({ kind, tile, from, claimed_tile }));
+  if (quad) probe.players[from].melds = [{ kind, tile, from: 0 }];
+  else probe.players[from].discards = [{ tile, order: 0, drawn: false, riichi: false, claimed: false }];
+  // An indicator, and one for each of the player's kans: the table's own
+  // where it has them, so no tile shows more copies than the table does.
+  const needed = 1 + melds.filter(m => m.kind.includes('kan')).length;
+  probe.indicators = p.indicators.slice(0, needed);
+  while (probe.indicators.length < needed) {
+    const shown = new Map(TILE_TYPES.map(t => [t, 0]));
+    const seen = t => shown.set(t, shown.get(t) + 1);
+    probe.indicators.forEach(seen); concealed.forEach(seen); melds.forEach(m => setTiles(m).forEach(seen));
+    if (quad) setTiles(probe.players[from].melds[0]).forEach(seen); else seen(tile);
+    probe.indicators.push(TILE_TYPES.find(t => shown.get(t) < 4));
+  }
+  return choicesOf(probe).some(c => c.kind === 'ron' || c.causes_furiten);
+}
+
+/** The table with its pending tile let go, as the next move recorded says it
+ * was: whoever's entered hand it completes is furiten now, asked about it or
+ * not. `acting` is the seat whose discard is recorded, and its tile, for a hand
+ * its draw was typed into: it waited without the tile it throws in riichi. */
+export function letGo(position, choicesOf, acting = null) {
+  if (position.phase !== 'call' || !position.pending) return position;
+  const p = structuredClone(position);
+  p.players.forEach((player, seat) => {
+    if (seat === p.turn || player.furiten) return;
+    const concealed = [...player.hand], waiting = 13 - 3 * player.melds.length;
+    // A hand the engine does not take, with five of a tile in it, must not
+    // stop the move being recorded: it is said once its player asks.
+    try {
+      if (acting?.seat === seat && concealed.length === waiting + 1) remove(concealed, acting.tile);
+      if (concealed.length === waiting) player.furiten = completesHand(p, seat, concealed, { tile: p.pending, kind: p.pending_kind }, choicesOf);
+    } catch { /* Not known, so not marked. */ }
+  });
+  return p;
+}
+
 export function recordDraw(position, seat, tile) {
   if (!TILE_TYPES.includes(tile)) throw new Error('Choose the tile drawn at the physical table');
   if (position.wall <= 0) throw new Error('The live wall is empty');
@@ -272,6 +344,10 @@ export function recordDiscard(position, seat, tile, riichi = false) {
     p.wall--;
   }
   const double = p.first_turns && firstTurnsLeft({ ...p, phase: 'act', turn: seat });
+  // Nobody discards without having drawn or claimed, which ends the furiten of
+  // a win let go but for a riichi hand (EMA 3.3.9), also where the draw was
+  // typed into the hand and not recorded.
+  if (player.riichi === 'none') player.furiten = false;
   const order = nextOrder(p);
   player.discards.push({ tile, order, drawn: p.turn === seat && p.drawn === tile, riichi, claimed: false });
   // The bet may take the points below zero: the player borrows it (EMA 4.1.4).

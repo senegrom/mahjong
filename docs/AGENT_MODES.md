@@ -234,11 +234,11 @@ discards. Scores are after paid riichi declarations. Discard order starts at
 zero across the whole table; retain claimed discards and mark their claim. For
 chii enter the lowest tile and Left as the source. Concealed kan uses Self.
 Each completed kan needs its additional indicator. **First turns unbroken** is
-what a double riichi and the blessings ask for. It ends with a set, with a
+what a double riichi and the blessings ask for. A new table has it unticked,
+since it may be joined in mid-hand: tick it at the deal. It ends with a set, with a
 discard that no first go-around has, and with under 65 tiles left: the box then
 shows unticked and cannot be ticked, and the engine takes the first turns as
-broken. A discard added as an earlier one unticks it too, since the table was
-joined in mid-hand; it can be ticked again.
+broken. A discard added as an earlier one unticks it too; it can be ticked again.
 
 **Live wall remaining** is counted from the table: its discards, its sets and
 kans, and the turn under way, in whatever order they were entered. Type a count
@@ -251,7 +251,8 @@ call identify the tile just claimed, its set entered last. For a response
 identify the discarding seat and pending tile; kan-robbery windows have
 separate kinds. **Show agent weights** validates the table and analyses it. A
 number left empty or typed out of its range is asked for by name first ("The
-honba count must be 0 to 100"), since a number field takes whatever is typed.
+honba count must be 0 to 100"), since a number field takes whatever is typed, and
+so are points that are not whole hundreds, since it reads 25.000 as 25.
 While Trained is asked, a line says that the agent is thinking and, during the
 network's first download, how far that has got, as Watch and a guided game say
 it. Editing cancels stale advice. Record the move actually played, even when it
@@ -283,7 +284,9 @@ draw, and a turn the engine or its replay will not take is left out, so the
 table is advised on as it was before these were kept.
 Beginner and Club read the sets as entered. After kan, enter the real
 replacement tile and newly exposed indicator. No random wall or unknown hand
-is manufactured. Passed wins record furiten; kan robbery preserves ippatsu
+is manufactured. Passed wins record furiten, and so does the next recorded
+move after a tile that completes an entered hand, a hand without a yaku too:
+nobody won on it, whether or not the agent was asked. Kan robbery preserves ippatsu
 until the kan stands and its replacement is recorded.
 
 **Undo edit / move** reverses tile edits, recorded moves, selectors, checkboxes,

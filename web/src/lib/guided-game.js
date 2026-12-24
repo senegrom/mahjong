@@ -1,17 +1,18 @@
-import { emptyPosition, parsePhysical, missingNumber, quadTurn, recordDraw, recordDiscard, recordChoice, remove } from './physical-position.js';
+import { completesHand, emptyPosition, parsePhysical, missingNumber, quadTurn, recordDraw, recordDiscard, recordChoice, remove, setTiles } from './physical-position.js';
 import { sameMove } from './action-weights.js';
 import { AGENT_IDS, TRAINED_AGENT } from './agent-ids.js';
 import { TILE_TYPES, WINDS, runTiles, sequenceWords, tileWords } from './tiles.js';
 import { points } from './ui.js';
 import { rememberEnding, applySettlement, draftBelongs, dropStrayDraft, validEndingState, verifySettlement } from './guided-settlement.js';
 
+export { setTiles };
 export const GUIDED_KEY = 'riichi.guided.v1';
 const STAGES = ['setup', 'hand', 'dora', 'turn', 'decision', 'responses', 'claim-response', 'kan-response', 'indicator', 'over', 'finished'];
 
 /** A hand before East's first draw, whose wall the guide counts by its steps. */
 function newHand() {
   const position = emptyPosition();
-  position.wall = 70; position.phase = 'draw'; delete position.wall_counted;
+  position.wall = 70; position.phase = 'draw'; position.first_turns = true; delete position.wall_counted;
   return position;
 }
 
@@ -21,22 +22,6 @@ export function emptyGuided(agent = TRAINED_AGENT) {
   const position = newHand();
   if (!AGENT_IDS.includes(agent)) agent = TRAINED_AGENT;
   return { state: { position, stage: 'setup', nextSeat: 0, needsDraw: true, agent, result: '' }, past: [], log: [] };
-}
-
-/** Physical sets in display order. A chii comes from the left, so its
- * actual claimed tile is first (the sideways position). Counting and call
- * validation use this same multiset; they do not depend on sequence order.
- * Older drafts without the optional metadata keep their previous ordering. */
-export function setTiles(meld) {
-  const tiles = meld.kind === 'chii'
-    ? runTiles(meld.tile)
-    : Array(meld.kind.includes('kan') ? 4 : 3).fill(meld.tile);
-  const claimed = tiles.indexOf(meld.claimed_tile);
-  if (meld.kind === 'chii' && claimed > 0) {
-    tiles.splice(claimed, 1);
-    tiles.unshift(meld.claimed_tile);
-  }
-  return tiles;
 }
 
 /** A player's recorded sets as Melds shows them: their tiles in display
@@ -226,14 +211,10 @@ function passesSince(state) {
 const SELF_KANS = ['extended-kan', 'concealed-kan'];
 
 /** Whether any of `passes` completes the player's hand, as the engine judged
- * it at each pass: the hand, its sets and the passed tile alone are put to the
- * engine (`choicesOf`, a position to its choices), and the pass is a win where
- * the engine offers ron on it or says passing it causes furiten. The waits
- * hang on the concealed tiles and the sets alone, which have not changed
- * since the passes: out of riichi there was no draw or call since, and in
- * riichi only the draw, held apart, and a concealed kan, which may not
- * change the wait. A concealed kan is robbed only by thirteen orphans, so it
- * is asked as one. */
+ * it at each pass (completesHand). The waits hang on the concealed tiles and
+ * the sets alone, which have not changed since the passes: out of riichi there
+ * was no draw or call since, and in riichi only the draw, held apart, and a
+ * concealed kan, which may not change the wait. */
 function passedAWin(state, passes, choicesOf) {
   if (!passes.length) return false;
   if (typeof choicesOf !== 'function') throw new Error('The rules engine is not ready');
@@ -241,29 +222,9 @@ function passedAWin(state, passes, choicesOf) {
   if (concealed.length === 14 - 3 * mine.melds.length && p.drawn && concealed.includes(p.drawn)) concealed.splice(concealed.indexOf(p.drawn), 1);
   if (concealed.length !== 13 - 3 * mine.melds.length) throw new Error('Your hand cannot be judged for furiten now: undo back to the mistaken entry');
   const asked = new Map();
-  return passes.some(({ tile, kind }) => {
-    const key = `${kind === 'concealed-kan' ? 'k' : 'd'}${tile}`;
-    if (!asked.has(key)) {
-      const probe = emptyPosition(), from = (p.seat + 1) % 4;
-      Object.assign(probe, { seat: p.seat, round: p.round, kyoku: p.kyoku, wall: 50, first_turns: false,
-        turn: from, phase: 'call', pending: tile, pending_kind: kind === 'concealed-kan' ? kind : 'discard' });
-      probe.players[p.seat].hand = concealed;
-      probe.players[p.seat].melds = mine.melds.map(({ kind, tile, from, claimed_tile }) => ({ kind, tile, from, claimed_tile }));
-      if (kind === 'concealed-kan') probe.players[from].melds = [{ kind, tile, from: 0 }];
-      else probe.players[from].discards = [{ tile, order: 0, drawn: false, riichi: false, claimed: false }];
-      // An indicator, and one for each of the player's kans: the table's own
-      // where it has them, so no tile shows more copies than the table does.
-      const needed = 1 + mine.melds.filter(m => m.kind.includes('kan')).length;
-      probe.indicators = p.indicators.slice(0, needed);
-      while (probe.indicators.length < needed) {
-        const shown = new Map(TILE_TYPES.map(t => [t, 0]));
-        const seen = t => shown.set(t, shown.get(t) + 1);
-        probe.indicators.forEach(seen); concealed.forEach(seen); probe.players[p.seat].melds.forEach(m => setTiles(m).forEach(seen));
-        if (kind === 'concealed-kan') setTiles(probe.players[from].melds[0]).forEach(seen); else seen(tile);
-        probe.indicators.push(TILE_TYPES.find(t => shown.get(t) < 4));
-      }
-      asked.set(key, choicesOf(probe).some(c => c.kind === 'ron' || c.causes_furiten));
-    }
+  return passes.some(pass => {
+    const key = `${pass.kind === 'concealed-kan' ? 'k' : 'd'}${pass.tile}`;
+    if (!asked.has(key)) asked.set(key, completesHand(p, p.seat, concealed, pass, choicesOf));
     return asked.get(key);
   });
 }
@@ -495,7 +456,9 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       label = applySettlement(state, event.input ?? {}, scoreSettlement);
       break;
     case 'next-hand': {
-      requireStage(state, 'over'); numbers(p);
+      requireStage(state, 'over');
+      // A settled hand's numbers have no field left to correct them in.
+      if (!state.settlement) numbers(p);
       if (state.ending && state.ending.kind !== 'manual') {
         if (!state.settlement) throw new Error('Calculate and apply the hand settlement first');
         if (event.repeat !== state.settlement.repeat) throw new Error('Dealer continuation is determined by the settled result');

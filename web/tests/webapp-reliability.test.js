@@ -241,7 +241,7 @@ test('the physical table counts its live wall from what is entered, in whatever 
   e.undo(); assert.equal(left(), 67);
   // Discards typed seat by seat count as well, and say the table was joined
   // in mid-hand; the box may be ticked again.
-  assert.equal(e.state().first_turns, true);
+  assert.equal(e.edit(p => { p.first_turns = true; }), true);
   e.appendPastDiscard(3, '9s');
   assert.deepEqual([left(), e.state().first_turns], [66, false]);
   // The player's own count stands, and goes down with the moves recorded.
