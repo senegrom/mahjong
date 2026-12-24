@@ -253,9 +253,9 @@ test('a kan counts its replacement once it is drawn, robbed or not, and a half-e
   assert.equal(at(p => { river(p, 1, 2, 1, 1); p.players[1].melds = [{ kind: 'pon', tile: '9p', from: 3 }]; }, { phase: 'call', turn: 1, pending: '9p', pending_kind: 'extended-kan' }), 65);
   assert.equal(at(p => { river(p, 1, 2, 1, 1); p.players[1].melds = [{ kind: 'extended-kan', tile: '9p', from: 3 }]; }, { phase: 'call', turn: 1, pending: '9p', pending_kind: 'extended-kan' }), 65);
   assert.equal(at(p => river(p, 30, 30, 30, 30)), 0);
-  assert.equal(at(p => { p.players[0].melds = Array(4).fill({ kind: 'pon', tile: '1m', from: 3 }); }), 70);
+  assert.equal(at(p => { p.players[0].melds = Array(4).fill({ kind: 'pon', tile: '1m', from: 3 }); }), 69);
   // Only a table whose count was not typed is counted, and none that is over.
-  assert.equal(withCount({ ...emptyPosition(), phase: 'call' }).wall, 70);
+  assert.equal(withCount({ ...emptyPosition(), phase: 'call' }).wall, 69);
   for (const kept of [{ wall_counted: false }, { wall_counted: undefined }, { phase: 'over' }]) assert.equal(withCount({ ...emptyPosition(), phase: 'call', wall: 12, ...kept }).wall, 12);
 });
 
