@@ -148,6 +148,14 @@ try {
     }
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
     await page.setViewport({ width: 1100, height: 900, deviceScaleFactor: 1 });
+    // The question is asked once: the palette's own line does not say it a
+    // second time, though the group of its tiles is still called by it.
+    const asked = await page.evaluate(() => {
+      const entry = document.querySelector('.guide-prompt > .tile-entry');
+      return [document.querySelector('.guide-prompt h3').textContent, entry.querySelector('.palette').getAttribute('aria-label'),
+        entry.querySelector('.entry-label').getClientRects().length];
+    });
+    assert.deepEqual(asked, ['East discard?', 'East discard?', 0]);
     for (const [seat, t] of ['9m', '8m', '7m'].entries()) {
       assert.equal((await saved(page)).state.nextSeat, seat);
       await playOn(page, t);

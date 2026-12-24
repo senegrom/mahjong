@@ -430,6 +430,9 @@
   label { display: grid; gap: 6px; font-size: .8rem; }
   .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 12px; }
   .guide-prompt { display: grid; gap: 16px; padding: 20px; border-radius: 14px; border: 1px solid #d8a12a77; background: #0004; }
+  /* At a draw and a discard the heading is the palette's own name, which the
+     group of its tiles keeps: over them it was asked, and read out, twice. */
+  .guide-prompt[data-stage=turn] > :global(.tile-entry > .entry-label) { display: none; }
   /* The standings have a panel of their own. */
   .guide-prompt[data-stage=finished] { padding: 0; border: 0; background: none; }
   .eyebrow { color: var(--gold-text); font-size: .72rem; text-transform: uppercase; letter-spacing: .09em; }
