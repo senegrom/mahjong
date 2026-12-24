@@ -116,7 +116,9 @@ function applyClaim(state, claim) {
   if (!Number.isInteger(seat) || seat < 0 || seat > 3 || seat === p.turn) throw new Error('Choose the player who called');
   if (!['chii', 'pon', 'kan'].includes(kind)) throw new Error('Choose chii, pon or open kan');
   const player = p.players[seat], offered = p.pending;
-  if (player.riichi !== 'none' || player.melds.length >= 4 || p.wall <= 0) throw new Error('This player cannot call this discard');
+  if (player.riichi !== 'none') throw new Error(`${WINDS[seat]} is in riichi and can only win on it`);
+  if (player.melds.length >= 4) throw new Error(`${WINDS[seat]} already has four sets`);
+  if (p.wall <= 0) throw new Error('The last discard can only be won on');
   if (kind === 'kan') checkKan(p);
   const meld = { kind, tile: kind === 'chii' ? tile : offered, from: (p.turn - seat + 4) % 4, claimed_tile: offered };
   if (kind === 'chii' && (!/^[1-7][mps]$/.test(tile ?? '') || meld.from !== 3 || !setTiles(meld).includes(offered))) {

@@ -41,6 +41,21 @@ test('a pon or kan that needs more copies than can be out says so, and what to l
   assert.throws(() => act(offered('9m'), { type: 'kan', kind: 'concealed-kan', tile: '9m' }), /Only 3 more 9 characters can be out, too few for this concealed kan/);
 });
 
+test('a call that cannot be made is refused with its reason: a riichi, four sets, or the last discard (EMA 3.4.1)', () => {
+  const refused = (change, event = { kind: 'pon' }) => {
+    const g = structuredClone(pass(discard(start(3, '123m456p789s1123z'), '9m')));
+    change(g.state.position);
+    try { act(g, { type: 'call', seat: 1, ...event }); } catch (error) { return error.message; }
+  };
+  assert.equal(refused(p => { p.players[1].riichi = 'riichi'; }), 'South is in riichi and can only win on it');
+  const sets = ['1p', '2s', '3s', '4z'].map(tile => ({ kind: 'pon', tile, from: 1 }));
+  assert.equal(refused(p => { p.players[1].melds = sets; }), 'South already has four sets');
+  for (const event of [{ kind: 'pon' }, { kind: 'kan' }, { kind: 'chii', tile: '7m' }]) {
+    assert.equal(refused(p => { p.wall = 0; }, event), 'The last discard can only be won on', event.kind);
+  }
+  assert.equal(refused(() => {}), undefined);
+});
+
 test('another seat\'s riichi ticked by mistake, or left out, is put right long after, with its bet', () => {
   // North waits for its first draw; East throws, South with or without a riichi, then West.
   const played = riichi => {
