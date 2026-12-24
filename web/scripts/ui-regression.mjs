@@ -783,6 +783,15 @@ try {
         if(name==='standings') {
           const box=await page.$eval('.standings',n=>({scroll:n.scrollWidth,width:n.clientWidth}));
           assert.ok(box.scroll<=box.width+1,`Standings clip their result column: ${JSON.stringify(box)}`);
+          // With larger text a digit cut off would be another amount.
+          if(width<=390) for(const text of ['150%','200%','']) {
+            await page.evaluate(text=>{document.documentElement.style.fontSize=text;},text);
+            assert.deepEqual(await page.$$eval('.standings td.number',ns=>ns.filter(n=>{
+              const words=document.createRange();words.selectNodeContents(n);
+              const said=words.getBoundingClientRect(),cell=n.getBoundingClientRect();
+              return said.left<cell.left-1||said.right>cell.right+1||said.right>n.closest('.standings').getBoundingClientRect().right;
+            }).map(n=>n.textContent)),[],`digits cut with the text at ${text}`);
+          }
         }
         const buttons=await page.$$eval('.controls button',ns=>ns.map(n=>{const r=n.getBoundingClientRect();return {width:r.width,left:r.left,right:r.right};}));
         assert.ok(buttons.every(r=>r.left>=0&&r.right<=width+1),JSON.stringify(buttons));
