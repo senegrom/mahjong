@@ -891,11 +891,14 @@ function leading(diffs, F) {
   return diffs.filter(d => d.favours === 'ai').sort((x, y) => order.indexOf(x.family) - order.indexOf(y.family) || y.size - x.size)[0] ?? null;
 }
 
-/** Trained AI's weight on the tiles that share its tile's leading fact. */
-function massOf(fact, F, weight, A, P) {
+/** Trained AI's weight on the tiles that share its tile's leading fact,
+ * `riichi` being that of a riichi more than one tile could declare. */
+function massOf(fact, F, weight, A, P, riichi) {
   const sum = shared => Object.values(F.tiles).filter(shared).reduce((total, tile) => total + (weight[tile.tile] ?? 0), 0);
   switch (fact?.family) {
-    case 'distance': return { what: `tiles that keep the hand ${fromWaiting(A.shanten)}`, mass: sum(t => t.shanten <= A.shanten) };
+    // Whichever tile declares a riichi leaves the hand waiting (EMA 2025,
+    // 3.3.10), and none leaves it nearer.
+    case 'distance': return { what: `tiles that keep the hand ${fromWaiting(A.shanten)}`, mass: sum(t => t.shanten <= A.shanten) + riichi };
     // The fact is that Trained AI's tile is the safer by the order of TIERS,
     // so the tiles that share it are those at least as safe: the tiles that
     // cannot deal in only where its own cannot.
@@ -975,8 +978,8 @@ export async function explainWhy({ position, played, preferred, weights, facts, 
   if (!start) return null;
   const { F0, A, P, unseen } = start;
   const diffs = differences(A, P, F0), fact = leading(diffs, F0);
-  const weight = Object.fromEntries(asThrown(weights).filter(move => move.kind === 'discard').map(move => [move.tile, move.weight]));
-  const mass = massOf(fact, F0, weight, A, P), unchecked = factSaid({ fact, mass, diffs, P: P.tile });
+  const thrown = asThrown(weights), weight = Object.fromEntries(thrown.filter(move => move.kind === 'discard').map(move => [move.tile, move.weight]));
+  const mass = massOf(fact, F0, weight, A, P, thrown.find(move => move.kind === 'riichi')?.weight ?? 0), unchecked = factSaid({ fact, mass, diffs, P: P.tile });
   const after = edit => { const table = applyEdits(position, edit); return factsOf(facts(table), table); };
   const tries = probeFor(fact, singleEdits(position, { played, preferred }), F0.me, position.players[F0.me].discards, A, P, after);
   let probes = [];

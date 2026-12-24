@@ -858,6 +858,19 @@ test('a score step is said "from" there on only where 16,000 points does it too,
   assert.equal(await table(gain => gain >= 2000 || (gain <= -3000 && gain > -16000)), `The table: from 2,000 points more: ${weights}; at 3,000 points fewer: ${weights}.`);
 });
 
+test('a riichi is weighed among the tiles that keep the hand waiting, whichever of them declares it, and once', async () => {
+  // Club seed 5's East 4 #2, where the 4 or the 7 circles can declare it, and
+  // East 2 #5, where the 2 characters alone can: thrown silently 70% of the
+  // time and by riichi 28%, against a tile that breaks the wait.
+  const why = async (where, [P, A], throws) => {
+    const [played, preferred] = [P, A].map(tile => ({ kind: 'discard', tile })), weights = [{ ...preferred, weight: 0.7 }, { ...played, weight: 0.02 }, { kind: 'riichi', tile: null, weight: 0.28, throws }];
+    return saidLines(await explainWhy({ position: clubFive.get(where).position, played, preferred, weights, facts, ask: async () => assert.fail('nothing to ask') }))[0];
+  };
+  assert.equal(await why('East 4 #2', ['5p', '4p'], null),
+    'Why: Your 5 circles leaves the hand 1 from waiting; Trained AI\'s 4 circles leaves it waiting. Trained AI puts 98.0% on tiles that keep the hand waiting.');
+  assert.match(await why('East 2 #5', ['4m', '2m'], '2m'), /^Why: .* puts 98\.0% on tiles that keep the hand waiting\.$/);
+});
+
 test('a quad is named a kan of its tile, as the hand\'s list of decisions names it', () => {
   // The quads open at two decisions of Club-advised games: green dragons
   // added to a pon, and four green dragons held.
