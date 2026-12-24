@@ -335,14 +335,14 @@ test("a guided step hands focus on to the next prompt's heading, and a refused o
   const landed = [], heading = { name: 'the prompt heading' };
   const state = { closed: false, promptHeading: null, taken: true, act: () => state.taken,
     // The next prompt, and its heading, are drawn by the time the tick is over.
-    tick: async () => { state.promptHeading = heading; },
-    pressedByKeyboard: press => press?.detail === 0, land: (...where) => landed.push(where) };
+    tick: async () => { state.promptHeading = heading; }, land: (...where) => landed.push(where) };
   const step = vm.runInContext(`${written('arrive')}\n${written('step')}\nstep`, vm.createContext(state));
   const settled = () => new Promise(resolve => setImmediate(resolve));
-  // A keyboard's press moves the page to show the heading; a tap does not.
+  // A tap moves the page to show the heading as a keyboard's press does:
+  // Safari leaves the page where it was, and the question above the screen.
   assert.equal(step({ type: 'setup' }, { detail: 0 }), true); await settled();
   assert.equal(step({ type: 'hand' }, { detail: 1 }), true); await settled();
-  assert.deepEqual(landed, [[heading, true], [heading, false]]);
+  assert.deepEqual(landed, [[heading, true], [heading, true]]);
   // A refused step draws no new prompt: focus stays beside the line that says why.
   state.taken = false;
   assert.equal(step({ type: 'hand' }, { detail: 0 }), false); await settled();

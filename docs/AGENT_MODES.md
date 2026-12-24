@@ -382,8 +382,10 @@ Each step draws the next prompt in place of the one that was pressed, and the
 control that had focus goes with it. Focus is handed on to the new prompt's
 heading, which says what the guide asks now and is what a screen reader reads
 next, rather than falling to the page; a refused step leaves it where it was
-pressed, beside the line that says why. Only a press by keyboard moves the
-page to show the heading, as at the standings ([UI reliability](UI_RELIABILITY.md)).
+pressed. The page moves with it, by as little as shows the heading below the
+game's bar, for a tap as for a press by keyboard: the next prompt is of
+another height, and Safari, which unlike Chrome does not follow that by
+itself, left the question above the screen, often with its button.
 
 **Someone won / hand ended** opens the result flow. Known results can use the
 Rust scorer after the missing winning-hand and indicator data are entered;

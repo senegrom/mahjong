@@ -8,7 +8,7 @@
   import { PhysicalStore } from './physical-store.js';
   import { borrowedRiichi, emptyGuided, endsGame, guidedEvent, editGuided, undoGuided, GUIDED_FORMAT, parseGuided, visibleCounts, doraTiles, viewMelds } from './guided-game.js';
   import { TILE_TYPES, WINDS, sequenceWords, tileWords } from './tiles.js';
-  import { land, points, pressedByKeyboard, waitingNote, wheelMovesPage } from './ui.js';
+  import { land, points, waitingNote, wheelMovesPage } from './ui.js';
   import TileEntry from './TileEntry.svelte';
   import Tile from './Tile.svelte';
   import HandTile from './HandTile.svelte';
@@ -139,20 +139,20 @@
   // the next prompt in place of the one that was pressed, and the control that
   // had focus goes with it: focus fell to the page, and nothing said what was
   // asked next. So focus goes on to the new prompt's heading, as it goes to
-  // the standings' in Watch and Play (land). Only a keyboard's press moves
-  // the page to show it; a tap is shown no ring and the page stays put.
+  // the standings' in Watch and Play (land). The page moves by as little as
+  // shows it, for a tap too: the next prompt is of another height, and in
+  // Safari, which does not follow, its question stayed above the screen.
   let promptHeading = $state(null);
-  async function arrive(press) {
-    const byKeyboard = pressedByKeyboard(press);
+  async function arrive() {
     await tick();
-    if (!closed) land(promptHeading, byKeyboard);
+    if (!closed) land(promptHeading, true);
   }
   /** One table event from a press: whether it was taken, and focus then on
    * the prompt it leads to. A refused one leaves focus where it was pressed,
    * beside the line that says why. */
-  function step(event, press) {
+  function step(event) {
     const taken = act(event);
-    if (taken) void arrive(press);
+    if (taken) void arrive();
     return taken;
   }
   async function analyze(key = decisionKey()) {
@@ -223,9 +223,9 @@
     } else { game = emptyGuided(state.agent); failure = ''; }
   }
   // The standings' own button goes with them, so focus goes on to the new game's prompt.
-  async function restartFromStandings(press) {
+  async function restartFromStandings() {
     await restart();
-    if (state.stage === 'setup') void arrive(press);
+    if (state.stage === 'setup') void arrive();
   }
   function finish(press) {
     const result = resultKind === 'Exhaustive draw' || resultKind === 'Other hand end' ? resultKind : `${WINDS[resultSeat]}: ${resultKind}`;
@@ -304,8 +304,8 @@
         {#if analysis}{#if !only}<button class="primary record-best" onclick={press => choose(analysis.choice, press, false)}>Record suggested move</button>{/if}
           <AgentWeights {analysis} {dora} onchoose={choose} verb="Record" seats={others} disabled={busy || blocked} />
           {#if borrowed.length}<details class="borrowed"><summary>Declare riichi on a borrowed bet</summary><div class="buttons">{#each borrowed as choice (choice.tile)}<button onclick={press => choose(choice, press)}>{choice.label}</button>{/each}</div></details>{/if}
-        {:else if !busy}<!-- Asking again takes these two buttons from the page as a step does. --><button onclick={press => { void analyze(); void arrive(press); }}>Retry advice</button>
-          {#if failure && isTrained(state.agent)}<button data-guided-club onclick={press => { if (edit(s => { s.agent = 'club'; })) void arrive(press); }}>Use Club as adviser</button>{/if}{/if}
+        {:else if !busy}<!-- Asking again takes these two buttons from the page as a step does. --><button onclick={() => { void analyze(); void arrive(); }}>Retry advice</button>
+          {#if failure && isTrained(state.agent)}<button data-guided-club onclick={() => { if (edit(s => { s.agent = 'club'; })) void arrive(); }}>Use Club as adviser</button>{/if}{/if}
         <p>Record the move you play at the table. The hand, calls and discards update together.</p>
       {:else if state.stage === 'responses' || state.stage === 'claim-response'}
         <p class="eyebrow">Other players’ responses</p><h3 tabindex="-1" bind:this={promptHeading}>{state.claim ? `${WINDS[state.claim.seat]} called ${state.claim.kind}. Did anyone call ron?` : `Did anyone call ${tileWords(position.pending)}?`}</h3>
@@ -379,10 +379,9 @@
   .guided-heading, .buttons, .guide-meta, .hand-caption { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; justify-content: space-between; }
   .borrowed .buttons { justify-content: start; }
   h2 { margin: 0; font-size: 1.15rem; } h3 { margin: 0; font-size: 1.25rem; line-height: 1.35; }
-  /* The prompt's heading takes focus at each step, and a press by keyboard,
-     the only press that moves the page to it, scrolls by as little as shows
-     it and its ring: below the game's bar where that stays at the top of the
-     screen (AppSettings), as the standings' heading lands. */
+  /* The prompt's heading takes focus at each step, and the page scrolls by as
+     little as shows it and its ring: below the game's bar where that stays at
+     the top of the screen (AppSettings), as the standings' heading lands. */
   h3:focus { outline: none; }
   h3:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
   h3 { scroll-margin: 8px 0; }
