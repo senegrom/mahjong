@@ -75,7 +75,8 @@ iPhone zooms the page in at a smaller one. Every menu is drawn by the page, its
 chevron too: Safari's engine lays a light box of its own over one it draws, on
 which the page's ivory words could not be read. In Windows' high contrast the
 tiles keep their own colours, rings and frames, without which a white dragon
-was not there at all, and a pressed mode or filter is outlined.
+was not there at all, and a pressed mode or filter is outlined, as is the line
+of the decision on show in the game's review.
 
 A window need not be a whole number of pixels wide: at a browser zoom of 125
 per cent, 951 of the screen's pixels are 760.8. The bounds of a phone's width

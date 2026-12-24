@@ -414,10 +414,10 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
   }
   assert.deepEqual(p.errors,[]);
  });
- await check('in high contrast a tile keeps its own colours, and the mode in use is outlined',async()=>{
-  const p=await open(riichi,390,844);
-  const client=await p.createCDPSession();await client.send('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'},{name:'prefers-reduced-motion',value:'reduce'}]});
-  await p.waitForFunction(()=>matchMedia('(forced-colors: active)').matches);
+ await check('in high contrast a tile keeps its own colours, and the mode in use is outlined, and in the game\'s review the decision on show',async()=>{
+  const forced=async p=>{const client=await p.createCDPSession();await client.send('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'},{name:'prefers-reduced-motion',value:'reduce'}]});
+   await p.waitForFunction(()=>matchMedia('(forced-colors: active)').matches);};
+  const p=await open(riichi,390,844);await forced(p);
   assert.equal(await p.$eval('.hand .tile',el=>getComputedStyle(el).forcedColorAdjust),'none');
   // Waited for: under reduced motion a change of style is in effect a frame late.
   const marked=on=>p.waitForFunction(on=>(getComputedStyle(document.querySelector('.game-modes [aria-pressed=true]')).outlineOffset==='-3px')===on,{timeout:5000},on).then(()=>true,()=>false);
@@ -427,5 +427,15 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
   await p.keyboard.press('Tab');await p.focus('.game-modes button');
   assert.ok(await marked(false),'focus shows on the mode in use');
   assert.deepEqual(p.errors,[]);
+  // The review's list of every decision, one of them on show.
+  const r=await open(result,1200,900,trainedReviews);await forced(r);
+  await r.$eval('.screen [data-review-game]',el=>el.click());await r.waitForSelector('[data-filter-option=every]');await r.$eval('[data-filter-option=every]',el=>el.click());
+  const outlined=keys=>r.waitForFunction(keys=>JSON.stringify([...document.querySelectorAll('[data-step-to]')].filter(el=>getComputedStyle(el).outlineOffset==='-3px').map(el=>el.dataset.stepTo))===keys,{timeout:5000},JSON.stringify(keys)).then(()=>true,()=>false);
+  const lines=await r.$$eval('[data-step-to]',els=>els.map(el=>[el.dataset.stepTo,el.getAttribute('aria-current')])),shown=lines.find(([,current])=>current==='step')[0];
+  assert.ok(lines.length>2,`${lines.length} decisions listed`);
+  assert.ok(await outlined([shown]),'the line of the decision on show is outlined, and no other');
+  await r.focus(`[data-step-to="${shown}"]`);await r.keyboard.press('Shift');
+  assert.ok(await outlined([]),'focus shows on the line of the decision on show');
+  assert.deepEqual(r.errors,[]);
  });
 }finally{await browser?.close();if(server.listening)await new Promise(done=>server.close(done));await report('UI-polish browser checks',resolve(output,'ui-polish-report.json'));}
