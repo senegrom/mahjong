@@ -1394,10 +1394,9 @@ try {
     // position late, about a second for a full batch, so that later hands
     // are still being reviewed while the list is used, however fast the
     // machine. The delay is by the position, not by the batch, so that none
-    // reads as a slow device's, over half a second a position, which would
-    // open the list by itself (GameReview) whatever the player left it as: a
-    // second's delay on a batch of one position, such as a declaration's,
-    // would.
+    // reads as a slow device's, over half a second a position, whose review
+    // holds and then opens the list by itself (GameReview): a second's delay
+    // on a batch of one position, such as a declaration's, would.
     for (const [width, height] of [[390, 844], [320, 568], [844, 390], [800, 1280]]) {
       const size = `${width}x${height}`, page = await openPage(width, height, { touch: true, positionDelay: 120 });
       await reviewWholeGame(page);
