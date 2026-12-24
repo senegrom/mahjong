@@ -59,7 +59,7 @@ export async function reviewWithStrong(engine, notes, analyze, { signal, onProgr
     size = batch ? batch.size() : 1;
     // A decision is written for Trained AI as its group begins, and the page
     // has a turn between two: an early one looks two and three tiles ahead,
-    // and a whole hand's in one go held a phone's page up to half a second.
+    // and a hand's in one go held a desktop's page up to a tenth of a second.
     const group = [];
     for (let index = start; index < Math.min(notes.length, start + size); index++) {
       if (group.length) {
