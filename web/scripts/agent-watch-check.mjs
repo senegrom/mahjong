@@ -249,10 +249,10 @@ try {
   });
 
   await check('mobile watch shows dora and copy counts, respects the hint setting, and separates opponent melds', async () => {
-    const watch = new WatchSession(Game, 11, ['club', 'club', 'club', 'club'], { evaluate: builtin });
+    const watch = new WatchSession(Game, 15, ['club', 'club', 'club', 'club'], { evaluate: builtin });
     try {
       await watch.prepare();
-      const page = await open(11, 360);
+      const page = await open(15, 360);
       await assertHints(page, watch);
       assert.ok(await page.$('.followed .hand .dora'));
       // The setup folded as the game started. Opened again, to choose the
