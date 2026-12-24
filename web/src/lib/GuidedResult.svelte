@@ -7,7 +7,7 @@
   import Tile from './Tile.svelte';
   import Melds from './Melds.svelte';
   import { tilesFor, noteFor, isCircumstance } from './yaku.js';
-  import { points, signed } from './ui.js';
+  import { byMouse, points, signed } from './ui.js';
 
   /** Physical facts consumed by the Rust settlement adapter.
    * @typedef {object} PhysicalSettlementInput
@@ -135,8 +135,8 @@
         <ul class="yaku">{#each winner.yaku as yaku, i (yaku.id ?? `${yaku.name}:${i}`)}
           <li>
             <button type="button" class="yaku-name" class:asking={showing(winner, yaku)}
-              onmouseenter={() => ask(winner, yaku)} onmouseleave={stopAsking}
-              onfocus={() => ask(winner, yaku)} onblur={stopAsking}
+              onmouseenter={byMouse(() => ask(winner, yaku))} onmouseleave={byMouse(stopAsking)}
+              onfocus={() => ask(winner, yaku)} onblur={byMouse(stopAsking)}
               onclick={() => ask(winner, yaku)}>
               {yaku.name} · {yaku.yakuman ? 'yakuman' : `${yaku.han} han`}
             </button>

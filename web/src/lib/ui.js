@@ -12,6 +12,20 @@ export function startupWords(tiles, drawn, engine) {
   return tiles ? `Loading selected tile graphics… ${tiles.done}/${tiles.total}` : 'Loading the game and selected tile graphics…';
 }
 
+// What a page that is loaded again ends, in the words Update and another
+// network both use.
+const GAME_ENDS = 'This browser cannot save your game: it ends.';
+const REVIEW_AFRESH = "Trained AI's review of your match starts afresh.";
+
+/** What the page asks before it loads itself again to play another network:
+ * what goes with it, as Update says it (updateQuestion). `online` is whether
+ * a network that was never saved here can be fetched. */
+export function networkQuestion(version, mode, { unsaved = false, reviewed = false, online = true } = {}) {
+  const lost = unsaved ? '' : { watch: ', and the watched game ends', physical: ', and undo history starts afresh' }[mode] ?? '';
+  return `Switch to Trained ${version}? The page reloads to load it${lost}.${unsaved ? ` ${GAME_ENDS}` : reviewed ? ` ${REVIEW_AFRESH}` : ''}${
+    online ? '' : ' Offline, it plays only if it was saved on this device.'}`;
+}
+
 /** What the page asks before it loads a new version (App): what of the mode
  * on the screen is kept and what is not, and Trained AI's review of the
  * match, which is the page's alone, where there is one (`reviewed`). A
@@ -26,8 +40,8 @@ export function updateQuestion(mode, { unsaved = false, reviewed = false, downlo
     physical: 'The table is kept, and its undo history starts afresh.',
     guided: 'The guided game is kept.',
   }[mode];
-  return `Load the new version now? ${unsaved ? 'This browser cannot save your game: it ends.'
-    : `${what}${reviewed ? " Trained AI's review of your match starts afresh." : ''}`}${downloading ? " Trained AI's download starts afresh." : ''}${
+  return `Load the new version now? ${unsaved ? GAME_ENDS
+    : `${what}${reviewed ? ` ${REVIEW_AFRESH}` : ''}`}${downloading ? " Trained AI's download starts afresh." : ''}${
     offline ? ' Offline, Trained AI plays only if the new version has saved it.' : ''}`;
 }
 
@@ -268,6 +282,11 @@ export function wheelMovesPage(node) {
   return { destroy: () => node.removeEventListener('wheel', turned) };
 }
 
+/** `act` for a mouse alone. Under a finger the browser makes up a mouse's
+ * coming and going around a tap, and what opened and closed at them moved the
+ * next name from under it: there only the press itself counts. */
+export const byMouse = act => event => { if (!matchMedia('(pointer: coarse)').matches) act(event); };
+
 /** Hands focus on to a heading that says where the player now is, and moves
  * the page to show it only when the caller asks: for a press by keyboard,
  * whose player follows focus and is shown a ring there, and not for a
@@ -314,8 +333,28 @@ export function reviewFallbackNote(engine) {
     : 'This hand can no longer be put to Trained AI, so Club reviews it.';
 }
 
+/** The digit a keydown means, or null: the one it types, with Shift too, where
+ * French, Belgian, Czech and Slovak keyboards have their digits; and else,
+ * without Shift, the one whose place in the row above the letters it has,
+ * where those keyboards type a sign. Never by a place on the number pad, whose
+ * keys move the page while Num Lock is off. */
+export function digitOf(event) {
+  if (/^[0-9]$/.test(event.key ?? '')) return event.key;
+  return event.shiftKey ? null : /^Digit([0-9])$/.exec(event.code ?? '')?.[1] ?? null;
+}
+
+/** The Latin letter a keydown means, in lower case, or null: the one it
+ * types, and on a keyboard of another script, such as a Russian or a Greek
+ * one, the one of its place. */
+export function letterOf(event) {
+  const key = event.key ?? '';
+  if (/^[a-z]$/i.test(key)) return key.toLowerCase();
+  return /^\p{L}$/u.test(key) && !/^\p{Script=Latin}$/u.test(key) ? /^Key([A-Z])$/.exec(event.code ?? '')?.[1].toLowerCase() ?? null : null;
+}
+
 export function acceptsHandKey(event, hand) {
-  if (!hand || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
+  if (!hand || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey
+    || (event.shiftKey && !digitOf(event))) return false;
   const target = event.target;
   if (!target || !hand.contains(target)) return false;
   if (target.closest('input, select, textarea, a, [contenteditable]:not([contenteditable="false"])')) return false;
@@ -330,8 +369,8 @@ export function acceptsHandKey(event, hand) {
  * repeat of any other key is left to the browser, to scroll the page or to
  * move focus with. The arrows move the marker at every repeat, and Escape
  * clears it; both are handled before this is asked. */
-export function handKeyActs(key) {
-  return key === 'Enter' || key === ' ' || /^[0-9rt]$/i.test(key ?? '');
+export function handKeyActs(event) {
+  return event.key === 'Enter' || event.key === ' ' || digitOf(event) !== null || ['r', 't'].includes(letterOf(event));
 }
 
 /** Whether a keydown is Enter held down on something Enter presses: a
@@ -373,10 +412,10 @@ export function reviewKey(event, { hand = null, dialogOpen = false } = {}) {
     return inHand ? `${step}-tile` : step;
   }
   if (key === 'Escape') return 'back';
-  if (key.toLowerCase() === 's') return 'reveal';
-  if (!hand || event.shiftKey) return null;
-  if (/^[1-9]$/.test(key)) return `pick-${key}`;
-  return key === '0' ? 'pick-drawn' : null;
+  if (letterOf(event) === 's') return 'reveal';
+  const digit = hand ? digitOf(event) : null;
+  if (digit === null) return null;
+  return digit === '0' ? 'pick-drawn' : `pick-${digit}`;
 }
 
 /** Whether a keydown is Enter held down on a button of the review's step bar,

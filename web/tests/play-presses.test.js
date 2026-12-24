@@ -53,9 +53,9 @@ test('landing on a heading always moves focus, and moves the page only when aske
 });
 
 test('a held key is cancelled in the hand only where the hand\'s keys act on it', () => {
-  for (const key of ['Enter', ' ', '0', '1', '9', 'r', 'R', 't', 'T']) assert.equal(handKeyActs(key), true, key);
+  for (const key of ['Enter', ' ', '0', '1', '9', 'r', 'R', 't', 'T']) assert.equal(handKeyActs({ key }), true, key);
   // The browser keeps the rest: scrolling, moving focus, its own shortcuts.
   for (const key of ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', 'Tab', 'a', 's', 'F5', 'Escape', '', undefined]) {
-    assert.equal(handKeyActs(key), false, String(key));
+    assert.equal(handKeyActs({ key }), false, String(key));
   }
 });
