@@ -41,6 +41,30 @@ test('a page that plays another listed network probes and asks for that one alon
   assert.equal(await move, 0);
 });
 
+test('a page closed while the network started leaves the next start to the player', async t => {
+  const held = new Map(), workers = [];
+  const localStorage = { getItem: key => held.get(key) ?? null, setItem: (key, value) => held.set(key, value), removeItem: key => held.delete(key) };
+  class Worker { constructor() { workers.push(this); } postMessage(message) { this.asked = message; } terminate() {} }
+  const ask = api => api.analyzePolicy(new Float32Array(34), [1]), answer = () => workers.at(-1).onmessage({ data: { id: workers.at(-1).asked.id, action: 0 } });
+  // Closed by the phone: nothing of the page runs again.
+  const closed = policy({ Worker, localStorage }); t.after(() => closed.resetPolicy());
+  void ask(closed).catch(() => {}); await setImmediate();
+  assert.equal(workers.length, 1); assert.equal(held.size, 1);
+  const next = policy({ Worker, localStorage }); t.after(() => next.resetPolicy());
+  await assert.rejects(ask(next), /^Error: This page closed while Trained AI was starting\.$/);
+  assert.equal(workers.length, 1, 'no start of its own');
+  // Retry asks again, and an answer takes the mark away.
+  const retried = ask(next); await setImmediate(); assert.equal(workers.length, 2); answer(); assert.equal(await retried, 0);
+  assert.equal(held.size, 0);
+  // Leaving the page in the ordinary way lets the worker go, and is no such end.
+  const left = policy({ Worker, localStorage }); const dropped = ask(left); await setImmediate(); assert.equal(held.size, 1); left.resetPolicy();
+  await assert.rejects(dropped, { name: 'AbortError' }); assert.equal(held.size, 0);
+  // Where storage is refused nothing is remembered, and nothing fails for it.
+  const refused = policy({ Worker, localStorage: { getItem() { throw new Error('refused'); }, setItem() { throw new Error('refused'); }, removeItem() { throw new Error('refused'); } } });
+  t.after(() => refused.resetPolicy());
+  const move = ask(refused); await setImmediate(); answer(); assert.equal(await move, 0);
+});
+
 test('offline, Trained is offered only when its runtime is saved as well as the network', async () => {
   // The opponent's worker can store the network by itself, before a service
   // worker controls the page, and then nothing saves the runtime that runs it.

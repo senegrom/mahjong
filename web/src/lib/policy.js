@@ -47,6 +47,20 @@ const waiting = new Map();
 let onProgress = null;
 let onLoading = null;
 
+// The network's start is when the page takes the most memory, and a phone short
+// of it closes the page there. A restored match asks at once, so each later
+// opening was closed too. A mark stands from a worker's start until it has
+// answered once, or is let go, as when the page is left in the ordinary way: a
+// page that finds it as it loads leaves its first question to the player's
+// Retry, or to Club.
+const STARTING_KEY = 'riichi.trained.starting.v1';
+const CLOSED_STARTING = 'This page closed while Trained AI was starting.';
+function markStarting(on) {
+  try { if (on) localStorage.setItem(STARTING_KEY, '1'); else localStorage.removeItem(STARTING_KEY); } catch { /* Not remembered, then. */ }
+}
+let closedStarting = false;
+try { closedStarting = localStorage.getItem(STARTING_KEY) !== null; } catch { /* Nothing is remembered here. */ }
+
 export function reportProgress(callback) { onProgress = callback; }
 
 /** Tells `callback` what the worker last said of its network while it loads
@@ -74,6 +88,7 @@ export function resetPolicy(reason = new DOMException('Match changed', 'AbortErr
   loaded = false;
   networkHeld(false);
   clearInterval(loading);
+  if (old) markStarting(false);
   old?.terminate();
   for (const pending of waiting.values()) pending.reject(reason);
   waiting.clear();
@@ -141,6 +156,7 @@ function ensureWorker() {
   worker = current;
   loaded = false;
   networkHeld(false);
+  markStarting(true);
   stillLoading(current);
   current.onmessage = ({ data }) => {
     if (worker !== current) return;
@@ -194,6 +210,7 @@ function ensureWorker() {
     // on to its next request now, so the requests still waiting, none of them
     // begun yet, are timed from here. This one is settled first, so that it
     // counts in none of their backstops.
+    markStarting(false);
     pending?.resolve(analyses ?? analysis ?? action);
     networkLoaded();
   };
@@ -252,6 +269,7 @@ function batchOnWasm(positions, signal) {
 }
 
 async function requestPolicy(planes, mask, timeout, signal, count) {
+  if (closedStarting) { closedStarting = false; throw new Error(CLOSED_STARTING); }
   // Prepare once before any deadline starts. Cache eviction or a failed
   // persistence retry must not gate a network already resident in ORT.
   if (signal?.aborted) throw new DOMException('Match changed', 'AbortError');

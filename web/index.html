@@ -19,9 +19,42 @@
     <link rel="apple-touch-icon" href="%BASE_URL%apple-touch-icon.png" sizes="180x180" />
     <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
     <title>Riichi</title>
+    <style>
+      /* Until the game draws itself, over whatever is there of its style. */
+      #boot { position: fixed; top: 0; right: 0; bottom: 0; left: 0; padding: 30vh 24px 0; background: #1b4230; color: #f4efe2; text-align: center; font: 16px/1.5 system-ui, sans-serif; }
+      #boot button { min-height: 44px; padding: 0 20px; border: 0; border-radius: 8px; background: #f4efe2; color: #1b4230; font: inherit; }
+      #app:not(:empty) ~ #boot { display: none; }
+    </style>
   </head>
   <body>
     <div id="app"></div>
+    <div id="boot"><p id="boot-words" role="status">Loading…</p><button id="boot-reload" type="button" hidden>Reload</button></div>
+    <script>
+      // For a game that does not start: its script is lost on the way, or this
+      // browser cannot read it. In old syntax, for browsers that stumble over new.
+      (function () {
+        var words = document.getElementById('boot-words'), button = document.getElementById('boot-reload');
+        function drawn() { return document.getElementById('app').childNodes.length > 0; }
+        function say(text) { if (drawn()) return; if (text) words.textContent = text; button.hidden = false; }
+        button.onclick = function () { location.reload(); };
+        window.addEventListener('error', function (event) {
+          if (event.target === window || event.target.tagName === 'SCRIPT') say('The game could not be loaded. Reconnect and reload to retry.');
+        }, true);
+        setTimeout(function () { say(''); }, 10000);
+        // A repaired version waits for the game's own script to ask it in
+        // (offline.js), which here is the script that does not run.
+        setTimeout(function () {
+          if (drawn() || !navigator.serviceWorker) return;
+          navigator.serviceWorker.getRegistration().then(function (registration) {
+            if (!registration || !registration.waiting || drawn()) return;
+            var channel = new MessageChannel(), taken = false;
+            navigator.serviceWorker.addEventListener('controllerchange', function () { if (!taken) { taken = true; location.reload(); } });
+            channel.port1.onmessage = function (event) { if (event.data && event.data.value === false) say('Close the other Mahjong windows first, then reload.'); };
+            registration.waiting.postMessage({ type: 'MAHJONG_TAKE_OVER' }, [channel.port2]);
+          });
+        }, 15000);
+      }());
+    </script>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
