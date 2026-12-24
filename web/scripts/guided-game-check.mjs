@@ -492,7 +492,8 @@ try {
     // The hands nobody typed in are hidden, not empty: thirteen tiles each.
     assert.deepEqual(await page.$$eval('.belief .who em', held => held.map(entry => entry.textContent)),
       ['13 tiles', '13 tiles', '13 tiles']);
-    await page.click('.record-best'); await stage(page, 'responses');
+    // Whichever the network plays, the others' answers are asked for next.
+    await page.click('.record-best'); await page.waitForSelector('.guide-prompt:is([data-stage="responses"], [data-stage="claim-response"])');
     assert.deepEqual(page.problems, []);
   });
   await check('physical editor starts on Trained when the network is there and Club preserves the table', async context => {
