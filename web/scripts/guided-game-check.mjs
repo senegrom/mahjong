@@ -380,12 +380,12 @@ try {
     const page = await open(context, 390);
     page.on('dialog', dialog => void dialog.accept());
     await page.setViewport({ width: 390, height, deviceScaleFactor: 1, hasTouch: true });
-    // North holds all four 1 characters; East has thrown the 9 characters.
+    // North holds three 1 characters, and the fourth is the indicator; East has thrown the 9 characters.
     let game = emptyGuided('club');
     game.state.position.seat = 3;
     game = guidedEvent(game, { type: 'setup' });
-    game.state.position.players[3].hand = parseTiles('1111m456p789s123z');
-    for (const event of [{ type: 'hand' }, { type: 'indicator', tile: '7z' }, { type: 'discard', tile: '9m' },
+    game.state.position.players[3].hand = parseTiles('111m456p789s1234z');
+    for (const event of [{ type: 'hand' }, { type: 'indicator', tile: '1m' }, { type: 'discard', tile: '9m' },
       { type: 'choice', choice: { kind: 'pass' }, choices: [{ kind: 'pass' }] }, { type: 'continue' }]) game = guidedEvent(game, event);
     await openSaved(page, game);
     // Safari before 27 does not move the page as what is above changes its height.
