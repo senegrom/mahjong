@@ -954,8 +954,8 @@ async function workerQuiet(page) {
 /** The lines of what a search found that name the kinds of change: each
  * kind's line, "A faster hand (7 of 7 tried): if …", with how many of its
  * changes flip the choice of how many asked, and the table's, "The table: …". */
-const KINDS = ['A faster hand', 'What the hand is worth', 'What is safe', 'The shape of the hand', 'The table'];
-const kindOf = item => /^(A faster hand|What the hand is worth|What is safe|The shape of the hand) \((\d+) of (\d+) tried\): if .+: .+\.$/.exec(item)
+const KINDS = ['A faster hand', 'What the hand is worth', 'What is safe', 'Your discards', 'The shape of the hand', 'The table'];
+const kindOf = item => /^(A faster hand|What the hand is worth|What is safe|Your discards|The shape of the hand) \((\d+) of (\d+) tried\): if .+: .+\.$/.exec(item)
   ?? /^(The table): .+\.$/.exec(item);
 
 /** The tile-throwing game's decisions, by the saved command that made each. */

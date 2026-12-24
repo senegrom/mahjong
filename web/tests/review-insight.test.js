@@ -65,7 +65,7 @@ const PANELS = {
   's4-18': [
     'Partly: Your 8 circles leaves the hand 3 from waiting; Trained AI\'s 9 characters leaves it 2 from waiting. Trained AI puts 84.9% on tiles that keep the hand 2 from waiting.',
     'One change and it throws your 8 circles:',
-    '- What is safe (2 of 7 tried): if South had declared riichi with their last discard, the 8 bamboo (a riichi, the 9 characters less safe and your 8 circles safe): your 8 circles 98.3%, the 9 characters 1.5%.',
+    '- What is safe (2 of 6 tried): if South had declared riichi with their last discard, the 8 bamboo (a riichi, the 9 characters less safe and your 8 circles safe): your 8 circles 98.3%, the 9 characters 1.5%.',
     'Not moved by the score (±16,000).',
   ],
   'why7-1m': [
@@ -700,6 +700,22 @@ test('a dora indicator moved onto the last unseen copy of an honour in question 
   const line = said.items.find(item => item.includes(words));
   assert.match(line, /^What is safe \(1 of \d+ tried\): /);
   assert.equal(saidOfChange(line), '1 more dora in your hand and every west wind in sight');
+});
+
+test('a discard of the player\'s own that only made a tile furiten is said under their discards, and under what is safe only where it changed that', async () => {
+  const changed = async (where, tiles, words) => {
+    const asking = questionAt(reviewCheck, where, tiles), edit = singleEdits(asking.position, asking).find(each => each.words === words);
+    return (await searchWhereOnly(asking, facts, edit)).said.items.find(item => item.includes(words));
+  };
+  // The review check's East 1 #4, nobody in riichi: it was said under what is
+  // safe, with nothing of the furiten.
+  assert.match(await changed('East 1 #4', ['3m', '7s'], 'your third discard had been a 1 characters, not the 7 bamboo'),
+    /^Your discards \(1 of 1 tried\): if your .* bamboo \(the 7 bamboo no longer furiten\): your 3 characters 90\.0%, the 7 bamboo 10\.0%\.$/);
+  // East 3 #5's 7 characters cannot deal in to North's riichi only because the
+  // player threw one after it.
+  const safe = await changed('East 3 #5', ['3z', '7m'], 'your fourth discard had been a 2 circles, not the 7 characters');
+  assert.match(safe, /^What is safe \(1 of \d tried\): /);
+  assert.equal(saidOfChange(safe), 'the 7 characters no longer safe and the 7 characters no longer furiten');
 });
 
 test('a dora indicator moved is said by what the hand is then worth, more or less, and a tile in question that is dora no more is named', async () => {

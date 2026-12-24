@@ -1098,7 +1098,8 @@ and fills early where no pair is needed ("Trying changes · 8 of 64"), and
 **Cancel**, focus going to Cancel, and then to what it found, focus going to
 its first line: "One change and it throws your west wind:",
 then a line for each kind of change that does, a faster hand, what the hand
-is worth, what is safe, the shape of the hand and the table, each with how many
+is worth, what is safe, the player's own discards where they only made a wait
+furiten, the shape of the hand and the table, each with how many
 of its changes did of how many were tried ("A faster hand (7 of 7 tried): if
 your white dragon had been a 2 circles (your hand a step closer to waiting
 and one safe tile fewer): your west wind 99.6%, the 7 characters 0.2%."), in

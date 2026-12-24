@@ -310,7 +310,7 @@ export function singleEdits(position, { played, preferred }) {
       const into = neutral(discard.tile, player.discards.filter(other => !other.claimed && other.tile === discard.tile).length);
       if (!into) return;
       add('river', [`river:${seat}:${index}`], `${seat === me ? 'your' : `${WINDS[seat]}'s`} ${nth(index)} discard had been ${an(into)}, not the ${tileWords(discard.tile)}`,
-        table => { table.players[seat].discards[index].tile = into; }, { seat, index, from: discard.tile, into });
+        table => { table.players[seat].discards[index].tile = into; }, { seat, own: seat === me, index, from: discard.tile, into });
     });
     if (seat === me || player.riichi === 'none') return;
     const declared = player.discards.findIndex(discard => discard.riichi);
@@ -372,12 +372,14 @@ export function applyEdits(position, ...edits) {
  * among them the seats in riichi after it (`standing`), and those whose
  * riichi it took back or added, which a count alone would hide where a pair
  * of changes takes one back and adds another; and whether each tile stopped
- * being dora (`plainP`, `plainA`). */
+ * being dora (`plainP`, `plainA`) or one the player had thrown (`freshP`,
+ * `freshA`), a wait on which is furiten. */
 function factDelta(F0, F1, P, A) {
   const p0 = F0.tiles[P], p1 = F1.tiles[P], a0 = F0.tiles[A], a1 = F1.tiles[A];
   const both = (x, y, read) => (x && y ? read(y) - read(x) : 0);
   const gone = (x, y, read) => Boolean(x && y && read(x) && !read(y));
-  return { plainP: gone(p0, p1, t => t.dora), plainA: gone(a0, a1, t => t.dora), shantenP: both(p0, p1, t => t.shanten), leftP: p1?.shanten, accP: both(p0, p1, t => t.acceptance), shantenA: both(a0, a1, t => t.shanten),
+  return { plainP: gone(p0, p1, t => t.dora), plainA: gone(a0, a1, t => t.dora),
+    freshP: gone(p0, p1, t => t.ownRiver), freshA: gone(a0, a1, t => t.ownRiver), shantenP: both(p0, p1, t => t.shanten), leftP: p1?.shanten, accP: both(p0, p1, t => t.acceptance), shantenA: both(a0, a1, t => t.shanten),
     dora: F1.doraHeld - F0.doraHeld, valuedPairs: F1.valuedPairs.length - F0.valuedPairs.length,
     standing: F1.threats, taken: F0.threats.filter(seat => !F1.threats.includes(seat)), added: F1.threats.filter(seat => !F0.threats.includes(seat)),
     tierA: a0 && a1 && a0.tier !== a1.tier ? [a0.tier, a1.tier] : null, tierP: p0 && p1 && p0.tier !== p1.tier ? [p0.tier, p1.tier] : null,
@@ -410,15 +412,16 @@ function ideasOf(edit, d) {
 const deadOrLive = (tile, before, by) => honour(tile) && Boolean(by) && (before === 0 || before + by === 0);
 
 /** The one idea a change is said under. A hand swap is read by what it does
- * to the hand first. Moving the indicator also changes what is in sight,
- * which is the reason only when it makes a tile in question dead or live
- * again, or changes how safe it is against a riichi. */
+ * to the hand first. Moving the indicator, or changing a discard of the
+ * player's own, also changes what is in sight, which is the reason only when
+ * it makes a tile in question dead or live again, or changes how safe it is
+ * against a riichi: otherwise the discard was only the player's furiten. */
 function primary(change, A, P, unseen) {
   if (TABLE.has(change.family)) return 'table';
   if (change.family === 'hand') return ['faster', 'worth more', 'safety'].find(idea => change.ideas.includes(idea)) ?? 'shape';
-  if (change.family !== 'dora') return 'safety';
   const d = change.delta;
-  return d.tierA || d.tierP || deadOrLive(A, unseen.A, d.unseenA) || deadOrLive(P, unseen.P, d.unseenP) ? 'safety' : 'worth more';
+  if (d.tierA || d.tierP || deadOrLive(A, unseen.A, d.unseenA) || deadOrLive(P, unseen.P, d.unseenP)) return 'safety';
+  return change.family === 'dora' ? 'worth more' : change.own ? 'own' : 'safety';
 }
 
 /** How a tile in question stands after a change, its exposure `[was, is]`
@@ -485,6 +488,8 @@ function lostWords(d, A, P) {
   if (d.plainA) out.push(`${the(A)} no longer dora`);
   if (d.plainP) out.push(`${your(P)} no longer dora`);
   if (d.dora < 0 && !out.length) out.push(`${-d.dora} dora fewer in your hand`);
+  if (d.freshA) out.push(`${the(A)} no longer furiten`);
+  if (d.freshP) out.push(`${your(P)} no longer furiten`);
   return out;
 }
 
@@ -729,9 +734,10 @@ export async function whatWouldChangeItsMind({ position, played, preferred, weig
 const UNLIKE = 'Asked again, Trained AI answered this table differently, so no change was tried.';
 const UNCHECKED = 'Asked again, Trained AI answered this table differently, so the check was not run.';
 
-const IDEAS = ['faster', 'worth more', 'safety', 'shape', 'table'];
+const IDEAS = ['faster', 'worth more', 'safety', 'own', 'shape', 'table'];
 // Moving the indicator can leave the hand worth less, so its line does not say more.
-const TITLES = { faster: 'A faster hand', 'worth more': 'What the hand is worth', safety: 'What is safe', shape: 'The shape of the hand', table: 'The table' };
+const TITLES = { faster: 'A faster hand', 'worth more': 'What the hand is worth', safety: 'What is safe', own: 'Your discards', shape: 'The shape of the hand',
+  table: 'The table' };
 
 /** A move as the panel names it: a discard by its tile, and a quad of either
  * kind a kan of its tile, as the hand's list of decisions calls it. */
