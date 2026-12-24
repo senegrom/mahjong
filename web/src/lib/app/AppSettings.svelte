@@ -186,7 +186,7 @@
         {/each}
       </select>
     </label>
-    <p>Trained opponents and advisers play this network in every mode. The default moves to each newer network as it is published; another version stays until you change it. Changing it reloads the page: your match is kept, and a watched game ends.</p>
+    <p>Trained opponents and advisers play this network in every mode. The default moves to each newer network as it is published; another version stays until you change it. Changing it reloads the page: a saved match is kept, and a watched game ends.</p>
   </div>
 </details>
 {#if mode === 'play' && onsavegame}
@@ -404,7 +404,7 @@
        way to Update, and only a screen reader still finds it. */
     @media (max-width: 479.98px) {
       h1.beside { position: absolute; clip-path: inset(50%); }
-      .update ~ .opponents, .update ~ .opponents select { min-width: 0; }
+      .opponents, .opponents select { min-width: 0; }
     }
     .opponents { margin-left: 0; }
     /* Wide enough to show the Trained network with its version, "Trained 0.1.3000", whole: a select cuts its

@@ -25,7 +25,7 @@
   import { policyRuntime, reportRuntime } from './lib/gpu-batches.js';
   import { watchModelAvailability } from './lib/model-availability.js';
   import { MatchSession, readSettings, writeSettings } from './lib/session.js';
-  import { HELD_ELSEWHERE, MEANWHILE_AFTER_MS, RELOAD_TO_CONTINUE, RESULT_SHEET, acceptsHandKey, handKeyActs, heldPress, endsGame, land, moveHandFocus, openHands, overtaken, pressedByKeyboard, repeatedClick, startupWords,
+  import { HELD_ELSEWHERE, MEANWHILE_AFTER_MS, RELOAD_TO_CONTINUE, RESULT_SHEET, acceptsHandKey, handKeyActs, heldPress, digitOf, endsGame, land, letterOf, moveHandFocus, networkQuestion, openHands, overtaken, pressedByKeyboard, repeatedClick, startupWords,
     updateQuestion, waitIsDownload, waitingNote } from './lib/ui.js';
   import { MatchStore, PLAYING_ELSEWHERE } from './lib/save-store.js';
   import { gameFileName, matchLabels, playerNames, saveLogFile } from './lib/game-log.js';
@@ -276,7 +276,16 @@
   // keeps that tile's gap, its tiles a pixel narrower and the buttons that
   // much higher; and the slide's delay is not shortened, so until it ends
   // the buttons sit 4 pixels low.
+  // A tablet turned meanwhile lays the table out anew, so it is done again as
+  // the screen turns, a frame later: Safari moves the page itself as it turns.
+  let turns = $state(0);
+  onMount(() => {
+    const media = matchMedia('(orientation: portrait)'), turned = () => requestAnimationFrame(() => { turns++; });
+    media.addEventListener('change', turned);
+    return () => media.removeEventListener('change', turned);
+  });
   $effect(() => {
+    void turns;
     if (mode !== 'play' || !callChoices.length || !callElement) return;
     const section = callElement, hand = handElement;
     let live = true;
@@ -531,12 +540,11 @@
   // the physical table's undo history lives only in the page.
   function changeNetwork(version) {
     if (version === network.version) return true;
-    const lost = { watch: ', and the watched game ends', physical: ', and undo history starts afresh' }[mode] ?? '';
     // Offline, a network that was never saved here cannot be loaded, and
     // Trained then waits for a connection. The one playing now stays saved
     // if it was, so picking it again brings it back.
-    const offlineNote = navigator.onLine ? '' : ' Offline, it plays only if it was saved on this device.';
-    if (!confirm(`Switch to Trained ${version}? The page reloads to load it${lost}.${offlineNote}`)) return false;
+    if (!confirm(networkQuestion(version, mode, { unsaved: Boolean(storageWarning || (modeWarning?.mode === mode && modeWarning.message)),
+      reviewed: Boolean(matchReview?.decisions.length), online: navigator.onLine }))) return false;
     // Picking the default is no pick, so the page moves on with the default
     // when a newer network is published; another version stays picked.
     trainedNetwork = version === MANIFEST.version ? undefined : version;
@@ -767,7 +775,7 @@
     // the keys that act here are taken from the browser: a held arrow down,
     // Page Down or Tab still scrolls the page or moves focus on.
     if (event.repeat) {
-      if (handKeyActs(event.key)) event.preventDefault();
+      if (handKeyActs(event)) event.preventDefault();
       return;
     }
     if (event.key === 'Enter' || event.key === ' ') {
@@ -779,16 +787,17 @@
       }
       return;
     }
-    if (/^[1-9]$/.test(event.key)) {
-      const index = Number(event.key) - 1;
+    const digit = digitOf(event), letter = letterOf(event);
+    if (digit && digit !== '0') {
+      const index = Number(digit) - 1;
       if (me.hand[index]) { event.preventDefault(); pressTile(index); }
-    } else if (event.key === '0' && me.drawn) {
+    } else if (digit === '0' && me.drawn) {
       event.preventDefault();
       pressTile(me.hand.length);
-    } else if (event.key.toLowerCase() === 'r') {
+    } else if (letter === 'r') {
       const first = callElement?.querySelector('[data-choice="riichi"]');
       if (first) { event.preventDefault(); first.focus(); }
-    } else if (event.key.toLowerCase() === 't') {
+    } else if (letter === 't') {
       const tsumo = choices.find((choice) => choice.kind === 'tsumo');
       if (tsumo) { event.preventDefault(); void choose(tsumo, true); }
     }
@@ -1070,12 +1079,13 @@
     reviewRevealed = {};
   }
 
-  // The mode in the address is where the page opened, and goes as the player
-  // leaves it: a reload from Play would open Watch again.
+  // The address names the mode on the screen, Play by naming none: a phone that
+  // lets the page go loads it again by its address, and a real table must not
+  // come back as another game.
   $effect(() => {
-    const address = new URL(location.href), named = address.searchParams.get('mode');
-    if (!named || named === mode) return;
-    address.searchParams.delete('mode');
+    const address = new URL(location.href);
+    if ((address.searchParams.get('mode') ?? 'play') === mode) return;
+    if (mode === 'play') address.searchParams.delete('mode'); else address.searchParams.set('mode', mode);
     history.replaceState(history.state, '', address);
   });
 

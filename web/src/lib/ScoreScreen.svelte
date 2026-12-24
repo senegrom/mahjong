@@ -3,7 +3,7 @@
   import Tile from './Tile.svelte';
   import Melds from './Melds.svelte';
   import { tilesFor, noteFor, isCircumstance } from './yaku.js';
-  import { RESULT_SHEET, paymentWords, points, signed, winValue } from './ui.js';
+  import { RESULT_SHEET, byMouse, paymentWords, points, signed, winValue } from './ui.js';
   import { SEAT_NAMES as NAMES } from './tiles.js';
 
   let {
@@ -264,8 +264,8 @@
             <li>
               <button type="button" class="yaku-name" class:asking={showing(win, yaku)}
                 aria-describedby={showing(win, yaku) ? 'yaku-note' : undefined}
-                onmouseenter={() => ask(win, yaku)} onmouseleave={stopAsking}
-                onfocus={() => ask(win, yaku)} onblur={stopAsking}
+                onmouseenter={byMouse(() => ask(win, yaku))} onmouseleave={byMouse(stopAsking)}
+                onfocus={() => ask(win, yaku)} onblur={byMouse(stopAsking)}
                 onclick={() => ask(win, yaku)}>
                 <span>{yaku.name}</span><b>{yaku.han}</b>
               </button>

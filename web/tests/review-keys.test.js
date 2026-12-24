@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { parse } from 'svelte/compiler';
-import { REVIEW_WIDE, heldEnter, repeatedClick, reviewKey } from '../src/lib/ui.js';
+import { REVIEW_WIDE, acceptsHandKey, digitOf, handKeyActs, heldEnter, letterOf, networkQuestion, repeatedClick, reviewKey, updateQuestion } from '../src/lib/ui.js';
 
 /** An element of the page, inside a field where `field` says so, as
  * `closest` finds one around it. */
@@ -25,7 +25,7 @@ test('in a review the arrows step and change hand, or move along a live hand, s 
   assert.equal(reviewKey(key('1'), { hand }), 'pick-1');
   assert.equal(reviewKey(key('9'), { hand }), 'pick-9');
   assert.equal(reviewKey(key('0'), { hand }), 'pick-drawn');
-  assert.equal(reviewKey(key('1', { shiftKey: true }), { hand }), null, 'a digit with Shift, as play leaves it');
+  assert.equal(reviewKey(key('!', { shiftKey: true, code: 'Digit1' }), { hand }), null, 'the sign over a digit, as play leaves it');
   // In the hand the arrows move along it, as in play, and Shift still changes
   // hand; outside it they step.
   assert.equal(reviewKey(key('ArrowRight', { target: tile }), { hand }), 'next-tile');
@@ -33,6 +33,31 @@ test('in a review the arrows step and change hand, or move along a live hand, s 
   assert.equal(reviewKey(key('ArrowRight', { target: tile, shiftKey: true }), { hand }), 'next-hand');
   assert.equal(reviewKey(key('ArrowRight'), { hand }), 'next');
   assert.equal(reviewKey(key('s', { target: tile }), { hand }), 'reveal');
+});
+
+test('a tile is thrown by its number and a letter does its work on every keyboard', () => {
+  const tile = { closest: selector => (selector === 'button' ? { classList: { contains: () => true } } : null) }, hand = { contains: node => node === tile };
+  const acts = (name, values) => { const event = key(name, { target: tile, ...values }); return acceptsHandKey(event, hand) && handKeyActs(event) ? digitOf(event) ?? letterOf(event) : null; };
+  for (const [name, values, does] of [
+    ['3', { code: 'Digit3' }, '3'], ['3', { code: 'Numpad3' }, '3'], ['#', { code: 'Digit3', shiftKey: true }, null],
+    // French, Belgian, Czech and Slovak: the digits are over the signs.
+    ['"', { code: 'Digit3' }, '3'], ['3', { code: 'Digit3', shiftKey: true }, '3'], ['à', { code: 'Digit0' }, '0'], ['+', { code: 'Digit1' }, '1'],
+    // The number pad without Num Lock moves the page.
+    ['PageDown', { code: 'Numpad3' }, null], ['Home', { code: 'Numpad7' }, null],
+    // A letter by its place where the keyboard types another script.
+    ['r', { code: 'KeyR' }, 'r'], ['T', { code: 'KeyT', shiftKey: true }, null], ['к', { code: 'KeyR' }, 'r'], ['τ', { code: 'KeyT' }, 't'], ['p', { code: 'KeyR' }, null],
+  ]) assert.equal(acts(name, values), does, `${name} ${JSON.stringify(values)}`);
+  assert.equal(reviewKey(key('é', { code: 'Digit2' }), { hand }), 'pick-2');
+  assert.equal(reviewKey(key('ы', { code: 'KeyS' })), 'reveal');
+});
+
+test('another network asks what Update asks: the game a browser cannot save, and the review', () => {
+  assert.equal(networkQuestion('0.1.2610', 'play'), 'Switch to Trained 0.1.2610? The page reloads to load it.');
+  assert.equal(networkQuestion('0.1.2610', 'watch'), 'Switch to Trained 0.1.2610? The page reloads to load it, and the watched game ends.');
+  assert.equal(networkQuestion('0.1.2610', 'play', { unsaved: true, reviewed: true }), 'Switch to Trained 0.1.2610? The page reloads to load it. This browser cannot save your game: it ends.');
+  assert.equal(networkQuestion('0.1.2610', 'play', { reviewed: true, online: false }),
+    "Switch to Trained 0.1.2610? The page reloads to load it. Trained AI's review of your match starts afresh. Offline, it plays only if it was saved on this device.");
+  assert.match(updateQuestion('play', { unsaved: true }), /This browser cannot save your game: it ends\.$/);
 });
 
 test("a review's keys are left alone with Ctrl, Alt or Meta held, while text is composed, once handled, in a field and under a dialog", () => {
