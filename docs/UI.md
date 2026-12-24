@@ -1097,11 +1097,13 @@ progress, counted against the most it may ask, so the bar never runs back
 and fills early where no pair is needed ("Trying changes · 8 of 64"), and
 **Cancel**, focus going to Cancel, and then to what it found, focus going to
 its first line: "One change and it throws your west wind:",
-then a line for each kind of change that does, a faster hand, a hand worth
-more, what is safe, the shape of the hand and the table, each with how many of
-its changes did of how many were tried ("A faster hand (7 of 7 tried): if
+then a line for each kind of change that does, a faster hand, what the hand
+is worth, what is safe, the shape of the hand and the table, each with how many
+of its changes did of how many were tried ("A faster hand (7 of 7 tried): if
 your white dragon had been a 2 circles (your hand a step closer to waiting
-and one safe tile fewer): your west wind 99.6%, the 7 characters 0.2%."), and
+and one safe tile fewer): your west wind 99.6%, the 7 characters 0.2%."), in
+brackets what the change did to the hand and the two tiles, a dora lost as
+well as one gained ("your 7 bamboo no longer dora"), and
 what moved nothing ("Not moved by the score (±16,000) or the round."); or the
 pair that does ("No single change does it. Two together: …"), a score or a
 round it names then left out of what moved nothing; or "Nothing

@@ -38,7 +38,7 @@ const PANELS = {
     'Partly: You had already thrown a 7 characters, so a wait on it would be furiten. Trained AI puts 93.0% on tiles you had already thrown.',
     'One change and it throws your west wind:',
     '- A faster hand (7 of 7 tried): if your white dragon had been a 2 circles (your hand a step closer to waiting and one safe tile fewer): your west wind 99.6%, the 7 characters 0.2%.',
-    '- A hand worth more (4 of 14 tried): if the dora indicator had been the 8 bamboo, not the 9 bamboo, making the 9 bamboo dora (2 more dora in your hand): your west wind 94.3%, the 7 characters 2.0%.',
+    '- What the hand is worth (4 of 14 tried): if the dora indicator had been the 8 bamboo, not the 9 bamboo, making the 9 bamboo dora (2 more dora in your hand): your west wind 94.3%, the 7 characters 2.0%.',
     '- What is safe (2 of 8 tried): if South had declared riichi with their last discard, the west wind (a second riichi and the 7 characters no longer safe): your west wind 70.8%, the 7 characters <0.1%.',
     'Not moved by the score (±16,000) or the round.',
   ],
@@ -59,7 +59,7 @@ const PANELS = {
   's1-9': [
     'Why: Your 6 circles leaves the hand 5 from waiting; Trained AI\'s 3 bamboo leaves it 4 from waiting. Trained AI puts 98.3% on tiles that keep the hand 4 from waiting.',
     'One change and it throws your 6 circles:',
-    '- A hand worth more (2 of 14 tried): if the dora indicator had been the 3 bamboo, not the 9 bamboo, making the 4 bamboo dora (1 more dora in your hand): your 6 circles 60.7%, the 3 bamboo 20.3%.',
+    '- What the hand is worth (2 of 14 tried): if the dora indicator had been the 3 bamboo, not the 9 bamboo, making the 4 bamboo dora (1 more dora in your hand): your 6 circles 60.7%, the 3 bamboo 20.3%.',
     'Not moved by the score (±16,000) or the round.',
   ],
   's4-18': [
@@ -72,7 +72,7 @@ const PANELS = {
     'Partly: Trained AI\'s 7 characters keeps thirteen orphans 4 from waiting; your 1 characters leaves it 5 from waiting. Trained AI puts 66.0% on tiles that keep thirteen orphans 4 from waiting.',
     'One change and it throws your 1 characters:',
     '- A faster hand (3 of 7 tried): if your east wind had been a 3 bamboo (thirteen orphans a step further and your hand a step closer to waiting): your 1 characters 94.8%, the 7 characters <0.1%.',
-    '- A hand worth more (12 of 15 tried): if the dora indicator had been the green dragon, not the white dragon, making the red dragon dora (2 more dora in your hand): your 1 characters 99.7%, the 7 characters <0.1%.',
+    '- What the hand is worth (12 of 15 tried): if the dora indicator had been the green dragon, not the white dragon, making the red dragon dora (2 more dora in your hand): your 1 characters 99.7%, the 7 characters <0.1%.',
     '- The table: from 7,000 points more: your 1 characters 56.0%, the 7 characters 30.2%; if this had been South 4, the last hand: your 1 characters 78.4%, the 7 characters 1.0%.',
   ],
   'why7-2s': [
@@ -693,13 +693,31 @@ test('a dora indicator moved onto the last unseen copy of an honour in question 
   // west wind, one copy of it unseen, and Trained AI the 7 bamboo. With the
   // west wind for the indicator every west wind is in sight, so the change
   // is said under what is safe, the dora it brings beside it; it was said
-  // under a hand worth more, the west wind's death left unsaid.
+  // under what the hand is worth, the west wind's death left unsaid.
   const asking = questionAt(reviewCheck, 'East 1 #6', ['3z', '7s']);
   const words = 'the dora indicator had been the west wind, not the north wind, making the north wind dora';
   const { said } = await searchWhereOnly(asking, facts, singleEdits(asking.position, asking).find(edit => edit.words === words));
   const line = said.items.find(item => item.includes(words));
   assert.match(line, /^What is safe \(1 of \d+ tried\): /);
   assert.equal(saidOfChange(line), '1 more dora in your hand and every west wind in sight');
+});
+
+test('a dora indicator moved is said by what the hand is then worth, more or less, and a tile in question that is dora no more is named', async () => {
+  // The review check's East 2 · 1 honba #1 holds one dora, the 6 circles. With
+  // the 1 characters for the indicator it holds one still, the 2 characters:
+  // that was "A hand worth more", with nothing said of the 6 circles.
+  const words = 'the dora indicator had been the 1 characters, not the 5 circles, making the 2 characters dora';
+  const line = async (where, tiles, twice = false) => {
+    const asking = questionAt(reviewCheck, where, tiles);
+    // The second indicator, a quad's, made the first's tile: dora twice over.
+    if (twice) asking.position = { ...asking.position, indicators: ['5p', '5p'] };
+    const { said } = await searchWhereOnly(asking, facts, singleEdits(asking.position, asking).find(edit => edit.words === words));
+    return said.items.find(item => item.includes(words));
+  };
+  assert.match(await line('East 2 · 1 honba #1', ['6p', '2m']), /^What the hand is worth \(1 of \d+ tried\): if the dora .* dora \(your 6 circles no longer dora\): /);
+  assert.equal(saidOfChange(await line('East 2 · 1 honba #1', ['2m', '6p'])), 'the 6 circles no longer dora');
+  // Dora by two indicators, the 6 circles is dora by one of them still.
+  assert.equal(saidOfChange(await line('East 2 · 1 honba #13', ['6p', '2m'], true)), '1 dora fewer in your hand');
 });
 
 test('a dora is probed by moving the first indicator only where that leaves the two tiles worth the same as dora', async () => {

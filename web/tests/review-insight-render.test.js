@@ -197,7 +197,7 @@ test('what a search found is set out under the Why line, its lead in bold, a lin
   assert.equal(words(lead), 'One change and it throws your west wind:');
   const items = [...result.matchAll(/<li>([^]*?)<\/li>/g)].map(([, item]) => words(item));
   assert.deepEqual(items, found.said.items);
-  assert.deepEqual(items.map(item => item.split(' (')[0]), ['A faster hand', 'A hand worth more', 'What is safe'], 'grouped by what each change did');
+  assert.deepEqual(items.map(item => item.split(' (')[0]), ['A faster hand', 'What the hand is worth', 'What is safe'], 'grouped by what each change did');
   assert.match(result, /<p[^>]*>Not moved by the score \(±16,000\) or the round\.<\/p>/);
   assert.doesNotMatch(html, /data-insight-search|data-insight-cancel|data-insight-searching/);
   assert.ok(html.indexOf('data-why=') < html.indexOf('data-insight-result'), 'under the Why line');
