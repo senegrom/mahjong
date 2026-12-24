@@ -96,6 +96,24 @@ export function nextOrder(position) {
   return Math.max(-1, ...position.players.flatMap(player => player.discards.map(entry => entry.order))) + 1;
 }
 
+/** A discard typed in as an earlier one takes the lowest number that is free,
+ * as where a mistaken one was removed, and comes before the tile on offer,
+ * which was thrown last and moves up by one. The tile on offer itself, typed
+ * into its own river, stays the latest. After a riichi of its seat it was
+ * thrown from the draw. */
+export function addPastDiscard(p, seat, tile) {
+  const thrown = p.players.flatMap(player => player.discards), latest = nextOrder(p) - 1;
+  const asked = p.phase === 'call' && p.pending_kind === 'discard' ? p.pending : null;
+  const offered = asked && p.players[p.turn].discards.find(entry => entry.order === latest && entry.tile === asked);
+  let order = 0;
+  if (asked === tile && seat === p.turn && !offered) order = latest + 1;
+  else while (thrown.some(entry => entry.order === order)) order++;
+  if (offered && order > offered.order) { order = offered.order; offered.order++; }
+  const { discards } = p.players[seat];
+  discards.push({ tile, order, drawn: discards.some(entry => entry.riichi && entry.order < order), riichi: false, claimed: false });
+  discards.sort((a, b) => a.order - b.order);
+}
+
 /** A quad's turn as recorded: the next discard's order number, or none where
  * that is past what a draft holds. */
 export function quadTurn(position) {
@@ -127,6 +145,10 @@ export function analysisInput(position) {
     delete player.drew_at_riichi;
     delete player.riichi_draw;
     if (drawn != null && index === p.seat && player.riichi !== 'none') player.riichi_draw = drawn;
+    // After its riichi a seat throws what it draws, whatever a river typed in
+    // tile by tile, or saved before that was marked, says of it.
+    const declared = player.discards.find(entry => entry.riichi)?.order;
+    if (declared != null) for (const entry of player.discards) if (entry.order > declared) entry.drawn = true;
     for (const meld of player.melds) {
       const turn = meld.declared_turn;
       delete meld.declared_turn;
@@ -219,7 +241,8 @@ export function countedWall(p) {
   const robbing = p.phase === 'call' && ['extended-kan', 'concealed-kan'].includes(p.pending_kind), waiting = p.phase === 'draw' && Boolean(p.after_quad);
   const turns = thrown + Number(p.phase === 'act' || robbing || waiting) - sets.filter(set => set.kind !== 'concealed-kan').length;
   const drawnFor = sets.filter(isKan).length - Number(waiting || (robbing && p.players[p.turn].melds.some(set => isKan(set) && set.tile === p.pending)));
-  return Math.min(70, Math.max(0, 70 - turns - drawnFor));
+  // The dealer's first draw is out of the wall, however little is entered yet.
+  return Math.max(0, 70 - Math.max(1, turns) - drawnFor);
 }
 /** The table with its live wall counted, unless its player typed the count,
  * which only the moves recorded after it then change. */
@@ -349,7 +372,10 @@ export function recordDiscard(position, seat, tile, riichi = false) {
   // typed into the hand and not recorded.
   if (player.riichi === 'none') player.furiten = false;
   const order = nextOrder(p);
-  player.discards.push({ tile, order, drawn: p.turn === seat && p.drawn === tile, riichi, claimed: false });
+  // After a riichi every tile thrown is the one drawn, also where the hand is
+  // not known.
+  const drawn = (p.turn === seat && p.drawn === tile) || player.discards.some(entry => entry.riichi);
+  player.discards.push({ tile, order, drawn, riichi, claimed: false });
   // The bet may take the points below zero: the player borrows it (EMA 4.1.4).
   if (riichi) { player.riichi = double ? 'double' : 'riichi'; player.ippatsu = true; player.score -= 1000; p.riichi_sticks++; }
   else player.ippatsu = false;

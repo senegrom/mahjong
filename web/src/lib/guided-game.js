@@ -137,7 +137,18 @@ function applyClaim(state, claim) {
   if (kind === 'kan') completeKan(state);
 }
 
+/** Refuses an opponent's set that needs more copies of its tile than nobody
+ * has seen. With none left the count itself refuses it (visibleCounts); with
+ * too few, the menu may have stood on another call, or a tile was entered
+ * wrongly before. The player's own set comes out of the hand, counted. */
+function copiesLeft(p, seat, tile, needed, call) {
+  const left = 4 - visibleCounts(p).get(tile);
+  if (seat === p.seat || left === 0 || left >= needed) return;
+  throw new Error(`Only ${left} more ${tileWords(tile)} can be out, too few for this ${call}. Check the call, or correct a tile entered by mistake.`);
+}
+
 function queueClaim(state, claim) {
+  if (['pon', 'kan'].includes(claim.kind)) copiesLeft(state.position, claim.seat, state.position.pending, claim.kind === 'pon' ? 2 : 3, claim.kind);
   // Validate the eventual move now, but keep its tiles at their original
   // positions so ron can still cancel the set and be scored correctly.
   const preview = structuredClone(state);
@@ -229,6 +240,34 @@ function passedAWin(state, passes, choicesOf) {
   });
 }
 
+/** Another seat's riichi, ticked by mistake or left out, put right on the
+ * discard it was declared with (`seat`, `index`, `riichi`): the mark, the bet
+ * and the 1,000 points go together. One that is added counts as a double
+ * riichi and as in its ippatsu turn where the discards and sets say so, and
+ * what its player threw after it came from the draw. Answers the history's
+ * words. */
+function correctRiichi(p, { seat, index, riichi }) {
+  const player = p.players[seat], entry = player?.discards[index];
+  if (!Number.isInteger(seat) || seat === p.seat || !Number.isInteger(index) || !entry) throw new Error('That discard is no longer there');
+  if (p.phase === 'call' && p.pending_kind === 'discard' && seat === p.turn && index === player.discards.length - 1) {
+    throw new Error('Undo to enter the discard on offer again');
+  }
+  if (!riichi) {
+    if (!entry.riichi) throw new Error('No riichi was declared with that discard');
+    entry.riichi = false; player.riichi = 'none'; player.ippatsu = false; player.score += 1000; p.riichi_sticks--;
+  } else {
+    if (player.riichi !== 'none') throw new Error(`${WINDS[seat]} is in riichi already`);
+    if (player.melds.some(m => m.kind !== 'concealed-kan')) throw new Error('Riichi requires a closed hand');
+    const interrupted = within => p.players.some(other => other.discards.some(d => d.claimed && within(d.order))
+      || other.melds.some(m => ['concealed-kan', 'extended-kan'].includes(m.kind) && within(m.declared_turn ?? 0)));
+    entry.riichi = true; player.riichi = index === 0 && !interrupted(turn => turn < entry.order) ? 'double' : 'riichi';
+    player.ippatsu = index === player.discards.length - 1 && !interrupted(turn => turn >= entry.order);
+    player.score -= 1000; p.riichi_sticks++;
+    for (const later of player.discards.slice(index + 1)) later.drawn = true;
+  }
+  return `Corrected ${WINDS[seat]}’s discard of the ${tileWords(entry.tile)}: ${riichi ? 'riichi' : 'no riichi'}`;
+}
+
 /** One table event at a time. validateDecision is the real rules engine in the UI.
  * Unknown opponents' hands remain empty throughout; no wall is simulated.
  * choicesOf, the engine's legal choices for a position, judges a corrected
@@ -242,6 +281,8 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       requireStage(state, 'setup'); numbers(p);
       state.opening = p.players.map(player => player.score);
       state.stage = 'hand';
+      // Typed before the seat was put right: the hand is the player's, wherever they sit.
+      if (state.kept?.hand) p.players[p.seat].hand = [...state.kept.hand];
       label = `${WINDS[p.round]} ${p.kyoku} · You are ${WINDS[p.seat]} · ${points(p.players[p.seat].score)} points`;
       break;
     case 'hand':
@@ -336,6 +377,7 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
         meld.kind = 'extended-kan'; meld.declared_turn = declared_turn;
       } else {
         if (player.melds.length >= 4) throw new Error('This opponent already has four sets');
+        copiesLeft(p, state.nextSeat, event.tile, 4, 'concealed kan');
         player.melds.push({ kind: 'concealed-kan', tile: event.tile, from: 0, declared_turn });
       }
       // Count the opponent's unobserved draw before the kan, then the
@@ -350,13 +392,24 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       break;
     }
     case 'finish': {
-      requireStage(state, 'turn', 'decision', 'responses', 'claim-response', 'kan-response', 'indicator');
+      // A riichi found not ready at the draw, the commonest chombo, shows only
+      // in the result's form: a result not yet settled is ended by hand too,
+      // on the table as it was before it.
+      if (event.kind === 'manual' && state.stage === 'over' && state.ending && state.ending.kind !== 'manual' && !state.settlement) {
+        p = state.position = structuredClone(state.ending.position);
+      } else requireStage(state, 'turn', 'decision', 'responses', 'claim-response', 'kan-response', 'indicator');
       if (typeof event.result !== 'string' || !event.result.trim() || event.result.length > 120) throw new Error('Choose the hand result');
       const kind = event.kind ?? (event.result === 'Exhaustive draw' ? 'draw' : 'manual');
       const winners = ['ron', 'tsumo'].includes(kind) ? [event.winner] : [];
-      if (kind === 'ron' && (p.phase !== 'call' || event.winner === p.turn)) throw new Error('Ron needs another player’s pending discard or kan');
+      if (kind === 'ron' && p.phase !== 'call') throw new Error('Enter the tile it was called on first, or undo back to it');
+      if (kind === 'ron' && event.winner === p.turn) throw new Error('Ron needs another player’s pending discard or kan');
       if (kind === 'tsumo' && !((state.stage === 'turn' && state.needsDraw && event.winner === state.nextSeat)
-        || (p.phase === 'act' && p.drawn && event.winner === p.turn))) throw new Error('Tsumo needs the current player’s actual draw');
+        || (p.phase === 'act' && p.drawn && event.winner === p.turn))) {
+        const actor = p.phase === 'act' ? p.turn : state.nextSeat;
+        throw new Error(state.stage === 'indicator' ? 'Enter the new dora indicator first'
+          : p.phase === 'call' && state.stage !== 'turn' ? `Answer ${WINDS[p.turn]}’s ${p.pending_kind === 'discard' ? 'discard' : 'kan'} first: the actual draw comes after it`
+          : event.winner !== actor ? `It is ${WINDS[actor]}’s turn: choose the winner again` : 'There is no draw after a called set');
+      }
       if (kind === 'draw' && (p.wall !== 0 || p.phase !== 'call' || p.pending_kind !== 'discard')) throw new Error('An exhaustive draw needs the final discard and an empty live wall');
       rememberEnding(state, kind, winners);
       delete state.claim;
@@ -379,6 +432,7 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       // the claimed tile of a chii; and a riichi hand, which the engine holds
       // to its wait.
       requireStage(state, 'turn', 'decision', 'responses', 'kan-response', 'indicator');
+      if (typeof event.riichi === 'boolean') { label = correctRiichi(p, event); remedy = ''; break; }
       requireTile(event.tile);
       if (event.from === event.tile) throw new Error('It is already that tile');
       if (event.indicator != null) {
@@ -489,6 +543,7 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
     }
     default: throw new Error('Unknown guided event');
   }
+  if (event.type !== 'correct') delete state.kept;
   visibleCounts(p, remedy);
   if (state.stage === 'decision') validateDecision(p);
   return { state, past: [...game.past.slice(-29), { state: structuredClone(game.state), logLength: game.log.length }], log: [...game.log, label] };
@@ -513,8 +568,17 @@ export function editGuided(game, edit) {
 /** The game a step back. Who advises is no step: it stays as chosen now. */
 export function undoGuided(game) {
   const previous = game.past.at(-1);
-  return previous ? { state: { ...structuredClone(previous.state), agent: game.state.agent }, past: game.past.slice(0, -1),
-    log: game.log.slice(0, previous.logLength) } : game;
+  if (!previous) return game;
+  const state = { ...structuredClone(previous.state), agent: game.state.agent };
+  // The tiles typed for a result, or as the starting hand, are the most there
+  // is to type, and what brings a player back is mostly another mistake: they
+  // are kept beside the table (`kept`) for the same result (rememberEnding)
+  // or the hand's prompt to give back. A move played on lets them go.
+  const { ending, draft, kept, stage, position } = game.state, { hand } = position.players[position.seat];
+  if (draft) state.kept = { kind: ending.kind, winners: ending.winners, draft };
+  else if (stage === 'hand' && hand.length) state.kept = { hand };
+  else if (kept) state.kept = kept;
+  return { state: structuredClone(state), past: game.past.slice(0, -1), log: game.log.slice(0, previous.logLength) };
 }
 
 export function parseGuided(text, scoreSettlement) {

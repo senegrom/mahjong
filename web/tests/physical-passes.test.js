@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import init, { PhysicalAnalysis } from '../src/wasm/riichi.js';
 import { emptyGuided } from '../src/lib/guided-game.js';
-import { analysisOf, emptyPosition, letGo, parseTiles, recordChoice, recordDiscard, recordDraw, withCount } from '../src/lib/physical-position.js';
+import { addPastDiscard, analysisInput, analysisOf, countedWall, emptyPosition, letGo, missingNumber, nextOrder, parsePhysical, parseTiles, recordChoice, recordDiscard, recordDraw, withCount } from '../src/lib/physical-position.js';
 
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
 
@@ -99,6 +99,47 @@ test('a new table takes nobody\'s discard for the first of the hand until the pl
   assert.equal(club(fresh(true)), 'ron', 'Blessing of Man, at the player\'s word');
   assert.equal(throws(emptyPosition(), 0, '8p', true).players[0].riichi, 'riichi');
   assert.equal(emptyGuided().state.position.first_turns, true, 'a guided game starts at the deal');
+});
+
+test('what a seat throws after its riichi is told as thrown from the draw', () => {
+  let p = throws(table(TWO_WAITS), 0, '2m', true);
+  for (const [seat, tile] of [[1, '9s'], [2, '9p'], [3, '1p'], [0, '6s'], [1, '1p'], [0, '6m']]) { if (seat === 1) p = draws(p, 1, tile); p = throws(p, seat, tile); }
+  assert.deepEqual(p.players[0].discards.map(d => d.drawn), [false, false, true, true]);
+  // A river typed in, or saved before, has no marks; the riichi tile itself keeps its own.
+  p.players[0].discards.forEach(d => { d.drawn = false; });
+  assert.deepEqual(analysisInput(p).players[0].discards.map(d => d.drawn), [false, false, true, true]);
+  assert.deepEqual(analysisInput(p).players[2].discards.map(d => d.drawn), [false, false]);
+});
+
+test('a table with a called set and no discards is taken, its wall counted without the dealer\'s draw', () => {
+  const p = emptyPosition();
+  Object.assign(p, { seat: 1, turn: 1, phase: 'act', just_claimed: '5z', indicators: ['1z'] });
+  p.players[1].hand = parseTiles('345m678p22s46s1z'); p.players[1].melds = [{ kind: 'pon', tile: '5z', from: 3, claimed_tile: '5z' }];
+  p.players[0].discards = [{ tile: '5z', order: 0, drawn: false, riichi: false, claimed: true }];
+  assert.equal(countedWall(p), 69);
+  assert.doesNotThrow(() => choicesOf(withCount(p)));
+});
+
+test('an earlier discard goes in before the tile on offer, at the lowest number free', () => {
+  const rivers = p => p.players.map(player => player.discards.map(d => `${d.order}${d.tile}`).join(' '));
+  const p = throws(table(TWO_WAITS), 2, '5p'), seen = nextOrder(p);
+  addPastDiscard(p, 3, '7z');
+  assert.deepEqual(rivers(p), ['09s', '11z', '29p 55p', '31p 47z']);
+  assert.equal(p.pending, '5p'); assert.doesNotThrow(() => choicesOf(withCount(p)));
+  assert.equal(nextOrder(p), seen + 1);
+  // One entered by mistake, removed, and entered right takes its number.
+  p.players[0].discards.splice(0, 1); addPastDiscard(p, 0, '8s');
+  assert.deepEqual(rivers(p)[0], '08s');
+  // The tile on offer, typed into its own river, stays the latest though a number is free.
+  const q = table(TWO_WAITS); Object.assign(q, { turn: 2, pending: '5p' }); q.players[0].discards = [];
+  addPastDiscard(q, 2, '5p');
+  assert.deepEqual(rivers(q), ['', '11z', '29p 45p', '31p']);
+});
+
+test('a new called set asks where it came from', () => {
+  const p = table(TWO_WAITS); p.players[2].melds = [{ kind: 'pon', tile: '1m', from: null }];
+  assert.equal(missingNumber(p), "Choose who supplied each of West's called sets");
+  assert.ok(parsePhysical(JSON.stringify({ version: 1, position: p })), 'the draft is kept');
 });
 
 test('a pass recorded by its player is the same furiten', () => {

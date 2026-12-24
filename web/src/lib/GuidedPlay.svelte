@@ -8,7 +8,7 @@
   import { PhysicalStore } from './physical-store.js';
   import { borrowedRiichi, emptyGuided, endsGame, guidedEvent, editGuided, undoGuided, GUIDED_FORMAT, parseGuided, visibleCounts, doraTiles, viewMelds } from './guided-game.js';
   import { TILE_TYPES, WINDS, sequenceWords, tileWords } from './tiles.js';
-  import { land, points, pressedByKeyboard, waitingNote } from './ui.js';
+  import { land, points, pressedByKeyboard, waitingNote, wheelMovesPage } from './ui.js';
   import TileEntry from './TileEntry.svelte';
   import Tile from './Tile.svelte';
   import HandTile from './HandTile.svelte';
@@ -41,6 +41,9 @@
   const adviser = new TableAdviser();
   const snapshot = () => JSON.parse(JSON.stringify(game));
   const decisionKey = () => JSON.stringify([state.stage, position, state.agent]);
+  // What the guide asks next: the ticks and the caller chosen for it stay over
+  // a tile corrected or another adviser, and go with the prompt.
+  let promptKey = $derived(JSON.stringify([state.stage, state.nextSeat, position.players.map(player => player.discards.length)]));
   let blocked = $derived(!loaded || unreadable || Boolean(conflict));
   let ownTurn = $derived(state.nextSeat === position.seat);
   let inputPrompt = $derived(ownTurn
@@ -98,9 +101,12 @@
     const key = decisionKey(), enabled = !blocked;
     untrack(() => {
       adviser.cancel(); analysis = null; busy = false; failure = '';
-      discardRiichi = false; discardDrawn = false; caller = -1; callTile = '';
       if (enabled && state.stage === 'decision') void analyze(key);
     });
+  });
+  $effect(() => {
+    void promptKey;
+    untrack(() => { discardRiichi = false; discardDrawn = false; caller = -1; callTile = ''; });
   });
   // Whether the change was taken. A refused one is said in the prompt's own
   // line, so a tile entry keeps what was typed for it to be corrected.
@@ -162,6 +168,21 @@
     // A result undone to is drawn anew from what was typed for it.
     if (!blocked) { game = undoGuided(snapshot()); loads += 1; failure = ''; }
   }
+  // Another seat's discard chosen there: whether it stands as its riichi, or
+  // could be one; null where neither.
+  let fixRiichi = $derived.by(() => {
+    const player = typeof fixPlace === 'number' && fixPlace !== position.seat && fixWhich !== '' ? position.players[fixPlace] : null;
+    if (player?.discards[Number(fixWhich)]?.riichi) return true;
+    return player?.riichi === 'none' && !player.melds.some(set => set.kind !== 'concealed-kan') ? false : null;
+  });
+  let fixNote = $state(''), fixSelect = $state(null);
+  function correctRiichi() {
+    if (blocked || fixRiichi === null) return;
+    try {
+      game = guidedEvent(snapshot(), { type: 'correct', seat: fixPlace, index: Number(fixWhich), riichi: !fixRiichi }, validate, settle_physical, choicesOf);
+      fixWhich = ''; fixNote = ''; fixSelect?.focus({ preventScroll: true });
+    } catch (error) { fixNote = error.message ?? String(error); }
+  }
   // A correction the table refuses is thrown back to the palette that was
   // pressed, which says it there (TileEntry): the prompt's own line is a
   // screen above the remembered table. Focus stays on the palette, which the
@@ -200,13 +221,17 @@
   }
   function finish(press) {
     const result = resultKind === 'Exhaustive draw' || resultKind === 'Other hand end' ? resultKind : `${WINDS[resultSeat]}: ${resultKind}`;
-    if (window.confirm(`Finish this hand: ${result}?`)) step({ type: 'finish', result,
+    // A ron is taken on the tile on offer, which may not be the one meant: a
+    // discard the guide has not been told of yet is not it.
+    const on = resultKind === 'Ron' && position.phase === 'call' && position.pending
+      ? ` on ${WINDS[position.turn]}'s ${position.pending_kind === 'discard' ? '' : 'kan of the '}${tileWords(position.pending)}` : '';
+    if (window.confirm(`Finish this hand: ${result}${on}?`)) step({ type: 'finish', result,
       kind: resultKind === 'Exhaustive draw' ? 'draw' : resultKind === 'Other hand end' ? 'manual' : resultKind.toLowerCase(), winner: resultSeat }, press);
   }
   onDestroy(() => { closed = true; adviser.cancel(); loadedStore?.close(); });
 </script>
 
-<section class="guided-play" aria-label="Agent guided physical game">
+<section class="guided-play" use:wheelMovesPage aria-label="Agent guided physical game">
   <header class="guided-heading"><h2>Agent guided physical game</h2><div class="buttons"><button onclick={undo} disabled={blocked || !game.past.length}>Undo last step</button><button onclick={restart} disabled={!loaded || Boolean(conflict)}>New guided game</button></div></header>
   {#if !loaded}<p role="status">Loading your guided game…</p>{/if}
   {#if conflict}<p role="alert">{conflict} <button onclick={load}>Reload saved game</button></p>{/if}
@@ -236,11 +261,11 @@
         <div class="fields">
           <label>Your seat<select aria-label="Your seat" value={position.seat} onchange={e => edit(s => { const seat = Number(e.currentTarget.value), players = s.position.players; [players[seat].score, players[s.position.seat].score] = [players[s.position.seat].score, players[seat].score]; s.position.seat = seat; })}>{#each WINDS as wind, index (wind)}<option value={index}>{wind}</option>{/each}</select></label>
           <label>Your points<input aria-label="Your points" type="number" step="100" bind:value={() => mine.score, value => edit(s => { s.position.players[s.position.seat].score = value ?? null; })} /></label>
+          {#each position.players as player, i (i)}{#if i !== position.seat}<label>{WINDS[i]} points<input type="number" step="100" bind:value={() => player.score, value => edit(s => { s.position.players[i].score = value ?? null; })} /></label>{/if}{/each}
         </div>
-        <details><summary>Round, other scores and sticks</summary><div class="fields">
+        <details><summary>Round and sticks</summary><div class="fields">
           <label>Round wind<select value={position.round} onchange={e => edit(s => { s.position.round = Number(e.currentTarget.value); })}>{#each WINDS as wind, index (wind)}<option value={index}>{wind}</option>{/each}</select></label>
           {#each [['kyoku', 'Hand number', 1, 4], ['counters', 'Honba', 0, 100], ['riichi_sticks', 'Riichi sticks', 0, 100]] as [key, label, min, max] (key)}<label>{label}<input type="number" {min} {max} bind:value={() => position[key], value => edit(s => { s.position[key] = value ?? null; })} /></label>{/each}
-          {#each position.players as player, i (i)}{#if i !== position.seat}<label>{WINDS[i]} points<input type="number" step="100" bind:value={() => player.score, value => edit(s => { s.position.players[i].score = value ?? null; })} /></label>{/if}{/each}
         </div></details>
         <button class="primary" onclick={press => step({ type: 'setup' }, press)}>Next · starting tiles</button>
       {:else if state.stage === 'hand'}
@@ -289,6 +314,7 @@
         <p class="eyebrow">Hand complete</p><h3 tabindex="-1" bind:this={promptHeading}>{state.result || 'Hand finished'}</h3>
         {#if state.ending && state.ending.kind !== 'manual'}
           {#key `${loads} ${JSON.stringify(state.ending)}`}<GuidedResult {state} onsettle={(input, press) => step({ type: 'settle', input }, press)} onnext={(repeat, press) => step({ type: 'next-hand', repeat }, press)}
+            onmanual={press => { if (window.confirm('End this hand without a settlement? You type the points yourself.')) step({ type: 'finish', kind: 'manual', result: 'Other hand end' }, press); }}
             ondraft={draft => edit(s => { s.draft = draft; })} />{/key}
         {:else}
           <p>This is a legacy or manually adjudicated hand end. Automatic scoring has not been applied.</p>
@@ -321,11 +347,13 @@
                 {#each position.players as player, i (i)}{#if player.discards.length}<option value={i}>{WINDS[i]} discards</option>{/if}{/each}
                 {#each position.players as player, i (i)}{#if player.melds.some(set => set.kind === 'chii')}<option value={`chii-${i}`}>{WINDS[i]} chii</option>{/if}{/each}
               </select></label>
-              <label class="wide">Which<select aria-label="The tile to correct" bind:value={fixWhich}>
+              <label class="wide">Which<select aria-label="The tile to correct" bind:value={fixWhich} bind:this={fixSelect} onchange={() => fixNote = ''}>
                 <option value="">Choose tile</option>
                 {#each fixTiles as entry (entry.key)}<option value={entry.key}>{entry.words}</option>{/each}
               </select></label>
             </div>
+            {#if fixRiichi !== null}<button onclick={correctRiichi} disabled={blocked}>{fixRiichi ? 'It was no riichi' : 'Riichi was declared with it'}</button>{/if}
+            {#if fixNote}<p class="failure" role="alert">{fixNote}</p>{/if}
             <TileEntry label={fixChii === null ? 'The tile it really is' : 'Its lowest tile'} onadd={correct} />
           </details>
         {/if}

@@ -6,7 +6,7 @@ import { setImmediate } from 'node:timers/promises';
 import { parse } from 'svelte/compiler';
 import { deadline } from '../src/lib/awake.js';
 import { watchModelAvailability } from '../src/lib/model-availability.js';
-import { countedWall, emptyPosition as newTable, nextOrder, parseTiles, recordDiscard, recordDraw, withCount, withoutStaleDraw } from '../src/lib/physical-position.js';
+import { addPastDiscard, countedWall, emptyPosition as newTable, parseTiles, recordDiscard, recordDraw, withCount, withoutStaleDraw } from '../src/lib/physical-position.js';
 import { loadModule } from './fixtures/load-module.js';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -206,7 +206,7 @@ function editor(table = null) {
     seat: 0, turn: 0, phase: 'act', first_turns: true, after_quad: false, indicators: [],
     players: Array.from({ length: 4 }, () => ({ score: 31000, hand: [], melds: [], discards: [], riichi: 'none', ippatsu: false, furiten: false })) }));
   const context = vm.createContext({
-    structuredClone, emptyPosition, nextOrder, withCount, withoutStaleDraw, $state: value => value, $effect() {}, $props: () => ({}),
+    structuredClone, emptyPosition, addPastDiscard, withCount, withoutStaleDraw, $state: value => value, $effect() {}, $props: () => ({}),
     // What the component derives is read once here: the note of a download, of which there is none.
     $derived: value => value, isTrained: agent => agent === 'full', waitingNote: () => '',
     onMount() {}, onDestroy() {}, TableAdviser: class { cancel() {} },

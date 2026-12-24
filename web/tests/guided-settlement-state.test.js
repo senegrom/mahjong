@@ -105,9 +105,25 @@ test("what a result's form holds is kept with the game until the hand is settled
   assert.deepEqual(parseGuided(GUIDED_FORMAT.encode({ ...paid, state: { ...paid.state, draft } }), result), paid);
   const manual = guidedEvent(beforeRon(), { type: 'finish', result: 'Other hand end', kind: 'manual' });
   assert.throws(() => editGuided(manual, s => { s.draft = draft; }), /no result form/);
-  // A new result starts a new form.
-  const again = ron(undoGuided(typed));
-  assert.equal(again.state.draft, undefined);
+  // The same result again, after Undo, gets its form back, from a save too;
+  // another winner's starts a new one, as does a win after a move played on.
+  const undone = undoGuided(typed);
+  assert.deepEqual(ron(undone).state.draft, draft);
+  assert.deepEqual(ron(parseGuided(GUIDED_FORMAT.encode(undone), result)).state.draft, draft);
+  assert.equal(ron(undone).state.kept, undefined);
+  assert.equal(guidedEvent(undone, { type: 'finish', kind: 'ron', result: 'Ron', winner: 2 }).state.draft, undefined);
+  const further = undoGuided(undone);
+  assert.deepEqual(further.state.kept?.draft, draft, 'a second Undo keeps it');
+  assert.equal(parseGuided(GUIDED_FORMAT.encode({ ...undone, state: { ...undone.state, kept: { hand: 'x' } } }), result).state.kept, undefined, 'a kept form that does not fit is dropped');
+});
+
+test('a starting hand typed before the seat was put right is there again', () => {
+  let g = editGuided(emptyGuided(), s => { s.position.seat = 1; });
+  g = guidedEvent(g, { type: 'setup' });
+  const hand = ['1m', '2m', '3m'];
+  g = undoGuided(editGuided(g, s => { s.position.players[1].hand = hand; }));
+  g = guidedEvent(editGuided(g, s => { s.position.seat = 2; }), { type: 'setup' });
+  assert.deepEqual(g.state.position.players.map(player => player.hand), [[], [], hand, []]);
 });
 
 test('a draft an older build leaves behind costs the draft, never the game, in the state and in each past one', () => {
@@ -223,6 +239,24 @@ test('invalid winner timing and premature exhaustive draws are refused', () => {
   assert.throws(() => guidedEvent(g, { type: 'finish', kind: 'ron', result: 'Ron', winner: 0 }), /another player/);
   assert.throws(() => guidedEvent(g, { type: 'finish', kind: 'tsumo', result: 'Tsumo', winner: 3 }), /actual draw/);
   assert.throws(() => guidedEvent(g, { type: 'finish', kind: 'draw', result: 'Exhaustive draw' }), /final discard/);
+  // Each in the way of the prompt it is said at.
+  const said = (change, event) => { try { guidedEvent(editGuided(g, change), { type: 'finish', result: 'Tsumo', kind: 'tsumo', ...event }); } catch (error) { return error.message; } };
+  assert.equal(said(() => {}, { winner: 3 }), 'Answer East’s discard first: the actual draw comes after it');
+  assert.equal(said(s => { s.stage = 'indicator'; }, { winner: 3 }), 'Enter the new dora indicator first');
+  const drawing = s => { s.stage = 'turn'; s.nextSeat = 1; s.needsDraw = true; s.position.phase = 'draw'; s.position.pending = null; };
+  assert.equal(said(drawing, { winner: 3 }), 'It is South’s turn: choose the winner again');
+  assert.equal(said(s => { drawing(s); s.needsDraw = false; }, { winner: 1 }), 'There is no draw after a called set');
+  assert.equal(said(drawing, { kind: 'ron', winner: 3 }), 'Enter the tile it was called on first, or undo back to it');
+});
+
+test('a result not yet settled can be ended by hand, on the table before it', () => {
+  const table = beforeRon(), ended = ron(table), manual = guidedEvent(ended, { type: 'finish', kind: 'manual', result: 'Other hand end' });
+  assert.equal(manual.state.ending.kind, 'manual');
+  assert.deepEqual(manual.state.ending.position, table.state.position);
+  assert.ok(parseGuided(GUIDED_FORMAT.encode(manual), result));
+  assert.equal(guidedEvent(editGuided(manual, s => { s.position.players[0].score = 22000; }), { type: 'next-hand', repeat: true }).state.position.players[0].score, 22000);
+  assert.throws(() => guidedEvent(settle(ended), { type: 'finish', kind: 'manual', result: 'Other hand end' }), /./, 'a settled one stands');
+  assert.throws(() => guidedEvent(ended, { type: 'finish', kind: 'draw', result: 'Exhaustive draw' }), /./);
 });
 
 function attributedResult() {

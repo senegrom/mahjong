@@ -18,6 +18,9 @@ export function rememberEnding(state, kind, winners = []) {
   state.ending = { kind, winners, position: structuredClone(state.position), nextSeat: state.nextSeat, needsDraw: state.needsDraw };
   delete state.settlement;
   delete state.draft;
+  // The same result again, after Undo and a correction, gets its form back.
+  const { kept } = state;
+  if (kept?.draft && kept.kind === kind && same(kept.winners, winners)) state.draft = structuredClone(kept.draft);
 }
 
 /** What a scored result's form holds before it is settled, `state.draft`: who
@@ -35,6 +38,11 @@ export function validDraft(draft) {
     && typeof draft.confirmed === 'boolean';
 }
 
+/** What Undo keeps beside the table (undoGuided): the form of the result it
+ * took back, with the result it was for, or the tiles of the starting hand. */
+const validKept = kept => Boolean(kept) && (Array.isArray(kept.hand) ? tiles(kept.hand) && kept.hand.length <= 14
+  : ['ron', 'tsumo', 'draw'].includes(kept.kind) && seats(kept.winners) && validDraft(kept.draft));
+
 /** Whether a state's draft is one a result's form could hold: well formed,
  * beside a scored result not yet settled. */
 export function draftBelongs(state) {
@@ -48,6 +56,7 @@ export function draftBelongs(state) {
  * it leaves. Read from a save, the draft goes. */
 export function dropStrayDraft(state) {
   if (state && typeof state === 'object' && Object.hasOwn(state, 'draft') && !draftBelongs(state)) delete state.draft;
+  if (state && typeof state === 'object' && Object.hasOwn(state, 'kept') && !validKept(state.kept)) delete state.kept;
   return state;
 }
 

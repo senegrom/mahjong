@@ -93,8 +93,9 @@ test('changing the meld kind immediately applies the correct call direction', ()
   state.position.players[0].melds.push({ kind: 'pon', tile: '1m', from: 1 });
   change(physical, 'Set kind', state, 'concealed-kan');
   assert.equal(state.position.players[0].melds[0].from, 0);
+  // Nobody's guess: the page asks who supplied it (missingNumber).
   change(physical, 'Set kind', state, 'pon');
-  assert.equal(state.position.players[0].melds[0].from, 3);
+  assert.equal(state.position.players[0].melds[0].from, null);
   state.position.players[0].melds[0].from = 1;
   change(physical, 'Set kind', state, 'chii');
   assert.equal(state.position.players[0].melds[0].from, 3);

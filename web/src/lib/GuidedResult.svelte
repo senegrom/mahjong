@@ -22,7 +22,8 @@
   // Keep the public `state` prop without shadowing Svelte's $state rune.
   // `onsettle(input, press)` and `onnext(repeat, press)` take the click too.
   // `ondraft(draft)` is told what the form holds as it changes (below).
-  let { state: gameState, onsettle, onnext, ondraft = null } = $props();
+  // `onmanual(press)` ends the hand by hand in place of a settlement.
+  let { state: gameState, onsettle, onnext, onmanual = null, ondraft = null } = $props();
   let ending = $derived(gameState.ending);
   let p = $derived(ending.position);
   // What the form held when the game was last saved (`state.draft`,
@@ -116,6 +117,7 @@
       <p>Enter all {p.indicators.length} ura indicator{p.indicators.length === 1 ? '' : 's'}, even when they add no han.</p>
     {/if}
     <button class="primary" onclick={calculate}>Calculate hand settlement</button>
+    {#if onmanual}<button onclick={press => onmanual(press)}>End it by hand instead</button>{/if}
     {#if failure}<p role="alert">{failure}</p>{/if}
   {/if}
 

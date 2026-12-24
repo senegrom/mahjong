@@ -3,11 +3,11 @@
   import { PhysicalAnalysis } from '../wasm/riichi.js';
   import { isTrained } from './agents.js';
   import { TableAdviser } from './table-adviser.js';
-  import { analysisOf, emptyPosition, firstTurnsLeft, letGo, missingNumber, nextOrder, recordDraw, recordDiscard, recordChoice, withCount, withoutStaleDraw } from './physical-position.js';
+  import { addPastDiscard, analysisOf, emptyPosition, firstTurnsLeft, letGo, missingNumber, recordDraw, recordDiscard, recordChoice, withCount, withoutStaleDraw } from './physical-position.js';
   import { sameMove } from './action-weights.js';
   import { PhysicalStore } from './physical-store.js';
   import { TILE_TYPES, WINDS, tileWords } from './tiles.js';
-  import { points, waitingNote } from './ui.js';
+  import { points, waitingNote, wheelMovesPage } from './ui.js';
   import TileEntry from './TileEntry.svelte';
   import Tile from './Tile.svelte';
   import AgentWeights from './AgentWeights.svelte';
@@ -124,8 +124,7 @@
   }
   function appendPastDiscard(index, tile) {
     edit(p => {
-      const order = nextOrder(p);
-      p.players[index].discards.push({ tile, order, drawn: false, riichi: false, claimed: false });
+      addPastDiscard(p, index, tile);
       // A table whose discards are typed in was joined in mid-hand. Where it
       // was not, the box can be ticked again.
       p.first_turns = false;
@@ -184,7 +183,7 @@
   onDestroy(() => { closed = true; adviser.cancel(); store?.close(); });
 </script>
 
-<section class="physical-play" aria-label="Physical agent play">
+<section class="physical-play" use:wheelMovesPage aria-label="Physical agent play">
   <div class="physical-heading"><h2>Physical agent play</h2><button onclick={undo} disabled={!history.length || !loaded || Boolean(saveConflict) || unreadable}>Undo edit / move</button><button onclick={clearTable} disabled={!loaded || Boolean(saveConflict)}>Clear table</button></div>
   {#if !loaded}<p role="status">Loading the saved physical table…</p>{/if}
   {#if saveConflict}<p role="alert">{saveConflict} <button onclick={load}>Reload saved table</button></p>{/if}
@@ -248,15 +247,15 @@
           <div class="meld-editor"><strong>Called sets and concealed kans</strong>
             {#each player.melds as meld, slot (slot)}
               <div class="meld-fields">
-                <label>Set<select value={meld.kind} aria-label="Set kind" onchange={event => edit(p => { const set = p.players[index].melds[slot]; set.kind = event.currentTarget.value; if (set.kind === 'chii') set.from = 3; else if (set.kind === 'concealed-kan') set.from = 0; else if (set.from === 0) set.from = 3; })}>
+                <label>Set<select value={meld.kind} aria-label="Set kind" onchange={event => edit(p => { const set = p.players[index].melds[slot]; set.kind = event.currentTarget.value; if (set.kind === 'chii') set.from = 3; else if (set.kind === 'concealed-kan') set.from = 0; else if (set.from === 0) set.from = null; })}>
                   <option value="chii">Chii</option><option value="pon">Pon</option><option value="kan">Open kan</option><option value="extended-kan">Added kan</option><option value="concealed-kan">Concealed kan</option>
                 </select></label>
                 <label>{meld.kind === 'chii' ? 'Lowest tile' : 'Tile'}<select value={meld.tile} onchange={event => edit(p => { p.players[index].melds[slot].tile = event.currentTarget.value; })}>{#each TILE_TYPES as tile (tile)}<option value={tile}>{tileWords(tile)}</option>{/each}</select></label>
-                <label>From<select value={meld.from} onchange={event => edit(p => { p.players[index].melds[slot].from = Number(event.currentTarget.value); })}><option value={3}>Left</option><option value={2}>Opposite</option><option value={1}>Right</option><option value={0}>Self</option></select></label>
+                <label>From<select value={meld.from ?? ''} onchange={event => edit(p => { p.players[index].melds[slot].from = Number(event.currentTarget.value); })}><option value="" disabled>Choose</option><option value={3}>Left</option><option value={2}>Opposite</option><option value={1}>Right</option><option value={0}>Self</option></select></label>
                 <button onclick={() => edit(p => { p.players[index].melds.splice(slot, 1); })} aria-label={`Remove ${WINDS[index]} set ${slot + 1}`}>Remove</button>
               </div>
             {/each}
-            <button onclick={() => edit(p => { p.first_turns = false; p.players[index].melds.push({ kind: 'pon', tile: '1m', from: 3 }); })} disabled={player.melds.length >= 4}>Add called set</button>
+            <button onclick={() => edit(p => { p.first_turns = false; p.players[index].melds.push({ kind: 'pon', tile: '1m', from: null }); })} disabled={player.melds.length >= 4}>Add called set</button>
           </div>
           <div class="discard-editor"><strong>Discards · chronological order across the table</strong>
             {#each player.discards as discard, slot (slot)}
@@ -269,7 +268,7 @@
               </div>
             {/each}
             <TileEntry label={`${WINDS[index]} · add an earlier discard`} onadd={tile => appendPastDiscard(index, tile)} />
-            <p class="help">Order starts at 0 and counts all players’ discards. Mark the riichi declaration tile, tiles taken into calls (shown with a dark green border) and tiles thrown straight from the draw (shown darker).</p>
+            <p class="help">Order starts at 0 and counts all players’ discards. Typed in river by river, the numbers need putting right. Mark the riichi declaration tile, tiles taken into calls (shown with a dark green border) and tiles thrown straight from the draw (shown darker).</p>
           </div>
         </div>
       </details>

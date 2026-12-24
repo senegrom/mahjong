@@ -329,12 +329,16 @@ starting hand it was never entered, so the line says only that all four
 copies are accounted for, and what was typed stays in the field to be
 corrected. At a draw, a discard, an indicator or a call the tile is the one
 on the table, so the line adds: "Correct the one entered by mistake, or undo
-back to it."
+back to it." An opponent's pon or kan that needs more copies than nobody has
+seen is refused with how many are left, and asks for the call to be checked
+as well: its menu may have stood on another one.
 
 **Correct a tile**, under the remembered table, puts one tile right in place:
 a discard of any seat, a tile of your own hand, a dora indicator, or a chii,
 by its lowest tile. Choose where it is and which it is, then the tile it
-really is. The tile you have just drawn is a choice of its own ("· drawn"):
+really is. For another seat's discard, **It was no riichi** or **Riichi was
+declared with it** puts a declaration right with its bet and its 1,000 points.
+The tile you have just drawn is a choice of its own ("· drawn"):
 corrected, it stays the draw, which the engine takes as a self-draw's winning
 tile and as a tile thrown from the draw, while another copy of it in the hand,
 corrected, leaves the draw as it was. A chii keeps the discard it called and
@@ -355,7 +359,9 @@ pass.
 What depends on more than the one tile is left to Undo: the discard still on
 offer, since the answer to it would change; a discard that was called, and
 with it a pon, a kan and the tile a chii called; and a hand in riichi. A
-finished hand's table is corrected after its result is undone. Where and Which
+finished hand's table is corrected after its result is undone: the tiles typed
+into its form are kept, and are there again once the same result is recorded,
+as a starting hand is when its seat is put right. Where and Which
 follow the table: a step or Undo that takes away the chosen seat's last
 discard, or the chosen tile, sets them back to your hand and to nothing
 chosen.
