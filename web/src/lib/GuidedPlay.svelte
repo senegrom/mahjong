@@ -41,6 +41,9 @@
   const adviser = new TableAdviser();
   const snapshot = () => JSON.parse(JSON.stringify(game));
   const decisionKey = () => JSON.stringify([state.stage, position, state.agent]);
+  // What the guide asks next: the ticks and the caller chosen for it stay over
+  // a tile corrected or another adviser, and go with the prompt.
+  let promptKey = $derived(JSON.stringify([state.stage, state.nextSeat, position.players.map(player => player.discards.length)]));
   let blocked = $derived(!loaded || unreadable || Boolean(conflict));
   let ownTurn = $derived(state.nextSeat === position.seat);
   let inputPrompt = $derived(ownTurn
@@ -98,9 +101,12 @@
     const key = decisionKey(), enabled = !blocked;
     untrack(() => {
       adviser.cancel(); analysis = null; busy = false; failure = '';
-      discardRiichi = false; discardDrawn = false; caller = -1; callTile = '';
       if (enabled && state.stage === 'decision') void analyze(key);
     });
+  });
+  $effect(() => {
+    void promptKey;
+    untrack(() => { discardRiichi = false; discardDrawn = false; caller = -1; callTile = ''; });
   });
   // Whether the change was taken. A refused one is said in the prompt's own
   // line, so a tile entry keeps what was typed for it to be corrected.
