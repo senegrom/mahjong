@@ -168,6 +168,21 @@
     // A result undone to is drawn anew from what was typed for it.
     if (!blocked) { game = undoGuided(snapshot()); loads += 1; failure = ''; }
   }
+  // Another seat's discard chosen there: whether it stands as its riichi, or
+  // could be one; null where neither.
+  let fixRiichi = $derived.by(() => {
+    const player = typeof fixPlace === 'number' && fixPlace !== position.seat && fixWhich !== '' ? position.players[fixPlace] : null;
+    if (player?.discards[Number(fixWhich)]?.riichi) return true;
+    return player?.riichi === 'none' && !player.melds.some(set => set.kind !== 'concealed-kan') ? false : null;
+  });
+  let fixNote = $state(''), fixSelect = $state(null);
+  function correctRiichi() {
+    if (blocked || fixRiichi === null) return;
+    try {
+      game = guidedEvent(snapshot(), { type: 'correct', seat: fixPlace, index: Number(fixWhich), riichi: !fixRiichi }, validate, settle_physical, choicesOf);
+      fixWhich = ''; fixNote = ''; fixSelect?.focus({ preventScroll: true });
+    } catch (error) { fixNote = error.message ?? String(error); }
+  }
   // A correction the table refuses is thrown back to the palette that was
   // pressed, which says it there (TileEntry): the prompt's own line is a
   // screen above the remembered table. Focus stays on the palette, which the
@@ -331,11 +346,13 @@
                 {#each position.players as player, i (i)}{#if player.discards.length}<option value={i}>{WINDS[i]} discards</option>{/if}{/each}
                 {#each position.players as player, i (i)}{#if player.melds.some(set => set.kind === 'chii')}<option value={`chii-${i}`}>{WINDS[i]} chii</option>{/if}{/each}
               </select></label>
-              <label class="wide">Which<select aria-label="The tile to correct" bind:value={fixWhich}>
+              <label class="wide">Which<select aria-label="The tile to correct" bind:value={fixWhich} bind:this={fixSelect} onchange={() => fixNote = ''}>
                 <option value="">Choose tile</option>
                 {#each fixTiles as entry (entry.key)}<option value={entry.key}>{entry.words}</option>{/each}
               </select></label>
             </div>
+            {#if fixRiichi !== null}<button onclick={correctRiichi} disabled={blocked}>{fixRiichi ? 'It was no riichi' : 'Riichi was declared with it'}</button>{/if}
+            {#if fixNote}<p class="failure" role="alert">{fixNote}</p>{/if}
             <TileEntry label={fixChii === null ? 'The tile it really is' : 'Its lowest tile'} onadd={correct} />
           </details>
         {/if}

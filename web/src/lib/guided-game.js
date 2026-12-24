@@ -229,6 +229,34 @@ function passedAWin(state, passes, choicesOf) {
   });
 }
 
+/** Another seat's riichi, ticked by mistake or left out, put right on the
+ * discard it was declared with (`seat`, `index`, `riichi`): the mark, the bet
+ * and the 1,000 points go together. One that is added counts as a double
+ * riichi and as in its ippatsu turn where the discards and sets say so, and
+ * what its player threw after it came from the draw. Answers the history's
+ * words. */
+function correctRiichi(p, { seat, index, riichi }) {
+  const player = p.players[seat], entry = player?.discards[index];
+  if (!Number.isInteger(seat) || seat === p.seat || !Number.isInteger(index) || !entry) throw new Error('That discard is no longer there');
+  if (p.phase === 'call' && p.pending_kind === 'discard' && seat === p.turn && index === player.discards.length - 1) {
+    throw new Error('Undo to enter the discard on offer again');
+  }
+  if (!riichi) {
+    if (!entry.riichi) throw new Error('No riichi was declared with that discard');
+    entry.riichi = false; player.riichi = 'none'; player.ippatsu = false; player.score += 1000; p.riichi_sticks--;
+  } else {
+    if (player.riichi !== 'none') throw new Error(`${WINDS[seat]} is in riichi already`);
+    if (player.melds.some(m => m.kind !== 'concealed-kan')) throw new Error('Riichi requires a closed hand');
+    const interrupted = within => p.players.some(other => other.discards.some(d => d.claimed && within(d.order))
+      || other.melds.some(m => ['concealed-kan', 'extended-kan'].includes(m.kind) && within(m.declared_turn ?? 0)));
+    entry.riichi = true; player.riichi = index === 0 && !interrupted(turn => turn < entry.order) ? 'double' : 'riichi';
+    player.ippatsu = index === player.discards.length - 1 && !interrupted(turn => turn >= entry.order);
+    player.score -= 1000; p.riichi_sticks++;
+    for (const later of player.discards.slice(index + 1)) later.drawn = true;
+  }
+  return `Corrected ${WINDS[seat]}’s discard of the ${tileWords(entry.tile)}: ${riichi ? 'riichi' : 'no riichi'}`;
+}
+
 /** One table event at a time. validateDecision is the real rules engine in the UI.
  * Unknown opponents' hands remain empty throughout; no wall is simulated.
  * choicesOf, the engine's legal choices for a position, judges a corrected
@@ -379,6 +407,7 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       // the claimed tile of a chii; and a riichi hand, which the engine holds
       // to its wait.
       requireStage(state, 'turn', 'decision', 'responses', 'kan-response', 'indicator');
+      if (typeof event.riichi === 'boolean') { label = correctRiichi(p, event); remedy = ''; break; }
       requireTile(event.tile);
       if (event.from === event.tile) throw new Error('It is already that tile');
       if (event.indicator != null) {

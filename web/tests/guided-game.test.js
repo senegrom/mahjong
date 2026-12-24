@@ -31,6 +31,27 @@ const pass = g => choose(g, 'pass');
 const next = g => act(g, { type: 'continue' });
 const discard = (g, tile, options = {}) => act(g, { type: 'discard', tile, ...options });
 
+test('another seat\'s riichi ticked by mistake, or left out, is put right long after, with its bet', () => {
+  // North waits for its first draw; East throws, South with or without a riichi, then West.
+  const played = riichi => {
+    let g = start(3, '123m456p789s1123z');
+    for (const [tile, options] of [['9p', {}], ['8p', { riichi }], ['7p', {}]]) { g = discard(g, tile, options); g = next(pass(g)); }
+    return g;
+  };
+  const table = g => { const { players, riichi_sticks } = g.state.position; return { sticks: riichi_sticks, score: players[1].score, riichi: players[1].riichi, ippatsu: players[1].ippatsu, marks: players[1].discards.map(d => d.riichi) }; };
+  const mistaken = played(true), left = played(false), fix = riichi => ({ type: 'correct', seat: 1, index: 0, riichi });
+  assert.deepEqual(table(act(mistaken, fix(false))), table(left));
+  assert.deepEqual(table(act(left, fix(true))), table(mistaken));
+  assert.equal(table(mistaken).riichi, 'double');
+  assert.match(act(left, fix(true)).log.at(-1), /South’s discard of the 8 circles: riichi/);
+  assert.ok(parseGuided(GUIDED_FORMAT.encode(act(left, fix(true))), settle_physical), 'the saved game reads again');
+  assert.throws(() => act(left, fix(false)), /No riichi was declared/);
+  assert.throws(() => act(mistaken, fix(true)), /in riichi already/);
+  assert.throws(() => act(left, { ...fix(true), seat: 3 }), /no longer there/, 'the player\'s own is Undo\'s');
+  const offered = discard(start(3, '123m456p789s1123z'), '9p');
+  assert.throws(() => act(offered, { type: 'correct', seat: 0, index: 0, riichi: true }), /on offer/);
+});
+
 test('North guide asks East, South, West, then the real draw and remembers the chosen discard', () => {
   let g = start();
   assert.equal(g.state.position.wall, 70);
