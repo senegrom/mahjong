@@ -71,13 +71,6 @@
       title="Club plays the Trained opponents' seats for this match. The download goes on; a new game goes back to Trained unless it is still under way.">Play Club meanwhile</button>
   </div>
 {/if}
-{#if chosen}
-  <div class="confirm-discard" data-moves>
-    <span>Selected: {tileWords(chosen)}</span>
-    <button class="app-control primary" onclick={event => press(event, () => { if (selectedTile) discard(selectedTile); })}>Discard {tileWords(chosen)}</button>
-    <button class="app-control" onclick={oncancel}>Cancel</button>
-  </div>
-{/if}
 {#if callChoices.length}
   <div class="calls">
     {#if offered}
@@ -101,6 +94,14 @@
         </button>
       {/each}
     </div>
+  </div>
+{/if}
+<!-- After the choices, which it would push down: Riichi or Tsumo off the screen, where it takes their place. -->
+{#if chosen}
+  <div class="confirm-discard" data-moves>
+    <span>Selected: {tileWords(chosen)}</span>
+    <button class="app-control primary" onclick={event => press(event, () => { if (selectedTile) discard(selectedTile); })}>Discard {tileWords(chosen)}</button>
+    <button class="app-control" onclick={oncancel}>Cancel</button>
   </div>
 {/if}
 

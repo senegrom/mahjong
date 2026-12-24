@@ -255,7 +255,7 @@ try{
  });
  await check('selecting a discard previews that hand without applying the move',async()=>{
   const p=await open(beforeRiichi,{confirm:true});await p.click('.hand button[data-tile="2z"]');
-  assert.match(await p.$eval('.hint',el=>el.textContent),/After discarding south wind, waiting on/i);
+  assert.match(await p.$eval('.hint',el=>el.textContent),/(Tap|Press) again to discard south wind and wait on/);
   assert.deepEqual(await p.$$eval('.hint .wait .tile',els=>els.map(el=>el.getAttribute('aria-label'))),['green dragon']);
   assert.equal((await saved(p)).commands.length,2);noErrors(p);
  });
