@@ -271,9 +271,14 @@ function correctRiichi(p, { seat, index, riichi }) {
   return `Corrected ${WINDS[seat]}’s discard of the ${tileWords(entry.tile)}: ${riichi ? 'riichi' : 'no riichi'}`;
 }
 
+/** Whether the player passed on what an opponent offers is recorded: the
+ * others' answers to it come next. */
+const passed = state => { state.stage = state.position.pending_kind === 'discard' ? 'responses' : 'kan-response'; };
+
 /** One table event at a time. validateDecision is the real rules engine in the UI.
  * Unknown opponents' hands remain empty throughout; no wall is simulated.
- * choicesOf, the engine's legal choices for a position, judges a corrected
+ * choicesOf, the engine's legal choices for a position, says where an
+ * opponent's tile leaves the player only the pass, and judges a corrected
  * tile's furiten again (`correct`). */
 export function guidedEvent(game, event, validateDecision = () => {}, scoreSettlement, choicesOf) {
   const state = structuredClone(game.state);
@@ -343,7 +348,7 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       if (choice.kind === 'ron' || choice.kind === 'tsumo') rememberEnding(state, choice.kind, [p.seat]);
       p = state.position = recordChoice(p, choice, choices);
       label = `You: ${choice.label ?? choice.kind}`;
-      if (choice.kind === 'pass') state.stage = p.pending_kind === 'discard' ? 'responses' : 'kan-response';
+      if (choice.kind === 'pass') passed(state);
       else if (choice.kind === 'ron' || choice.kind === 'tsumo') { state.stage = 'over'; state.result = `You: ${choice.kind}`; }
       else if (choice.kind === 'discard' || choice.kind === 'riichi') state.stage = 'responses';
       else if (choice.kind.includes('kan')) state.stage = 'kan-response';
@@ -427,7 +432,7 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       // any seat (`seat`, `index`), a tile of the player's own hand, a dora
       // indicator (`indicator`) or a chii's lowest tile (`seat`, `set`), each
       // named by the tile it was entered as (`from`). Undo keeps thirty steps
-      // and a discard takes three, so a mistake more than ten discards back
+      // and a discard takes two or three, so a mistake a few go-arounds back
       // was out of its reach. It is a step like any other: the copies are
       // counted again, the engine reads the table again at a decision, and
       // Undo takes it back. It changes that tile, and the player's furiten
@@ -438,6 +443,11 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       // the claimed tile of a chii; and a riichi hand, which the engine holds
       // to its wait.
       requireStage(state, 'turn', 'decision', 'responses', 'kan-response', 'indicator');
+      // A pass nobody was asked about was for the hand as it stood entered:
+      // the corrected one may win or call, so the tile is on offer again.
+      if (typeof state.unasked === 'boolean' && ['responses', 'kan-response'].includes(state.stage) && p.turn !== p.seat) {
+        p.players[p.seat].furiten = state.unasked; state.stage = 'decision';
+      }
       if (typeof event.riichi === 'boolean') { label = correctRiichi(p, event); remedy = ''; break; }
       requireTile(event.tile);
       if (event.from === event.tile) throw new Error('It is already that tile');
@@ -561,7 +571,19 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
     default: throw new Error('Unknown guided event');
   }
   if (event.type !== 'correct') delete state.kept;
+  delete state.unasked;
   visibleCounts(p, remedy);
+  // Nine of the others' discards in ten leave the player nothing but the
+  // pass. It is recorded in the same step, as the player's own would be, a
+  // win let go without a yaku marked furiten too, and one Undo takes both.
+  // What the flag was before says that nobody was asked (`unasked`).
+  if (state.stage === 'decision' && p.phase === 'call' && typeof choicesOf === 'function') {
+    const open = choicesOf(p);
+    if (open.length === 1 && open[0].kind === 'pass') {
+      state.unasked = Boolean(p.players[p.seat].furiten);
+      p = state.position = recordChoice(p, open[0], open); passed(state);
+    }
+  }
   if (state.stage === 'decision') validateDecision(p);
   return { state, past: [...game.past.slice(-29), { state: structuredClone(game.state), logLength: game.log.length }], log: [...game.log, label] };
 }

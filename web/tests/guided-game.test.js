@@ -27,7 +27,8 @@ function choose(g, kind, tile) {
   assert.ok(choice, `Expected legal ${kind} ${tile ?? ''}`);
   return act(g, { type: 'choice', choices, choice });
 }
-const pass = g => choose(g, 'pass');
+// The pass where the guide asks for a move: where there is no other it has recorded it.
+const pass = g => (g.state.stage === 'decision' ? choose(g, 'pass') : g);
 const next = g => act(g, { type: 'continue' });
 const discard = (g, tile, options = {}) => act(g, { type: 'discard', tile, ...options });
 
@@ -83,10 +84,10 @@ test('North guide asks East, South, West, then the real draw and remembers the c
   for (const [seat, tile] of ['9m', '8m', '7m'].entries()) {
     assert.equal(g.state.stage, 'turn'); assert.equal(g.state.nextSeat, seat);
     g = discard(g, tile);
-    assert.equal(g.state.stage, 'decision');
+    assert.equal(g.state.stage, 'responses');
     assert.equal(g.state.position.wall, 69 - seat);
     assert.equal(g.state.position.players[seat].hand.length, 0);
-    g = next(pass(g));
+    g = next(g);
   }
   assert.equal(g.state.nextSeat, 3);
   const before = structuredClone(g);
@@ -102,6 +103,61 @@ test('North guide asks East, South, West, then the real draw and remembers the c
   const text = GUIDED_FORMAT.encode(g);
   assert.deepEqual(parseGuided(text), g);
   assert.deepEqual(undoGuided(parseGuided(text)), undoGuided(g));
+});
+
+/** North's guide as East is to discard for the second time: no win is a blessing any more. */
+function secondTurn(hand) {
+  let g = start(3, hand, '4s');
+  for (const tile of ['1z', '1z', '1z']) g = next(discard(g, tile));
+  return next(choose(act(g, { type: 'draw', tile: '5z' }), 'discard', '5z'));
+}
+
+test("another seat's tile that leaves the player only the pass is passed in the same step, and one Undo takes both back", () => {
+  const furiten = g => g.state.position.players[3].furiten;
+  const before = start(), passedOn = discard(before, '9m');
+  assert.equal(passedOn.state.stage, 'responses');
+  assert.equal(passedOn.log.at(-1), 'East: discard 9 characters');
+  assert.deepEqual(undoGuided(passedOn), before);
+  assert.deepEqual(parseGuided(GUIDED_FORMAT.encode(passedOn), settle_physical), passedOn);
+  // What the player can take is asked about: a pon, and a win on a robbed kan.
+  assert.equal(discard(before, '1z').state.stage, 'decision');
+  const kan = hand => act(start(3, hand, '5p'), { type: 'kan', kind: 'concealed-kan', tile: '7z' });
+  assert.equal(kan('123m456p789s1123z').state.stage, 'kan-response');
+  assert.equal(kan('19m19p19s1123456z').state.stage, 'decision');
+  // The tile completes the hand, which has no yaku: a win let go all the same, and furiten.
+  const complete = secondTurn('123456m789s13p99p'), let_go = discard(complete, '2p');
+  assert.equal(let_go.state.stage, 'responses');
+  assert.equal(furiten(let_go), true);
+  assert.equal(furiten(discard(complete, '9s')), false);
+  assert.equal(furiten(undoGuided(let_go)), false);
+  // Another seat's fifth copy is refused in the guide's own words.
+  const held = start(3, '123m456p789s1777z', '4s');
+  assert.throws(() => discard(next(pass(discard(held, '7z'))), '7z'), /^Error: All four copies of red dragon are already accounted for\. Correct the one entered by mistake/);
+});
+
+test('a pass nobody was asked about is asked again once the hand is corrected while the tile is on offer', () => {
+  const furiten = g => g.state.position.players[3].furiten;
+  const hand = (g, from, tile) => act(g, { type: 'correct', from, tile });
+  // The player's 3 is a south wind: with it the hand waits on East's south wind, and with a pair of them it may call it.
+  const offered = discard(start(3, '123m456p789s1113z'), '2z');
+  assert.equal(offered.state.stage, 'responses');
+  const wins = hand(offered, '3z', '2z');
+  assert.deepEqual([wins.state.stage, furiten(wins)], ['decision', false]);
+  assert.ok(inspect(wins).some(c => c.kind === 'ron'));
+  assert.equal(furiten(pass(wins)), true, 'let go by the player, it is furiten');
+  assert.deepEqual(undoGuided(wins), offered);
+  // No yaku with the corrected hand: passed again, and furiten now.
+  const complete = hand(discard(secondTurn('123456m789s14p99p'), '2p'), '4p', '3p');
+  assert.deepEqual([complete.state.stage, furiten(complete)], ['responses', true]);
+  assert.equal(furiten(hand(complete, '3p', '4p')), false, 'and free again once put back');
+  // One that can still do nothing stays where it was, and so does a pass the player made.
+  assert.equal(hand(offered, '3z', '4z').state.stage, 'responses');
+  const made = pass(discard(start(3, '123m456p789s1123z'), '1z'));
+  assert.equal(hand(made, '3z', '4z').state.stage, 'responses');
+  // The next step lets it go, and one an older version played on with, which leaves it there, is no question any more.
+  assert.equal(Object.hasOwn(next(offered).state, 'unasked'), false);
+  const stale = next(offered); stale.state.unasked = false;
+  assert.equal(hand(stale, '3z', '4z').state.stage, 'turn');
 });
 
 test('dealer starts with 13 tiles and explicitly enters the extra tile before any decision', () => {
@@ -196,9 +252,9 @@ test('opponent open kan prompts for dora and counts the replacement once', () =>
 test('opponent concealed and added kans have a robbery decision before the indicator', () => {
   let g = start();
   g = act(g, { type: 'kan', kind: 'concealed-kan', tile: '1p' });
-  assert.equal(g.state.stage, 'decision'); assert.equal(g.state.position.wall, 69);
+  assert.equal(g.state.stage, 'kan-response'); assert.equal(g.state.position.wall, 69);
   assert.equal(g.state.position.pending_kind, 'concealed-kan');
-  g = next(pass(g));
+  g = next(g);
   assert.equal(g.state.stage, 'indicator');
   g = act(g, { type: 'indicator', tile: '6z' });
   g = discard(g, '8p');
@@ -545,11 +601,11 @@ test('a dora indicator and a chii\'s lowest tile are corrected in place, however
   const state = g => { const { position, ...rest } = structuredClone(g.state); position.players.forEach(player => player.hand.sort()); return { ...rest, position }; };
   const same = (corrected, entered, what) => assert.deepEqual(state(corrected), state(entered), what);
   const correct = (g, event) => act(g, { type: 'correct', ...event });
-  // South calls East's 4 bamboo, three rounds are played on, and South has
+  // South calls East's 4 bamboo, four rounds are played on, and South has
   // thrown a white dragon, let pass: the table with this indicator and chii.
   const played = (indicator, low) => {
     let g = next(act(pass(discard(start(3, '123m456p789s1123z', indicator), '4s')), { type: 'call', seat: 1, kind: 'chii', tile: low }));
-    for (const tile of ['6z', '9p', '9p', '9p', '9p', '8p', '8p', '8p', '1p', '1p', '1p', '2p']) {
+    for (const tile of ['6z', '9p', '9p', '9p', '9p', '8p', '8p', '8p', '1p', '1p', '1p', '2p', '2p', '2p', '2p', '3p']) {
       g = g.state.nextSeat === 3 ? next(choose(act(g, { type: 'draw', tile }), 'discard', tile)) : next(pass(discard(g, tile)));
     }
     return pass(discard(g, '5z'));
@@ -664,9 +720,10 @@ test('a corrected tile leaves the furiten from a passed win as it would have bee
   assert.ok(ronOffered(robbed));
   assert.equal(furiten(pass(robbed)), true);
   assert.equal(furiten(fix(pass(robbed), '1m', '2m')), false);
-  const unready = pass(kan('12m9m19p19s123456z'));
+  const unready = kan('12m9m19p19s123456z');
   assert.equal(furiten(unready), false);
-  assert.equal(furiten(fix(unready, '2m', '1m')), true);
+  assert.equal(furiten(pass(fix(unready, '2m', '1m'))), true);
+  assert.equal(furiten(fix(next(unready), '2m', '1m')), true, 'let pass by then');
 });
 
 test('exhaustion waits for last-discard calls, then next hand rotates scores and the followed seat', () => {

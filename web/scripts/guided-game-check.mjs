@@ -78,11 +78,10 @@ async function setup(page, seat = '3') {
   await tile(page, '7z'); await stage(page, 'turn');
   assert.equal(await onHeading(page), true, 'and on to the first turn\'s');
 }
-async function passAndContinue(page) {
-  await choice(page);
-  assert.equal(await onHeading(page), true, 'a discard entered, focus is on the advice\'s prompt');
-  await page.click('.record-best'); await stage(page, 'responses');
-  assert.equal(await onHeading(page), true, 'a move recorded, on the responses\' prompt');
+/** A discard the hand can do nothing with is passed as it is entered: the guide asks at once who else called it. */
+async function playOn(page, value) {
+  await tile(page, value); await stage(page, 'responses');
+  assert.equal(await onHeading(page), true, 'a discard entered, focus is on the responses\' prompt');
   await page.click('.no-calls'); await stage(page, 'turn');
 }
 /** Opens a guided game told through its own events, as if saved here before. */
@@ -151,7 +150,7 @@ try {
     await page.setViewport({ width: 1100, height: 900, deviceScaleFactor: 1 });
     for (const [seat, t] of ['9m', '8m', '7m'].entries()) {
       assert.equal((await saved(page)).state.nextSeat, seat);
-      await tile(page, t); await passAndContinue(page);
+      await playOn(page, t);
     }
     // East's first discard, entered as the 9 characters, was the 9 circles:
     // it is put right in place, a step of its own that Undo takes back.
@@ -203,7 +202,7 @@ try {
     await page.reload({ waitUntil: 'networkidle0' }); await stage(page, 'claim-response');
     await page.click('.no-calls'); await stage(page, 'turn');
     assert.equal((await saved(page)).state.nextSeat, 0);
-    await tile(page, '6z'); await choice(page);
+    await tile(page, '6z'); await stage(page, 'responses');
     assert.equal((await saved(page)).state.position.wall, 66, 'pon discard has no draw');
     await page.click('.end-hand summary');
     await page.select('.end-hand select', 'Other hand end'); // Explicit manual adjudication, not a fabricated tsumo.
@@ -391,17 +390,20 @@ try {
     await page.reload({ waitUntil: 'networkidle0' }); await choice(page);
     assert.equal(await page.$eval(selector, el => el.value), 'club');
     assert.equal((await saved(page)).state.position.players[0].hand.length, 14);
-    // The trained adviser answers more than the player's own draws: the
-    // guided game stops at every opponent discard, and most of them leave
-    // nothing to do but pass. South's 9m is one East cannot claim.
+    // The trained adviser answers more than the player's own draws: an
+    // opponent's discard is asked about where the hand can take it. South's
+    // 9m is passed without a word, and West's 1z may be ponned.
     await page.select(selector, 'full');
     await page.waitForSelector('.weight-row meter', { timeout: 90000 });
     await page.click('.record-best'); await stage(page, 'responses');
     await page.click('.no-calls'); await stage(page, 'turn');
-    await tile(page, '9m'); await stage(page, 'decision');
+    await playOn(page, '9m');
+    await tile(page, '1z'); await stage(page, 'decision');
     await page.waitForSelector('.weight-row meter', { timeout: 90000 });
-    assert.equal(await page.$('.failure'), null, 'a pass-only decision is advised, not refused');
-    assert.deepEqual(await page.$$eval('.weight-row meter', meters => meters.map(meter => meter.value)), [1]);
+    assert.equal(await page.$('.failure'), null, 'a call is advised, not refused');
+    const weights = await page.$$eval('.weight-row meter', meters => meters.map(meter => meter.value));
+    assert.equal(weights.length, 2, 'the pon and the pass');
+    assert.ok(Math.abs(weights[0] + weights[1] - 1) < 1e-6, String(weights));
     // The hands nobody typed in are hidden, not empty: thirteen tiles each.
     assert.deepEqual(await page.$$eval('.belief .who em', held => held.map(entry => entry.textContent)),
       ['13 tiles', '13 tiles', '13 tiles']);
@@ -466,11 +468,11 @@ try {
     // Chrome may suspend animation-frame work in the background tab. Clicks
     // and waitForFunction must run in the tab a real user has activated.
     await a.bringToFront();
-    await tile(a, '9m'); await choice(a);
+    await tile(a, '9m'); await stage(a, 'responses');
     await b.bringToFront();
     await b.waitForFunction(() => document.querySelector('.guided-play [role="alert"]')?.textContent.includes('Another window'));
     assert.equal(await b.$eval('.guided-controls', el => el.disabled), true);
-    await button(b, 'Reload saved game'); await choice(b);
+    await button(b, 'Reload saved game'); await stage(b, 'responses');
     assert.equal((await saved(b)).state.position.players[0].discards[0].tile, '9m');
     assert.deepEqual(b.problems, []);
   });

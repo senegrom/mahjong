@@ -305,10 +305,14 @@ preserved until explicitly cleared. Storage warnings mean persistence failed.
 Start from points and seat, enter exactly 13 starting tiles, then the real dora
 indicator. East also supplies its extra dealer tile at the first draw prompt.
 The guide asks for opponents' discards and your actual draws in turn order,
-then offers advice and records the choice selected. Choose the adviser in the
-mode's selector; Trained is offered as described above. A new guided
-game starts with Trained, and **New guided game** keeps the adviser in use.
-When Trained advice cannot load, **Use Club as adviser** sits beside **Retry
+then offers advice and records the choice selected. An opponent's tile that
+leaves you only the pass, as nine in ten do, is passed in the same step, with
+no question and no advice; a win let go so, for want of a yaku, is furiten all
+the same. Correct the table while that tile is still on offer, and the guide
+asks after all if the corrected hand can take it. Choose the adviser in the
+mode's selector; Trained is offered as described above. A new guided game
+starts with Trained, and **New guided game** keeps the adviser in use. When
+Trained advice cannot load, **Use Club as adviser** sits beside **Retry
 advice**.
 
 **Record suggested move** plays the suggestion. Another legal choice asks for
@@ -346,9 +350,9 @@ corrected, it stays the draw, which the engine takes as a self-draw's winning
 tile and as a tile thrown from the draw, while another copy of it in the hand,
 corrected, leaves the draw as it was. A chii keeps the discard it called and
 changes around it; your own takes the real tiles from your hand and gives back
-those entered. Undo keeps thirty steps and a discard takes three, so a mistake
-more than ten discards back was out of its reach, and the only ways on were to
-enter a tile that was not played or to end the hand by hand. A correction is a
+those entered. Undo keeps thirty steps and a discard takes two or three, so a
+mistake a few go-arounds back was out of its reach, and the only ways on were
+to enter a tile that was not played or to end the hand by hand. A correction is a
 step of its own: the history says what was changed, Undo takes it back, and
 the adviser is asked again of the corrected table. It changes that one tile,
 so a move of your own recorded wrongly is two corrections, the discard and the
