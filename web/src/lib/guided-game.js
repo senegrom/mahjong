@@ -2,7 +2,7 @@ import { completesHand, emptyPosition, parsePhysical, missingNumber, quadTurn, r
 import { sameMove } from './action-weights.js';
 import { AGENT_IDS, TRAINED_AGENT } from './agent-ids.js';
 import { TILE_TYPES, WINDS, runTiles, sequenceWords, tileWords } from './tiles.js';
-import { points } from './ui.js';
+import { meldWords, points } from './ui.js';
 import { rememberEnding, applySettlement, draftBelongs, dropStrayDraft, validEndingState, verifySettlement } from './guided-settlement.js';
 
 export { setTiles };
@@ -363,7 +363,7 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       p = state.position = recordChoice(p, choice, choices);
       label = `You: ${choice.label ?? choice.kind}`;
       if (choice.kind === 'pass') passed(state);
-      else if (choice.kind === 'ron' || choice.kind === 'tsumo') { state.stage = 'over'; state.result = `You: ${choice.kind}`; }
+      else if (choice.kind === 'ron' || choice.kind === 'tsumo') { state.stage = 'over'; state.result = `You: ${choice.kind === 'ron' ? 'Ron' : 'Tsumo'}`; }
       else if (choice.kind === 'discard' || choice.kind === 'riichi') state.stage = 'responses';
       else if (choice.kind.includes('kan')) state.stage = 'kan-response';
       break;
@@ -413,7 +413,7 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       p.phase = 'call'; p.drawn = null; p.just_claimed = null;
       p.pending = event.tile; p.pending_kind = event.kind; p.after_quad = true;
       state.stage = 'decision'; state.needsDraw = false;
-      label = `${actor()}: ${event.kind} · ${tileWords(event.tile)}`;
+      label = `${actor()}: ${meldWords({ kind: event.kind, tiles: [event.tile] })}`;
       break;
     }
     case 'finish': {

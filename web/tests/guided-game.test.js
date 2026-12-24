@@ -254,6 +254,7 @@ test('opponent concealed and added kans have a robbery decision before the indic
   g = act(g, { type: 'kan', kind: 'concealed-kan', tile: '1p' });
   assert.equal(g.state.stage, 'kan-response'); assert.equal(g.state.position.wall, 69);
   assert.equal(g.state.position.pending_kind, 'concealed-kan');
+  assert.equal(g.log.at(-1), 'East: Concealed kan of 1 circles');
   g = next(g);
   assert.equal(g.state.stage, 'indicator');
   g = act(g, { type: 'indicator', tile: '6z' });
@@ -266,6 +267,7 @@ test('opponent concealed and added kans have a robbery decision before the indic
   added = next(added);
   for (const tile of ['9m', '8m']) added = next(pass(discard(added, tile)));
   added = act(added, { type: 'kan', kind: 'extended-kan', tile: '5z' });
+  assert.equal(added.log.at(-1), 'West: Added kan of white dragon');
   assert.equal(added.state.position.pending_kind, 'extended-kan');
   assert.equal(added.state.position.players[2].melds.length, 1);
   assert.equal(added.state.position.players[2].melds[0].kind, 'extended-kan');
@@ -404,7 +406,7 @@ test('passing ron keeps furiten until my real draw and riichi pays exactly one s
   g = act(g, { type: 'draw', tile: '2z' });
   assert.equal(g.state.position.players[3].furiten, false);
   g = choose(g, 'tsumo');
-  assert.equal(g.state.stage, 'over');
+  assert.deepEqual([g.state.stage, g.state.result], ['over', 'You: Tsumo']);
 });
 
 test('EMA 4.1.4: a riichi under 1,000 points is recorded on a borrowed bet, and its hand settles with the stick and the ura', () => {

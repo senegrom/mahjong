@@ -358,7 +358,7 @@
             onmanual={press => { if (window.confirm('End this hand without a settlement? You type the points yourself.')) step({ type: 'finish', kind: 'manual', result: 'Other hand end' }, press, true); }}
             ondraft={draft => edit(s => { s.draft = draft; })} />{/key}
         {:else}
-          <p>This is a legacy or manually adjudicated hand end. Automatic scoring has not been applied.</p>
+          <p>This hand is not scored automatically.</p>
         <p>Settle at the physical table, then enter the points, sticks and honba.</p>
         <div class="fields">{#each position.players as player, i (i)}<label>{WINDS[i]} points<input aria-label={`${WINDS[i]} settled points`} type="number" step="100" bind:value={() => player.score, value => edit(s => { s.position.players[i].score = value ?? null; })} /></label>{/each}
           <label>Riichi sticks remaining<input aria-label="Riichi sticks remaining" type="number" min="0" max="100" bind:value={() => position.riichi_sticks, value => edit(s => { s.position.riichi_sticks = value ?? null; })} /></label>
@@ -403,7 +403,7 @@
         {/if}
       </details>
     {/if}
-    {#if game.log.length}<details class="guided-log"><summary>Game history · {game.log.length} steps</summary><ol>{#each game.log as entry, i (i)}<li>{entry}</li>{/each}</ol></details>{/if}
+    {#if game.log.length}<details class="guided-log"><summary>Game history · {game.log.length} step{game.log.length === 1 ? '' : 's'}</summary><ol>{#each game.log as entry, i (i)}<li>{entry}</li>{/each}</ol></details>{/if}
   </fieldset>
 </section>
 
