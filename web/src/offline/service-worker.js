@@ -157,12 +157,16 @@ async function pruneNetworks(version, saved = false) {
 async function pruneObsoleteContent() {
   // Activation happens only after the old worker no longer owns live clients,
   // or at the word of the one that is left, which then loads again (takeOver).
-  // Old version-specific bodies are then safe to remove. Metadata is retained,
-  // so a user who requested Trained once keeps that preference across upgrades.
+  // Old version-specific bodies are then safe to remove, but while a newer
+  // version arrives or waits: its files are not this one's either, and its
+  // install, which has counted them as saved, never looks again. What stays
+  // goes at the next takeover. Metadata is retained, so a user who requested
+  // Trained once keeps that preference across upgrades.
   const cache = await caches.open(CACHE);
   const keep = new Set(CONFIG.entries.map(entry => keyFor(entry)));
   const prefix = new URL('__offline_content__/', scope).pathname;
   for (const request of await cache.keys()) {
+    if (self.registration.installing || self.registration.waiting) return;
     const url = new URL(request.url);
     if (url.pathname.startsWith(prefix) && !keep.has(request.url)) await cache.delete(request);
   }
