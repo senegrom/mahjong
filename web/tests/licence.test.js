@@ -9,7 +9,7 @@ test('the licence the site hands out names whose work is in the game, and leaves
   assert.ok(file.includes(read('../../LICENSE').trim()), 'the whole AGPL');
   assert.match(file, /Copyright \(C\) 2021-2022 Equim/);
   assert.match(file, /mortal_298k\.pth by VoidShine/);
-  assert.match(file, /https:\/\/github\.com\/senegrom\/mahjong/);
+  assert.ok(file.split('\n').includes('Its source code: https://github.com/senegrom/mahjong'), 'where the source is');
   assert.doesNotMatch(file, /awaited/, 'the copyright line and the networks\' licence are the owner\'s word');
 });
 
