@@ -1,3 +1,10 @@
+<script module>
+  // A look at another mode takes the notes from the page, and the page has the
+  // same hand's to give again: Trained AI's answers, once it gave them all,
+  // and the filter and the shown answers are kept here for it.
+  let cached = null, left = null;
+</script>
+
 <script>
   import { onMount, untrack } from 'svelte';
   import Tile from './Tile.svelte';
@@ -41,7 +48,7 @@
   let completed = $state(0);
   let failure = $state('');
   let retry = $state(0);
-  let cached = null;
+  const before = untrack(() => (left?.source === notes ? left : null));
   // Trained AI needs the network. While it cannot be had (offline before it
   // was downloaded, or no hand left to ask about), Club reviews in its place
   // and says so; the chosen adviser is kept, and takes over once it can.
@@ -85,7 +92,7 @@
   let count = $derived(progress ? `${completed} of ${notes.length}${download ? ` · ${download}` : ''}` : '');
 
   let disputed = $derived(activeNotes.filter((note) => !note.agreed));
-  let shown = $state('disputed');
+  let shown = $state(before?.shown ?? 'disputed');
   // How many of the decisions with a choice matched the adviser, counted as
   // the review of the game counts them (agreement), so that the two give a
   // hand the same figure: an only move is left out, and its line says so
@@ -107,9 +114,10 @@
   // made, but not whether the adviser agreed with it, which would give its
   // answer away: until they are shown, every decision is edged alike. Once
   // asked, the answers stay for as long as the notes are open, through a
-  // change of filter or of adviser.
-  let answersShown = $state(false);
+  // change of filter or of adviser, or a look at another mode.
+  let answersShown = $state(before?.answersShown ?? false);
   let hiding = $derived(hideAnswers && !answersShown);
+  $effect(() => { left = { source: notes, shown, answersShown }; });
 
   $effect(() => {
     const source = notes, owner = engine;

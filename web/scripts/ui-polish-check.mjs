@@ -414,6 +414,31 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
   }
   assert.deepEqual(p.errors,[]);
  });
+ await check('a look at another mode leaves the hand\'s notes as they were: nothing asked again, the filter and the shown answers kept, and on a phone the result still aside',async()=>{
+  for(const [width,height] of [[1200,900],[390,844]]){
+   const at=`at ${width}x${height}`,p=await open(result,width,height,async p=>{
+    await p.evaluateOnNewDocument(key=>{
+     localStorage.setItem(key,JSON.stringify({version:6,difficulty:'club',opponents:['club','club','club'],reviewAdviser:'strong',reviewHideMove:true}));
+     window.asked=0;const post=Worker.prototype.postMessage;Worker.prototype.postMessage=function(data,...rest){if(data?.details)window.asked++;return post.call(this,data,...rest);};
+    },SETTINGS_KEY);
+    await trainedReviews(p);
+   });
+   await p.waitForFunction(()=>!document.querySelector('.review')&&document.querySelector('.screen .buttons .quiet'));await p.$eval('.screen .buttons .quiet',el=>el.click());
+   await p.waitForSelector('.review:not([data-reviewing]) .tabs');
+   await p.$$eval('.review .tabs button',els=>els[1].click());await p.$eval('.review [data-show-answers]',el=>el.click());
+   const now=()=>p.evaluate(()=>({asked:window.asked,filter:document.querySelector('.review .tabs [aria-pressed=true]')?.textContent.trim().replace(/\s+/g,' '),answers:document.querySelector('.review [data-show-answers]')?.textContent,
+    weighed:document.querySelectorAll('.review .policy-preference').length,aside:Boolean(document.querySelector('.result-chip')&&document.querySelector('.screen').getClientRects().length===0)}));
+   const before=await now();
+   assert.ok(before.asked>1&&before.weighed>1&&/^Every decision/.test(before.filter)&&before.answers==='Hide answers',`${at}: ${JSON.stringify(before)}`);
+   assert.equal(before.aside,width<600,at);
+   const mode=word=>p.evaluate(word=>{const button=[...document.querySelectorAll('.game-modes button')].find(el=>el.textContent.trim()===word);button.focus();button.click();},word);
+   await mode('Watch');await p.waitForSelector('.agent-watch');await mode('Play');await p.waitForSelector('.review .tabs');
+   await p.evaluate(()=>new Promise(done=>setTimeout(done,300)));
+   assert.deepEqual(await now(),before,`the notes as they were left ${at}`);
+   if(width<600)assert.equal(await p.evaluate(()=>document.activeElement?.closest('.game-modes')!=null),true,'focus stays on the mode pressed');
+   assert.deepEqual(p.errors,[]);
+  }
+ });
  await check('in high contrast a tile keeps its own colours, and the mode in use is outlined, and in the game\'s review the decision on show',async()=>{
   const forced=async p=>{const client=await p.createCDPSession();await client.send('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'},{name:'prefers-reduced-motion',value:'reduce'}]});
    await p.waitForFunction(()=>matchMedia('(forced-colors: active)').matches);};

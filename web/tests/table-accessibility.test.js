@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { parse } from 'svelte/compiler';
 import { render } from 'svelte/server';
-import { HELD_ELSEWHERE, RELOAD_TO_CONTINUE, meldWords, openHands } from '../src/lib/ui.js';
+import { HELD_ELSEWHERE, RELOAD_TO_CONTINUE, RESULT_SHEET, meldWords, openHands } from '../src/lib/ui.js';
 import { TILE_TYPES, tileShorthand, tileWords } from '../src/lib/tiles.js';
 import { componentLoader, moduleUrl } from './fixtures/load-component.js';
 import { text } from './fixtures/markup-text.js';
@@ -539,6 +539,19 @@ const shown = [
   { seat: 'west', hand: ['1s', '1s', '1s', '5m', '6m', '7m', '9m', '9m', '7p', '8p'], waits: ['6p', '9p'],
     melds: [{ kind: 'pon', tiles: ['5z', '5z', '5z'], from: 'left', claimed_tile: '5z' }] },
 ];
+
+test('on a phone the result is drawn already aside where the standings or the hand\'s notes are open beneath it, as Play is come back to', async () => {
+  const aside = async (phone, props) => {
+    globalThis.matchMedia = query => ({ matches: phone && query === RESULT_SHEET });
+    try {
+      const markup = await sheet(ended([], 'Exhaustive draw'), props);
+      assert.equal(/class="screen[^"]* minimized"/.test(markup), markup.includes('Show result · Exhaustive draw'), 'its chip in its place');
+      return markup.includes('Show result');
+    } finally { delete globalThis.matchMedia; }
+  };
+  assert.deepEqual([await aside(true, {}), await aside(true, { finalHand: true }), await aside(true, { reviewed: true }), await aside(false, { reviewed: true })],
+    [false, true, true, false]);
+});
 
 test('the result says who paid, where the bets of a last draw go, and on a phone always has a way to the table', async () => {
   const line = (markup, name) => text(new RegExp(`<p class="${name}[^"]*">([^]*?)</p>`).exec(markup)?.[1] ?? 'no line');

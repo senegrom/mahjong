@@ -72,8 +72,9 @@
   // result drawn with the standings already there is a finished match that
   // the page was loaded on: the sheet starts stepped aside for them, as it
   // was left when the game ended. Up, it showed nothing of where the player
-  // finished, and no Play again.
-  let minimized = $state(untrack(() => finalHand) && (globalThis.matchMedia?.(RESULT_SHEET).matches ?? false));
+  // finished, and no Play again. So it does for the hand's notes, open below
+  // it as Play is come back to from another mode.
+  let minimized = $state(untrack(() => finalHand || reviewed) && (globalThis.matchMedia?.(RESULT_SHEET).matches ?? false));
   // The page is told as the chip comes and goes, and that it is gone when
   // the result itself goes: it keeps its foot clear of the chip (App).
   $effect(() => {

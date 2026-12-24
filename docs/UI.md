@@ -512,6 +512,11 @@ the page with the failure it answers, so as it is pressed focus goes on to the
 review's heading, where it came as the review opened, rather than dropping to
 the page; the page moves to show the heading only for a keyboard's press.
 
+A look at Watch, Physical or Guided play takes the notes from the page, and
+Play gives them back as they were left: once Trained AI has given all its
+answers none is asked again, the filter and the shown answers are the player's,
+and on a phone the result is still aside.
+
 With Trained AI as the adviser, each decision gives Trained AI's weight for its
 own choice and, where the player chose otherwise, for the player's move; a
 riichi gives its declaration weight and the discard's weight given riichi.
