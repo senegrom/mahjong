@@ -1078,7 +1078,8 @@ before it has its fact says why ("Not checked: Trained AI did not answer in
 time."), and a line that could not ask Trained AI asks again when
 its decision is next shown. The line is worked out as the decision is shown,
 in the page's engine and at most two forward passes, the second for its
-tables Trained AI hesitates over, renamed, and drawn with what follows it
+tables Trained AI hesitates over, renamed, or two more where it has to say
+which tile a riichi throws, and drawn with what follows it
 once it is had, so nothing moves under a pointer. Then **What would change
 its mind?**, with about how long the search takes, from the tables it asks
 first to the most it may ask, each 1.43 positions on average, those Trained
