@@ -29,7 +29,9 @@
  *    the review's own batch at this device's speed (batchFor), a table
  *    counted as the positions it takes on average (FORWARDS_A_TABLE): those
  *    Trained AI hesitates over are asked again, renamed, in a pass of their
- *    own, sent at the gate as the first was (suits.js). Each of the two takes
+ *    own, sent at the gate as the first was (suits.js), and those where it
+ *    declares a riichi that several tiles could are asked which it throws,
+ *    the same way (trainedAsk). Each of them takes
  *    about seven seconds at most once the review has measured a device that
  *    takes up to seven seconds a position, and whatever is sent while one
  *    runs, the notes' first question or the next deal's first move, waits
@@ -58,7 +60,8 @@ const stopped = () => new DOMException('Asking stopped', 'AbortError');
 /** How many positions the reasoning asks a table, on average: one, and a
  * second, of the renamed game, for a table Trained AI hesitates over
  * (suits.js), as it did at 102 of the 237 tables of the recorded searches
- * (network 1110, tests/fixtures/review-insight-answers.json). Its passes
+ * (network 1110, tests/fixtures/review-insight-answers.json). The few asked
+ * besides which tile a riichi throws are not counted. Its passes
  * are sized by it, and a search's time said (searchTime). */
 export const FORWARDS_A_TABLE = 1.43;
 
@@ -71,9 +74,11 @@ export const RULE_DECIDES = 'A last-hand rule decides this table';
  * its own (weightsByChoice), `{ moves }`, or, where one of the last hand's
  * rules would overrule the answer's best move, refused and marked `ruled`.
  * Mortal has one kan, which the engine gives to the first kan open, so a
- * second kan open at once is not weighed on either side. The engine's table
- * is kept for the renamed planes and the rules' codes until `free()`. Or why
- * the rules of the game refused the table. */
+ * second kan open at once is not weighed on either side. `afterReach()` is
+ * the table a riichi would leave, as trained-move.js asks which tile it
+ * throws, with `tile(weights)`, the tile an answer to that picks. The
+ * engine's table is kept for these, the renamed planes and the rules' codes
+ * until `free()`. Or why the rules of the game refused the table. */
 function written(PhysicalAnalysis, position) {
   let analysis;
   try {
@@ -88,7 +93,14 @@ function written(PhysicalAnalysis, position) {
     analysis = null;
     const read = weights => (ruleDecides(bestOpen(weights, mask), held) ? { refused: RULE_DECIDES, ruled: true }
       : { moves: movesOf(weightsByChoice(engine, choices, weights, action => owners[action])) });
-    return { planes, mask, read, renamed: () => held.agent_observation_mortal_renamed(), free: () => { held?.free(); held = null; } };
+    const afterReach = () => {
+      const planes = held.agent_observation_after_reach(), open = held.agent_mask_after_reach();
+      return { planes, mask: open, renamed: () => held.agent_observation_after_reach_renamed(), tile: weights => {
+        const index = held.agent_action_from_mortal(bestOpen(weights, open), true);
+        return choices.find(choice => choice.index === index)?.tile ?? null;
+      } };
+    };
+    return { planes, mask, read, afterReach, renamed: () => held.agent_observation_mortal_renamed(), free: () => { held?.free(); held = null; } };
   } catch (error) {
     return { refused: String(error?.message ?? error) };
   } finally { analysis?.free(); }
@@ -127,11 +139,17 @@ export function countedBatches(analyzeBatch, batches) {
   };
 }
 
+/** The riichi an answer declares without saying which tile it throws, where
+ * more than one could (movesOf); null for any other answer. */
+const unnamedRiichi = ({ moves }) => moves?.find(move => move.kind === 'riichi' && !move.throws && moves.every(other => other.weight <= move.weight)) ?? null;
+
 /** Trained AI's answers to typed-in tables, `ask(positions, signal)` as
  * review-insight.js asks: the tables in passes of at most `size`, each sent
  * once `gate()` is open, the tables of a pass Trained AI hesitates over then
  * asked again, renamed, in a pass of their own, sent the same way
- * (`askBoth`, averagedAnswers), and every answer read into moves. The gate is
+ * (`askBoth`, averagedAnswers), and every answer read into moves. Where that
+ * is a riichi more than one tile could declare, Trained AI is asked which it
+ * throws, as in play, in a pass more, or two where it hesitates. The gate is
  * asked again each time it opens, and a pass is sent in the same turn as the
  * gate is found open, before anything else can look, so that of two
  * questions waiting at one gate only one goes. A pass is sent without the
@@ -159,8 +177,11 @@ export function trainedAsk({ PhysicalAnalysis, analyzeBatch, gate = () => null, 
       try {
         const asked = tables.filter(table => !table.refused);
         const replies = asked.length ? await askBoth(request, asked, signal) : [];
-        let next = 0;
-        for (const table of tables) answers.push(table.refused ? { refused: table.refused } : table.read(replies[next++].weights));
+        const read = asked.map((table, row) => table.read(replies[row].weights));
+        const which = read.flatMap((answer, row) => (unnamedRiichi(answer) ? [{ riichi: unnamedRiichi(answer), after: asked[row].afterReach() }] : []));
+        const tiles = which.length ? await askBoth(request, which.map(({ after }) => after), signal) : [];
+        which.forEach(({ riichi, after }, row) => { riichi.throws = after.tile(tiles[row].weights); });
+        for (const table of tables) answers.push(table.refused ? { refused: table.refused } : read.shift());
       } finally {
         for (const table of tables) table.free?.();
       }

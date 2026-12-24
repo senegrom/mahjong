@@ -12,6 +12,7 @@
  * change that is true but not the reason is said with what it really
  * changed. Nothing here asks the network: `ask(positions, signal)` answers
  * each position with Trained AI's weights, `{ moves: [{ kind, tile, weight }] }`,
+ * a riichi with the tile it `throws` where that is known (judge),
  * or with why the engine refused it, `{ refused }`, marked `ruled` where one
  * of the last hand's rules, not the weights, would decide Trained AI's move
  * there, and `facts(position)` is review_facts. The page asks the policy
@@ -81,32 +82,45 @@ const stopped = () => new DOMException('Search stopped', 'AbortError');
 /** A decision's weights as the review keeps them (`weighted`, one entry a
  * listed choice) as moves: a riichi is one move whichever tile it names, as
  * the network weighs it, and a choice the network has no move for is left
- * out. */
+ * out. Where one tile alone can declare the riichi, that is what it
+ * `throws`, a field of its own, since sameMove compares a move's tile. */
 export function movesOf(weighted) {
-  const moves = [];
+  const moves = [], declares = weighted.filter(choice => choice.kind === 'riichi');
   for (const choice of weighted) {
-    if (choice.weight == null || (choice.kind === 'riichi' && moves.some(move => move.kind === 'riichi'))) continue;
-    moves.push({ kind: choice.kind, tile: choice.kind === 'riichi' ? null : choice.tile ?? null, weight: choice.weight });
+    if (choice.weight == null || (choice.kind === 'riichi' && choice !== declares[0])) continue;
+    moves.push(choice.kind === 'riichi' ? { kind: 'riichi', tile: null, weight: choice.weight, throws: declares.length === 1 ? choice.tile : null }
+      : { kind: choice.kind, tile: choice.tile ?? null, weight: choice.weight });
   }
   return moves;
 }
 
 const marginOf = (mine, other) => Math.log(Math.max(mine, 1e-9)) - Math.log(Math.max(other, 1e-9));
+/** The heaviest of an answer's moves, the first of moves weighed alike. */
+const heaviest = moves => moves.reduce((best, move) => (move.weight > best.weight ? move : best));
 
-/** One answer judged against the player's move: its weight and Trained AI's
- * choice's, the move it now rates highest, the margin of the player's move
- * over the best other, and whether the player's move now leads. */
-export function judge(moves, played, preferred) {
-  const mine = moves.find(move => sameMove(move, played));
+/** An answer's moves by what they throw: declaring riichi throws its tile
+ * (EMA 2025, 3.3.10), so a riichi whose tile is known is that tile's
+ * discard, its weight added to the plain one's. */
+export function asThrown(moves) {
+  const riichi = moves.find(move => move.kind === 'riichi'), plain = moves.find(move => move.kind === 'discard' && move.tile === riichi?.throws);
+  if (!plain) return moves;
+  return moves.filter(move => move !== riichi).map(move => (move === plain ? { ...plain, weight: plain.weight + riichi.weight } : move));
+}
+
+/** One answer judged against the player's tile: its weight and Trained AI's
+ * choice's, the move it now rates highest, the margin of the player's tile
+ * over the best other, and whether the player's tile is now thrown, by a
+ * plain discard or a riichi (asThrown). What Trained AI does is its heaviest
+ * single move, the riichi one of them: a tile that leads only with the two
+ * added up is not thrown. `top` says whether it is `declared`. */
+export function judge(answer, played, preferred) {
+  const moves = asThrown(answer), mine = moves.find(move => sameMove(move, played));
   if (!mine) return { refused: 'The move played is not open on this table' };
-  const theirs = moves.find(move => sameMove(move, preferred));
-  let best = null, other = null;
-  for (const move of moves) {
-    if (!best || move.weight > best.weight) best = move;
-    if (move !== mine && (!other || move.weight > other.weight)) other = move;
-  }
+  const theirs = moves.find(move => sameMove(move, preferred)), others = moves.filter(move => move !== mine);
+  const lead = heaviest(answer), best = moves.find(move => sameMove(move, lead)) ?? moves.find(move => move.kind === 'discard' && move.tile === lead.throws);
   return { played: mine.weight, preferred: theirs ? theirs.weight : null, removesPreferred: !theirs,
-    top: { kind: best.kind, tile: best.tile ?? null, weight: best.weight }, margin: marginOf(mine.weight, other?.weight ?? 0), flips: best === mine };
+    top: { kind: best.kind, tile: best.tile ?? null, weight: best.weight, declared: lead.kind === 'riichi' }, flips: best === mine,
+    margin: marginOf(mine.weight, others.length ? heaviest(others).weight : 0) };
 }
 
 /** How exposed a tile is against a riichi, safest first, with the rough share
@@ -932,7 +946,7 @@ export async function explainWhy({ position, played, preferred, weights, facts, 
   if (!start) return null;
   const { F0, A, P, unseen } = start;
   const diffs = differences(A, P, F0), fact = leading(diffs, F0);
-  const weight = Object.fromEntries(weights.filter(move => move.kind === 'discard').map(move => [move.tile, move.weight]));
+  const weight = Object.fromEntries(asThrown(weights).filter(move => move.kind === 'discard').map(move => [move.tile, move.weight]));
   const mass = massOf(fact, F0, weight, A, P), unchecked = factSaid({ fact, mass, diffs, P: P.tile });
   const after = edit => { const table = applyEdits(position, edit); return factsOf(facts(table), table); };
   const tries = probeFor(fact, singleEdits(position, { played, preferred }), F0.me, position.players[F0.me].discards, A, P, after);

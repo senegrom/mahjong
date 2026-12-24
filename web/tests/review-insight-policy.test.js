@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import init, { Game, PhysicalAnalysis, review_facts } from '../src/wasm/riichi.js';
 import { MORTAL_REACH, sameMove, weightsByChoice } from '../src/lib/action-weights.js';
 import { Asking, GPU_BATCH, batchFor, scanMatch } from '../src/lib/game-review.js';
-import { PASS, movesOf, tablesAtMost, tablesFirstAsked } from '../src/lib/review-insight.js';
+import { PASS, applyEdits, movesOf, singleEdits, tablesAtMost, tablesFirstAsked } from '../src/lib/review-insight.js';
 import { FORWARDS_A_TABLE, MatchInsight, RULE_DECIDES, anyGate, countedBatches, keptTime, questionOf, reasonedAbout, reviewInsight,
   searchTime, trainedAsk } from '../src/lib/review-insight-policy.js';
 import { policyWeights } from '../src/lib/policy-weights.js';
@@ -15,7 +15,7 @@ import { DAMA_RULE, MORTAL_AGARI, SILENT_RULE } from '../src/lib/trained-move.js
 import { saidLines } from './fixtures/insight-panel.js';
 import { COULD_LIFT, STAYS_LAST, northOn, probe, tsumo } from './fixtures/last-hand-tables.js';
 import { recordedAsk, recordedQuestions } from './fixtures/recorded-insight.js';
-import { eachDecision, handTables, reviewCheckGame } from './fixtures/review-check-game.js';
+import { clubAdvisedGame, eachDecision, handTables, reviewCheckGame } from './fixtures/review-check-game.js';
 
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
 
@@ -720,6 +720,48 @@ test('a renamed pass waits at the gate as the first did, and a question stopped 
   stopNotes();
   for (let count = 0; count < 20; count++) await turn();
   assert.deepEqual([sent, live.size], [[1], 0]);
+});
+
+test("a table where Trained AI declares riichi with the player's tile counts as throwing it: with the one tile that can declare it, or with the one Trained AI picks when asked which, as in play", async () => {
+  // Club seed 5's East 3 #16, the player's 3 bamboo against the 4 characters.
+  // Trained AI, stood in for, declares riichi wherever it may. With the red
+  // dragon a 6 bamboo only the 3 bamboo can declare it, and with it an 8
+  // circles the 3 or the 6 bamboo; with a 6 bamboo an 8 circles instead, the
+  // red dragon alone. The riichi's weight was counted as another move's: the
+  // panel had no faster hand at all.
+  let position = null;
+  eachDecision(Game, clubAdvisedGame(Game, 5), decision => { if (decision.hand.name === 'East 3' && decision.index === 15) ({ position } = decision); });
+  const played = { kind: 'discard', tile: '3s' }, preferred = { kind: 'discard', tile: '4m' }, CHARACTERS4 = 3, BAMBOO3 = 20, BAMBOO6 = 23;
+  const swap = words => applyEdits(position, singleEdits(position, { played, preferred }).find(edit => edit.words === words));
+  const [alone, either, other] = ['your red dragon had been a 6 bamboo', 'your red dragon had been an 8 circles', 'your 6 bamboo had been an 8 circles'].map(swap);
+  const planesAfter = new PhysicalAnalysis(either), after = [planesAfter.agent_observation_after_reach(), planesAfter.agent_observation_after_reach_renamed()];
+  planesAfter.free();
+  // Which tile, asked once and once more of the renamed game, which leaves
+  // bamboo as it is: 70% on the 6 bamboo, then 80% on `mean`, the pick.
+  const standIn = mean => {
+    const requests = [];
+    return { requests, analyzeBatch: async positions => {
+      requests.push(positions.length);
+      return positions.map(({ planes, mask }) => {
+        const moves = openMoves(mask), again = [0, 1].find(at => planesKey(planes, mask) === planesKey(after[at], mask));
+        if (moves.length > 2) return { weights: spread(mask, mask[MORTAL_REACH] ? MORTAL_REACH : CHARACTERS4, 0.97) };
+        assert.deepEqual([moves, again !== undefined], [[BAMBOO3, BAMBOO6], true], 'the riichi asked about as in play');
+        return { weights: again ? spread(mask, mean, 0.8) : spread(mask, BAMBOO6, 0.7) };
+      });
+    } };
+  };
+  const network = standIn(BAMBOO3), answers = await trainedAsk({ PhysicalAnalysis, analyzeBatch: network.analyzeBatch })([alone, either, other]);
+  assert.deepEqual(answers.map(({ moves }) => moves.find(move => move.kind === 'riichi').throws), ['3s', '3s', '7z']);
+  assert.deepEqual(network.requests, [3, 1, 1], 'the three tables, then the riichi two tiles could declare, and its renamed game');
+  // The search: both swaps make it throw the 3 bamboo, or only the first
+  // where the riichi of the second is declared with the 6 bamboo.
+  const [{ moves: weights }] = await trainedAsk({ PhysicalAnalysis, analyzeBatch: network.analyzeBatch })([position]);
+  for (const [pick, line] of [[BAMBOO3, /^A faster hand \(2 of 2 tried\): if your red dragon had been an? (6 bamboo|8 circles) .*: your 3 bamboo 97\.\d%, the 4 characters 0\.\d%\.$/],
+    [BAMBOO6, /^A faster hand \(1 of 2 tried\): if your red dragon had been a 6 bamboo .*: your 3 bamboo 97\.\d%, the 4 characters 0\.\d%\.$/]]) {
+    const insight = reviewInsight({ PhysicalAnalysis, review_facts, analyzeBatch: standIn(pick).analyzeBatch, asking: new Asking(), notes: new Asking(), batches: new Asking() });
+    const { said } = await insight.search({ position, played, preferred, weights });
+    assert.match(said.items.find(item => item.startsWith('A faster hand')) ?? said.lead, line);
+  }
 });
 
 /** A network whose answers follow from the planes and the moves alone, and

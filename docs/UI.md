@@ -1109,7 +1109,10 @@ asked makes it throw your west wind." with the nearest change. The search
 judges a changed table by the network's own answer, so one where a last-hand
 rule would decide, a riichi any of whose tiles would keep the player first or
 a win that would leave them last, is not judged at all, and its kind of
-change is left out of what moved nothing. A status line
+change is left out of what moved nothing. A riichi throws the tile it is
+declared with, so it counts as that tile thrown, its weight added to the
+tile's; where more than one tile could declare it, Trained AI is asked which
+it throws, as in play. A status line
 says the search began and, unless focus went to it, what it found. The button
 and Cancel take each other's place, so Enter held down on either presses it
 once, and the second press of a double click or tap, which lands on the one

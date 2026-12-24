@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import init, { Game, PhysicalAnalysis, review_facts } from '../src/wasm/riichi.js';
 import { BATCH } from '../src/lib/game-review.js';
-import { MARGIN_FLOOR, PASS, applyEdits, changesMeet, explainWhy, firstHandGives, judge, moveWords, notChecked, scoreEdit, searchOffered,
+import { MARGIN_FLOOR, PASS, applyEdits, changesMeet, explainWhy, firstHandGives, judge, moveWords, movesOf, notChecked, scoreEdit, searchOffered,
   singleEdits, tablesAtMost, tablesFirstAsked, visibleCounts, whatWouldChangeItsMind } from '../src/lib/review-insight.js';
 import { RULE_DECIDES, trainedAsk } from '../src/lib/review-insight-policy.js';
 import { WEIGHT_BOUND, agreement } from '../src/lib/webgpu.js';
@@ -773,6 +773,35 @@ test('the table\'s line gives the score at which Trained AI changes its mind eac
     '- The table: from 10,000 points more: your 6 circles 60.7%, the 3 bamboo 20.3%; from 5,000 points fewer: your 6 circles 60.7%, the 3 bamboo 20.3%.',
     'Not moved by the round.',
   ]);
+});
+
+test('a riichi throws the tile it is declared with, whose weight takes the riichi\'s in, while Trained AI does what its heaviest single move says', () => {
+  const [played, preferred] = [{ kind: 'discard', tile: '3s' }, { kind: 'discard', tile: '4m' }];
+  const moves = (mine, theirs, riichi, throws) => [{ ...played, weight: mine }, { ...preferred, weight: theirs }, { kind: 'riichi', tile: null, weight: riichi, throws }];
+  const judged = (...given) => { const { played: P, preferred: A, top, flips } = judge(moves(...given), played, preferred); return [P, A, top.tile, top.declared, flips]; };
+  assert.deepEqual(judged(0, 0.25, 0.75, '3s'), [0.75, 0.25, '3s', true, true], "the player's tile, by riichi");
+  assert.deepEqual(judged(0, 0.25, 0.75, '4m'), [0, 1, '4m', true, false], "Trained AI's own tile, by riichi");
+  assert.deepEqual(judged(0, 0.25, 0.75, '9p'), [0, 0.25, null, true, false], 'a tile with no discard of its own keeps the riichi apart');
+  // The two together lead, but the 4 characters is the heaviest single move.
+  assert.deepEqual(judged(0.25, 0.5, 0.375, '3s'), [0.625, 0.5, '4m', false, false]);
+  // The unedited table is read so too: a tile Trained AI would throw only by
+  // riichi is no tile it is too sure against.
+  const question = weights => ({ played, preferred, weights });
+  assert.deepEqual([searchOffered(question(moves(1e-6, 0.9, 0.1, null))), searchOffered(question(moves(1e-6, 0.9, 0.1, '3s')))], [false, true]);
+  // As the review lists it, a riichi has its tile where one alone can declare it.
+  const listed = tiles => movesOf(tiles.map(tile => ({ kind: 'riichi', tile, weight: 0.5 })));
+  assert.deepEqual([listed(['3s']), listed(['3s', '6s'])], [[{ kind: 'riichi', tile: null, weight: 0.5, throws: '3s' }], [{ kind: 'riichi', tile: null, weight: 0.5, throws: null }]]);
+});
+
+test('a Why line\'s check counts a riichi as the tile it throws, the player\'s or Trained AI\'s', async () => {
+  // South 3 #4 with North's riichi taken back, where Trained AI, stood in for,
+  // now declares riichi itself.
+  const entry = question('s3-4'), said = async throws => {
+    const declares = [{ kind: 'riichi', tile: null, weight: 0.97, throws }, { ...entry.preferred, weight: 0.01 }, { ...entry.played, weight: 0.003 }];
+    return saidLines(await explainWhy({ ...entry, facts, ask: async () => [{ moves: entry.weights }, { moves: declares }] }))[0];
+  };
+  assert.match(await said('7m'), /^Why: .* If North had not declared riichi: your 7 characters 97\.3%, the white dragon 1\.0%\.$/);
+  assert.match(await said('5z'), /^Partly: .* If North had not declared riichi, it still does not choose yours: the white dragon 98\.0%, your 7 characters 0\.3%\.$/);
 });
 
 test('a quad is named a kan of its tile, as the hand\'s list of decisions names it', () => {
