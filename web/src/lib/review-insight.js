@@ -24,7 +24,7 @@
  * back are left alone, and the scores and the hand of the game are kept to
  * what the hands played can have given; a choice Trained AI made by more than
  * e^7 to one is not searched, since no small change moves it; and pairs of
- * changes are tried only when no single change flips the choice.
+ * changes are tried only when no single change asked flips the choice.
  */
 import { sameMove } from './action-weights.js';
 import { TILE_TYPES, WINDS, tileWords } from './tiles.js';
@@ -651,7 +651,7 @@ export function tablesAtMost(question) {
 /** What would change Trained AI's mind: the single changes, of the budget the
  * prototype measured, that make it throw the player's tile, grouped by what
  * they changed in the engine's facts; the smallest score step that does it;
- * and where no single change does, the best pair of the eight changes that
+ * and where no single change asked does, the best pair of the eight changes that
  * came nearest. The first table asked is the unedited one, and a search whose
  * unedited table Trained AI does not answer as the review recorded stops
  * there, since nothing it found could be compared. `onProgress({ asked,
@@ -802,7 +802,7 @@ function searchSaid({ changes, pairs, thresholds, A, P, F0, unseen }) {
     const near = [...one].sort(byMargin)[0];
     if (pair) {
       const also = [...deltaWords(pair.delta, A, P, unseen), ...lostWords(pair.delta, A, P)];
-      said.lead = 'No single change does it. Two together:';
+      said.lead = 'No single change asked does it. Two together:';
       said.detail = `if ${pair.words}${also.length ? ` (${list(also)})` : ''}: ${weightsAfter(pair, A, P)}.`;
       named = pair.family.split('+');
     } else {

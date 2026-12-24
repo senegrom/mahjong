@@ -2219,7 +2219,7 @@ try {
         .catch(async () => assert.fail(`focus on what the search found as Cancel goes, not on ${await focusedName(page)}`));
       const found = await insightAt(page);
       assert.deepEqual([found.button, found.searching, found.said], [null, null, '']);
-      assert.match(found.lead, /^(One change and it throws your .+:|No single change does it\. Two together: if .+\.|Nothing asked makes it throw your .+\.( Nearest: if .+\.)?|Asked again, Trained AI answered this table differently, so no change was tried\.)$/,
+      assert.match(found.lead, /^(One change and it throws your .+:|No single change asked does it\. Two together: if .+\.|Nothing asked makes it throw your .+\.( Nearest: if .+\.)?|Asked again, Trained AI answered this table differently, so no change was tried\.)$/,
         found.lead);
       if (!found.lead.startsWith('One change')) continue;
       // A line for each kind of change that flips it, in the order the kinds

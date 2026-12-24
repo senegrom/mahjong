@@ -44,7 +44,7 @@ const PANELS = {
   ],
   's3-4': [
     'Why: Against North\'s riichi your 7 characters is a 3 or 7 with no suji; Trained AI\'s white dragon cannot deal in. Trained AI puts 98.3% on tiles that cannot deal in. If North had not declared riichi: the 1 circles 39.7%, your 7 characters 5.8%, the white dragon 1.8%.',
-    'No single change does it. Two together: if North\'s third discard had been the 7 characters, not the 2 bamboo, and North\'s first discard had been a 2 characters, not the white dragon (the white dragon no longer safe and your 7 characters safe): your 7 characters 94.4%, the white dragon <0.1%.',
+    'No single change asked does it. Two together: if North\'s third discard had been the 7 characters, not the 2 bamboo, and North\'s first discard had been a 2 characters, not the white dragon (the white dragon no longer safe and your 7 characters safe): your 7 characters 94.4%, the white dragon <0.1%.',
     'Not moved by the score (±16,000) or the round.',
   ],
   'e1-20': [
@@ -671,7 +671,7 @@ test('after a pair that names the score or the round, that one is not said to ha
   for (const [pair, still] of [[[score, dora], 'Not moved by the round.'], [[round, riichi], 'Not moved by the score (±16,000).'], [[score, round], ''],
     [[dora, riichi], 'Not moved by the score (±16,000) or the round.']]) {
     const { said } = await searchWhereOnly(asking, facts, ...pair);
-    assert.equal(said.lead, 'No single change does it. Two together:');
+    assert.equal(said.lead, 'No single change asked does it. Two together:');
     for (const { words } of pair) assert.ok(said.detail.includes(words), `${words}: ${said.detail}`);
     assert.equal(said.still, still, said.detail);
   }

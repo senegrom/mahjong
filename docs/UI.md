@@ -1092,7 +1092,8 @@ on show too: a time from the other runtime would be a hundred times out. It asks
 thing the player could see, a tile of the hand, a discard, the dora
 indicator, a riichi, the score or the round, only as a game can reach it, and
 never the wall, the dealer or a call taken back; pairs of changes only where
-no single change flips the choice. Pressed, it gives way at once to its
+no single change asked flips the choice, which leaves most swaps of a tile
+unasked. Pressed, it gives way at once to its
 progress, counted against the most it may ask, so the bar never runs back
 and fills early where no pair is needed ("Trying changes · 8 of 64"), and
 **Cancel**, focus going to Cancel, and then to what it found, focus going to
@@ -1108,7 +1109,7 @@ well as one gained ("your 7 bamboo no longer dora"), a score by the smallest
 step that does it ("from 7,000 points more", or "at" it where 16,000 more does
 not), and
 what moved nothing ("Not moved by the score (±16,000) or the round."); or the
-pair that does ("No single change does it. Two together: …"), a score or a
+pair that does ("No single change asked does it. Two together: …"), a score or a
 round it names then left out of what moved nothing; or "Nothing
 asked makes it throw your west wind." with the nearest change. The search
 judges a changed table by the network's own answer, so one where a last-hand

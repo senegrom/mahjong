@@ -203,7 +203,7 @@ test('what a search found is set out under the Why line, its lead in bold, a lin
   assert.ok(html.indexOf('data-why=') < html.indexOf('data-insight-result'), 'under the Why line');
   // A pair found where no single change does: the lead, then the pair after
   // it in the same line.
-  const pair = { lead: 'No single change does it. Two together:', detail: 'if North had not declared riichi, and your 7 characters had been a 2 circles: your west wind 80.0%, the 7 characters 9.0%.',
+  const pair = { lead: 'No single change asked does it. Two together:', detail: 'if North had not declared riichi, and your 7 characters had been a 2 circles: your west wind 80.0%, the 7 characters 9.0%.',
     items: [], still: '' };
   const paired = /<div class="found[^"]*" data-insight-result="">([^]*?)<\/div>/.exec(panel({ ...had, search: { state: 'done', status: 'searched', said: pair } }))[1];
   assert.equal(words(paired), `${pair.lead} ${pair.detail}`);
