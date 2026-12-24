@@ -609,12 +609,17 @@ export function parseGuided(text, scoreSettlement) {
       && parsePhysical(JSON.stringify({ version: 1, position: state.position }))
       && state.position.indicators.length <= 5
       && state.position.players.every(p => p.hand.length <= 14 && p.melds.length <= 4 && p.discards.length <= 100)
-      && visibleCounts(state.position) && validClaim(state) && validEndingState(state)
-      && (!scoreSettlement || verifySettlement(state, scoreSettlement));
+      && visibleCounts(state.position) && validClaim(state) && validEndingState(state);
     if (value?.version !== 1 || !game || !validState(game.state) || !Array.isArray(game.past) || game.past.length > 30
       || !Array.isArray(game.log) || game.log.length > 10000 || game.log.some(line => typeof line !== 'string' || line.length > 500)
       || game.past.some(entry => !validState(entry.state) || !Number.isInteger(entry.logLength) || entry.logLength < 0 || entry.logLength > game.log.length)) return null;
-    return game;
+    // A version that names or pays anything otherwise cannot bear out a hand
+    // settled before it. That costs the steps up to that one, or takes a
+    // settlement on the screen back to its form, and never the running game.
+    const borneOut = ({ state }) => { try { return !scoreSettlement || verifySettlement(state, scoreSettlement); } catch { return false; } };
+    game.past = game.past.slice(game.past.map(borneOut).lastIndexOf(false) + 1);
+    if (borneOut(game)) return game;
+    return game.past.length ? undoGuided(game) : null;
   } catch { return null; }
 }
 

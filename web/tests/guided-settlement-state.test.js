@@ -170,7 +170,7 @@ test('settled results survive reload without paying again, including undo snapsh
   assert.deepEqual(parseGuided(GUIDED_FORMAT.encode(next), result), next);
 });
 
-test('altered saved yaku and balanced but incorrect payments are rejected on engine verification', () => {
+test('altered saved yaku and balanced but incorrect payments are taken back to the unsettled result on engine verification', () => {
   for (const mutate of [r => { r.winners[0].yaku[0].name = 'Invented'; }, r => {
     r.after[0] -= 100; r.after[3] += 100; r.deltas[0] -= 100; r.deltas[3] += 100;
   }]) {
@@ -178,8 +178,29 @@ test('altered saved yaku and balanced but incorrect payments are rejected on eng
     mutate(paid.state.settlement);
     paid.state.settlement.hand_deltas = paid.state.settlement.deltas;
     paid.state.position.players.forEach((p, i) => { p.score = paid.state.settlement.after[i]; });
-    assert.equal(parseGuided(GUIDED_FORMAT.encode(paid), result), null);
+    assert.deepEqual(parseGuided(GUIDED_FORMAT.encode(paid), result), ron(beforeRon()));
+    // Without the step it was settled from there is nothing to go back to.
+    assert.equal(parseGuided(GUIDED_FORMAT.encode({ ...paid, past: [] }), result), null);
   }
+});
+
+test('a hand settled by a version that scored or named anything otherwise costs its undo steps, never the running game', () => {
+  const ended = ron(beforeRon()), paid = settle(ended);
+  const next = guidedEvent(paid, { type: 'next-hand', repeat: false }), running = guidedEvent(next, { type: 'setup' });
+  const renamed = () => { const r = result(); r.winners[0].yaku[0].name = 'Prevailing Wind Triplet'; return r; };
+  const mended = () => { const r = result(); r.after[0] -= 300; r.after[3] += 300; r.deltas[0] -= 300; r.deltas[3] += 300; r.winners[0].hand_payment += 300; return r; };
+  for (const [name, scorer] of [['a yaku renamed', renamed], ['a payment mended', mended], ['a refusal', () => { throw new Error('Not a legal ron'); }]]) {
+    const read = game => parseGuided(GUIDED_FORMAT.encode(game), scorer);
+    // The steps of the new hand are still there to undo, and none before it.
+    assert.deepEqual(read(running), { ...running, past: running.past.slice(-1) }, name);
+    assert.deepEqual(undoGuided(read(running)).state, next.state, name);
+    assert.deepEqual(read(next), { ...next, past: [] }, name);
+    // The settled result itself is its form again, with the points from before.
+    assert.deepEqual(read(paid), ended, name);
+  }
+  assert.deepEqual(settle(parseGuided(GUIDED_FORMAT.encode(paid), mended), mended).state.position.players.map(p => p.score), mended().after);
+  // Every other step is kept, a settlement this version does bear out among them.
+  assert.deepEqual(parseGuided(GUIDED_FORMAT.encode(running), result), running);
 });
 
 test('scored and pending tables cannot be manually edited; adviser selection remains available', () => {
@@ -285,6 +306,6 @@ test('presentation migration rejects changed tiles, yaku, payments and partially
     w => { w.hand_payment++; }, w => { w.scoring = null; }, w => { w.yaku[0].id = 'Invented'; }]) {
     const paid = settle(ron(beforeRon()));
     mutate(paid.state.settlement.winners[0]);
-    assert.equal(parseGuided(GUIDED_FORMAT.encode(paid), attributedResult), null);
+    assert.deepEqual(parseGuided(GUIDED_FORMAT.encode(paid), attributedResult), ron(beforeRon()));
   }
 });

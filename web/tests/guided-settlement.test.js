@@ -346,5 +346,5 @@ test('real scorer migrates old saved winning tiles and attribution without payin
   assert.deepEqual(read, paid);
   assert.throws(() => guidedEvent(read, { type: 'settle', input: { winners: [3] } }, undefined, settle_physical), /already been settled/);
   old.state.settlement.winners[0].yaku[0].han++;
-  assert.equal(parseGuided(GUIDED_FORMAT.encode(old), settle_physical), null);
+  assert.deepEqual(parseGuided(GUIDED_FORMAT.encode(old), settle_physical), game, 'a changed yaku is not taken: the result is unsettled again');
 });

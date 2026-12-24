@@ -59,6 +59,11 @@ Undo restores the pre-settlement balances and pot; another undo restores the
 winning decision. Direct score edits cannot silently alter a pending or applied
 scored result. Use Undo to correct the recorded table first.
 
+A settlement that the scorer does not bear out, as after an update that names a
+yaku or pays a hand otherwise, never costs the game. The result on the screen
+goes back to its form, with the points from before, to be calculated again; one
+among the Undo snapshots takes itself and those before it out of Undo's reach.
+
 What is typed into the result form before the settlement is applied (the
 winners and tenpai declarations ticked, each revealed hand, the winning draw,
 the ura indicators and the furiten confirmation) is saved with the game as it
