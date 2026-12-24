@@ -95,6 +95,12 @@ test('a furiten hand is marked for either reason, and only while the hand is pla
   assert.equal(caption(act(passed, { type: 'finish', kind: 'manual', result: 'Other hand end' })), 'Your hand 69 live tiles left');
 });
 
+test('one tile and one bet are counted as one', () => {
+  const table = (wall, riichi_sticks) => { const game = structuredClone(start(3, '123m456p789s1123z')); Object.assign(game.state.position, { wall, riichi_sticks }); return text(drawn(game)); };
+  assert.match(table(1, 1), /Your hand 1 live tile left .*Remembered table · 0 honba · 1 riichi bet Dora indicators/);
+  assert.match(table(2, 0), /Your hand 2 live tiles left .*Remembered table · 0 honba · 0 riichi bets Dora indicators/);
+});
+
 test("one tile is ringed where the adviser's is held more than once: the drawn copy, or else the first", () => {
   const { expression } = find(node => node.name === 'HandTile').attributes.find(a => a.name === 'selected').value;
   /** The places in the row that are ringed for a choice. */

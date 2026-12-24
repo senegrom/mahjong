@@ -385,7 +385,7 @@ test("the guide brings a refusal, and a settlement's answer, into view: each com
   state.refusal = ''; assert.equal(act({}), true); await settled();
   assert.deepEqual([state.game, state.failure, shown.length], ['taken', '', 2], 'a step that is taken moves to its own prompt');
   // Calculate hand settlement: the preview's heading, or why there is none.
-  const answers = [], result = { ending: {}, inputKey: '{}', preview: null, failure: '', answer: null, JSON,
+  const answers = [], result = { ending: {}, inputKey: '{}', preview: null, failure: '', answer: null, JSON, unfinished: -1,
     settle_physical() { if (!result.legal) throw new Error('This is not a legal ron'); return 'the settlement'; },
     tick: async () => { result.answer = line(answers); } };
   const { calculate } = run('../src/lib/GuidedResult.svelte', ['calculate'], result);
@@ -393,6 +393,19 @@ test("the guide brings a refusal, and a settlement's answer, into view: each com
   assert.deepEqual([result.failure, result.preview, answers], ['This is not a legal ron', null, ['nearest']]);
   result.legal = true; await calculate();
   assert.deepEqual([result.failure, result.preview, answers], ['', 'the settlement', ['nearest', 'nearest']]);
+  // A revealed hand short of a tile is asked for by its field's number: the
+  // scorer, never asked, counts the winning tile too, and said 14.
+  const form = component('../src/lib/GuidedResult.svelte'), given = name => {
+    const { init } = find(form.ast.instance, node => node.type === 'VariableDeclarator' && node.id.name === name), code = init.arguments?.[0] ?? init;
+    return vm.runInContext(form.source.slice(code.start, code.end), result.context);
+  };
+  Object.assign(result, { WINDS: ['East', 'South', 'West', 'North'], draw: false, selected: [true, true, false, false], tenpai: [false, false, true, false],
+    p: { players: [{ hand: ['1m'], melds: [] }, { hand: [], melds: [{}] }, { hand: [], melds: [] }, { hand: [], melds: [] }] }, hands: [[], Array(9).fill('2m'), [], []] });
+  result.context = vm.createContext(result); result.standing = given('standing'); result.unfinished = given('unfinished');
+  await calculate();
+  assert.deepEqual([result.failure, result.preview], ['South needs 10 tiles here, and has 9', null]);
+  result.hands[1].push('2m'); assert.equal(given('unfinished'), -1, 'a whole hand, and one the guide has recorded');
+  result.draw = true; assert.equal(given('unfinished'), 2, 'at a draw the hands declared ready');
   for (const [path, held, count] of [['../src/lib/GuidedPlay.svelte', 'failureLine', 1], ['../src/lib/GuidedResult.svelte', 'answer', 2]]) {
     assert.equal(component(path).source.split(`bind:this={${held}}`).length - 1, count, path);
   }

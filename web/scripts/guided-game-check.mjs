@@ -520,8 +520,15 @@ try {
     const page = await open(context);
     await loadScoringFixture(page);
     const unpaid = (await saved(page)).state;
+    // The winning tile stands in the middle of its line, not on the words' own.
+    const middle = () => page.$$eval('.guided-result p > .tile', tiles => tiles.map(tile => {
+      const words = document.createRange(), box = tile.getBoundingClientRect(); words.selectNodeContents(tile.parentElement.firstChild);
+      const line = words.getBoundingClientRect(); return Math.abs(box.top + box.bottom - line.top - line.bottom) / 2;
+    }));
+    assert.ok((await middle()).every(off => off < 5), `in the form ${await middle()}`);
     await button(page, 'Calculate hand settlement');
     await page.waitForSelector('[aria-label="North scored hand"]');
+    assert.ok((await middle()).length === 2 && (await middle()).every(off => off < 5), `and under the scored hand ${await middle()}`);
     assert.match(await page.$eval('[aria-label="North scored hand"]', el => el.textContent), /1 han · 40 fu/);
     assert.match(await page.$eval('[aria-label="North scored hand"]', el => el.textContent), /Round Wind Triplet/);
     assert.deepEqual((await saved(page)).state.position.players.map(p => p.score), [30000,30000,30000,30000], 'preview does not pay');

@@ -51,6 +51,10 @@
   let preview = $state(null), failure = $state('');
   let draw = $derived(ending.kind === 'draw');
   let needsUra = $derived(!draw && p.players.some((player, i) => selected[i] && player.riichi !== 'none'));
+  // How many tiles a revealed hand's field takes: without its sets, and
+  // without the tile it won on, which the scorer's own count takes in.
+  const standing = player => 13 - 3 * player.melds.length;
+  let unfinished = $derived(p.players.findIndex((player, i) => !player.hand.length && (draw ? tenpai[i] : selected[i]) && hands[i].length !== standing(player)));
   /** @type {PhysicalSettlementInput} */
   let input = $derived({
     confirmed_no_furiten: confirmedNoFuriten,
@@ -72,8 +76,10 @@
   // last thing on the screen: the page moves by as little as shows which.
   let answer = $state(null);
   async function calculate() {
-    try { preview = settle_physical(JSON.parse(JSON.stringify(ending)), JSON.parse(inputKey)); failure = ''; }
-    catch (error) { failure = error.message ?? String(error); preview = null; }
+    try {
+      if (unfinished >= 0) throw new Error(`${WINDS[unfinished]} needs ${standing(p.players[unfinished])} tiles here, and has ${hands[unfinished].length}`);
+      preview = settle_physical(JSON.parse(JSON.stringify(ending)), JSON.parse(inputKey)); failure = '';
+    } catch (error) { failure = error.message ?? String(error); preview = null; }
     await tick();
     answer?.scrollIntoView({ block: 'nearest' });
   }
@@ -110,16 +116,16 @@
     {#each p.players as player, i (i)}
       {#if draw ? tenpai[i] : selected[i]}
         {#if player.hand.length}<p>{WINDS[i]}: using the recorded concealed hand.</p>
-        {:else}<TileEntry label={`${WINDS[i]} revealed concealed hand`} tiles={hands[i]} limit={13 - 3 * player.melds.length}
+        {:else}<TileEntry label={`${WINDS[i]} revealed concealed hand`} tiles={hands[i]} limit={standing(player)}
           expanded onchange={tiles => { hands[i] = tiles; }} />
-          <p>Enter {13 - 3 * player.melds.length} tiles, excluding the winning tile and all called sets.</p>
+          <p>Enter {standing(player)} tile{standing(player) === 1 ? '' : 's'}, excluding {draw ? '' : 'the winning tile and '}all called sets.</p>
         {/if}
       {/if}
     {/each}
     {#if unknownRon}<label class="furiten-confirm"><input type="checkbox" bind:checked={confirmedNoFuriten} /> All selected ron winners confirm no temporary or riichi furiten from passing a win.</label>{/if}
     {#if needsUra}
       <TileEntry label="Revealed ura-dora indicators" tiles={ura} limit={p.indicators.length} expanded onchange={tiles => { ura = tiles; }} />
-      <p>Enter all {p.indicators.length} ura indicator{p.indicators.length === 1 ? '' : 's'}, even when they add no han.</p>
+      <p>{p.indicators.length === 1 ? 'Enter the ura indicator, even when it adds no han.' : `Enter all ${p.indicators.length} ura indicators, even when they add no han.`}</p>
     {/if}
     <button class="primary" onclick={calculate}>Calculate hand settlement</button>
     {#if onmanual}<button onclick={press => onmanual(press)}>End it by hand instead</button>{/if}
@@ -165,7 +171,7 @@
     <div class="ledger"><table aria-label="Guided score changes"><thead><tr><th>Seat</th><th>Settlement</th>{#if gameState.opening}<th>Whole hand</th>{/if}<th>New score</th></tr></thead><tbody>
       {#each WINDS as wind, i (wind)}<tr><th>{wind}</th><td>{signed(result.deltas[i])}</td>{#if gameState.opening}<td>{signed(result.after[i] - gameState.opening[i])}</td>{/if}<td>{points(result.after[i])}</td></tr>{/each}
     </tbody></table></div>
-    <p>Settlement includes honba and the riichi pot. Riichi bets were deducted when declared; whole-hand changes include those earlier deductions.</p>
+    <p>{draw ? '' : 'Settlement includes honba and the riichi pot. '}Riichi bets were deducted when declared; whole-hand changes include those earlier deductions.</p>
     <p>Riichi sticks: {result.sticks_before} → {result.sticks_after}. {#if last}The game ends.{:else}Dealer {result.repeat ? 'repeats' : 'moves'}; next hand has {result.next_counters} honba.{/if}</p>
     {#if result.refunded_riichi != null}<p>{WINDS[result.refunded_riichi]}’s 1,000-point declaration bet is refunded because the declaration discard was won on.</p>{/if}
     <!-- Each takes its button from the page, so the click goes with it for
@@ -189,6 +195,7 @@
   .guided-result, article { display: grid; gap: 12px; min-width: 0; }
   h4, p, ul { margin: 0; }
   h4 { font-size: 1rem; } p, li, label, table { font-size: .84rem; line-height: 1.5; }
+  p :global(.tile) { vertical-align: middle; }
   article { padding: 12px; border: 1px solid #ffffff33; border-radius: 10px; }
   .flags, .tiles { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
   .furiten-confirm, .flags label { display: flex; gap: 8px; align-items: center; min-height: 44px; }

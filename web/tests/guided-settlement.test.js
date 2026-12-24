@@ -290,6 +290,29 @@ test('a settled result says that the game ends after its last hand, and what the
   }
 });
 
+test('the result\'s form speaks of a winning tile and of the pot only where somebody won, and of one tile as one', async () => {
+  const GuidedResult = await componentLoader()('GuidedResult.svelte');
+  const shown = state => text(render(GuidedResult, { props: { state, onsettle() {}, onnext() {} } }).body);
+  // South, in riichi, shows its hand at the draw; two older bets lie on the table.
+  const drawn = ron(), p = drawn.position; Object.assign(drawn, { kind: 'draw', winners: [] });
+  Object.assign(p, { wall: 0, pending: '6z', riichi_sticks: 3 }); p.players[0].discards = [thrown('6z', 1)];
+  Object.assign(p.players[1], { riichi: 'riichi', score: 29000, discards: [thrown('9p', 0, { riichi: true })] });
+  p.players[3].hand = parseTiles('456m123p456s2346z');
+  assert.match(shown({ ending: drawn }), /Enter 13 tiles, excluding all called sets\./);
+  const settlement = score(drawn, { tenpai: [false, true, false, false], hands: hands(1, '123m456p789s11z45m') });
+  const paid = shown({ ending: drawn, settlement, opening: [30000, 30000, 30000, 30000] });
+  assert.doesNotMatch(paid, /Settlement includes honba|winning tile/);
+  assert.match(paid, /Riichi bets were deducted when declared; .*Riichi sticks: 3 → 3\./);
+  assert.match(shown({ ending: ron(), settlement: score(ron()) }), /Settlement includes honba and the riichi pot\. Riichi bets/);
+  // West wins with four called sets, or in riichi with one indicator or two.
+  const open = ron(); open.winners = [2];
+  open.position.players[2].melds = ['5z', '6z', '1p', '3p'].map(tile => ({ kind: 'pon', tile, from: 1 }));
+  assert.match(shown({ ending: open }), /Enter 1 tile, excluding the winning tile and all called sets\./);
+  assert.match(shown({ ending: riichi(ron()) }), /Enter the ura indicator, even when it adds no han\./);
+  const two = riichi(ron()); two.position.indicators = ['7z', '6z'];
+  assert.match(shown({ ending: two }), /Enter all 2 ura indicators, even when they add no han\./);
+});
+
 test('the fu calculation names each set by its tile\'s words, and the saved hand keeps the scorer\'s own', async () => {
   const GuidedResult = await componentLoader()('GuidedResult.svelte');
   const paid = settledAt(0, 3), { fu, fu_detail } = paid.state.settlement.winners[0];

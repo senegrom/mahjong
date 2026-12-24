@@ -281,7 +281,7 @@
     </div>
     {#if !['setup', 'hand', 'dora'].includes(state.stage)}
       <div class="your-hand" role="group" aria-label="Your guided hand">
-        <div class="hand-caption"><strong>Your hand</strong><span>{mine.riichi !== 'none' ? 'Riichi · ' : ''}{furiten ? 'Furiten · no ron · ' : ''}{position.wall} live tiles left</span></div>
+        <div class="hand-caption"><strong>Your hand</strong><span>{mine.riichi !== 'none' ? 'Riichi · ' : ''}{furiten ? 'Furiten · no ron · ' : ''}{position.wall} live tile{position.wall === 1 ? '' : 's'} left</span></div>
         <div class="held-tiles">{#each hand as tile, i (i)}{@const choice = analysis && pressedMove(analysis, tile)}
           <HandTile {tile} size="small" dora={dora.includes(tile)} remaining={4 - counts.get(tile)} showRemaining={hints}
             drawn={tile === position.drawn && hand.lastIndexOf(tile) === i}
@@ -373,7 +373,7 @@
       <details class="end-hand"><summary>Someone won / hand ended</summary><div class="fields"><label class="wide">Result<select bind:value={resultKind}><option>Tsumo</option><option>Ron</option><option>Exhaustive draw</option><option>Other hand end</option></select></label><label>Winner<select bind:value={resultSeat}>{#each WINDS as wind, index (wind)}<option value={index}>{wind}</option>{/each}</select></label></div><button onclick={finish}>Record hand result</button></details>
     {/if}
     {#if !['setup', 'hand', 'dora'].includes(state.stage)}
-      <details class="remembered" open><summary>Remembered table · {position.counters} honba · {position.riichi_sticks} riichi sticks</summary>
+      <details class="remembered" open><summary>Remembered table · {position.counters} honba · {position.riichi_sticks} riichi bet{position.riichi_sticks === 1 ? '' : 's'}</summary>
         <div class="indicators"><span>Dora indicators</span>{#each position.indicators as tile, i (i)}<Tile {tile} size="tiny" />{/each}</div>
         <div class="guided-seats">{#each position.players as player, i (i)}<section class:followed={i === position.seat} aria-label={`${WINDS[i]} remembered table`}><svelte:element this={state.stage === 'finished' ? 'h3' : 'h4'} class="seat-name">{WINDS[i]}{i === position.seat ? ' · You' : ''} <span>{points(player.score)}{player.riichi !== 'none' ? ' · Riichi' : ''}</span></svelte:element><Discards discards={player.discards} {dora} /><Melds melds={viewMelds(player)} {dora} size="tiny" /></section>{/each}</div>
         <!-- One tile entered by mistake, put right in place: Undo reaches ten
