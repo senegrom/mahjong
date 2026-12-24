@@ -201,6 +201,36 @@ test('opponent concealed and added kans have a robbery decision before the indic
   assert.equal(next(pass(added)).state.stage, 'indicator');
 });
 
+test('EMA 4.2.1: a win on a robbed kan keeps ippatsu after "No ron" too, and loses it only once the indicator says that the kan stands', () => {
+  // I am North. East adds the 5 circles to its pon; West, in riichi since its
+  // last discard, waits on them.
+  const table = riichi => {
+    let g = pass(discard(next(pass(discard(start(3, '1199m1199s11223z'), '9p'))), '5p')); // South's, East's pon
+    g = next(act(g, { type: 'call', seat: 0, kind: 'pon' }));
+    for (const [tile, options] of [['8s', {}], ['4z', {}], ['4z', { riichi }]]) g = next(pass(discard(g, tile, options)));
+    g = next(choose(act(g, { type: 'draw', tile: '9p' }), 'discard', '9p'));
+    return pass(act(g, { type: 'kan', kind: 'extended-kan', tile: '5p' }));
+  };
+  const won = g => {
+    g = act(act(g, { type: 'finish', kind: 'ron', winner: 2, result: 'West: Ron' }), { type: 'settle', input: {
+      winners: [2], hands: [[], [], parseTiles('34p456m456s789s22s'), []], ura: ['1z'], confirmed_no_furiten: true } });
+    return [g.state.settlement.winners[0].yaku.map(yaku => yaku.name).sort(), g.state.settlement.deltas];
+  };
+  const asked = table(true), yaku = [['Ippatsu', 'Pinfu', 'Riichi', 'Robbing a Quad'], [-8000, 0, 9000, 0]];
+  assert.equal(asked.state.stage, 'kan-response');
+  assert.deepEqual(won(asked), yaku);
+  assert.deepEqual(won(next(asked)), yaku, 'after "No ron"');
+  // The riichi left out, and put right while the kan can still be robbed.
+  const late = g => act(g, { type: 'correct', seat: 2, index: 0, riichi: true });
+  assert.deepEqual([won(late(table(false))), won(late(next(table(false))))], [yaku, yaku]);
+  // The kan stands: nobody has ippatsu, whichever way the riichi was entered.
+  const stands = act(next(asked), { type: 'indicator', tile: '6z' });
+  for (const g of [stands, late(act(next(table(false)), { type: 'indicator', tile: '6z' }))]) {
+    assert.deepEqual(g.state.position.players.map(player => player.ippatsu), [false, false, false, false]);
+    assert.equal(g.state.position.players[2].riichi, 'riichi');
+  }
+});
+
 test('ron cancels a pending own or opponent pon, including after save and reload', () => {
   for (const own of [true, false]) {
     const before = discard(start(3, '123m456p789s1155z'), '5z');

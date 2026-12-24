@@ -100,7 +100,6 @@ function completeKan(state) {
   state.stage = 'indicator';
   state.nextSeat = state.position.turn;
   state.needsDraw = true;
-  state.position.players.forEach(player => { player.ippatsu = false; });
 }
 
 function checkKan(p) {
@@ -258,8 +257,10 @@ function correctRiichi(p, { seat, index, riichi }) {
   } else {
     if (player.riichi !== 'none') throw new Error(`${WINDS[seat]} is in riichi already`);
     if (player.melds.some(m => m.kind !== 'concealed-kan')) throw new Error('Riichi requires a closed hand');
+    // A kan that can still be robbed has interrupted nothing yet.
+    const robbable = m => p.phase === 'call' && m.kind === p.pending_kind && m.tile === p.pending;
     const interrupted = within => p.players.some(other => other.discards.some(d => d.claimed && within(d.order))
-      || other.melds.some(m => ['concealed-kan', 'extended-kan'].includes(m.kind) && within(m.declared_turn ?? 0)));
+      || other.melds.some(m => SELF_KANS.includes(m.kind) && within(m.declared_turn ?? 0) && !robbable(m)));
     entry.riichi = true; player.riichi = index === 0 && !interrupted(turn => turn < entry.order) ? 'double' : 'riichi';
     player.ippatsu = index === player.discards.length - 1 && !interrupted(turn => turn >= entry.order);
     player.score -= 1000; p.riichi_sticks++;
@@ -294,8 +295,11 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       requireStage(state, 'dora', 'indicator'); requireTile(event.tile);
       p.indicators.push(event.tile);
       label = `Dora indicator: ${tileWords(event.tile)}`;
-      if (state.stage === 'dora') startTurn(state, 0);
-      else startTurn(state, state.nextSeat, true, true);
+      if (state.stage === 'dora') { startTurn(state, 0); break; }
+      // Only now does the kan stand. Until then it can be robbed, also after
+      // "No ron" pressed too soon, and that win keeps ippatsu (EMA 4.2.1).
+      p.players.forEach(player => { player.ippatsu = false; });
+      startTurn(state, state.nextSeat, true, true);
       break;
     case 'draw':
       requireStage(state, 'turn');
