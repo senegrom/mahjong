@@ -431,8 +431,8 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
    const before=await now();
    assert.ok(before.asked>1&&before.weighed>1&&/^Every decision/.test(before.filter)&&before.answers==='Hide answers',`${at}: ${JSON.stringify(before)}`);
    assert.equal(before.aside,width<600,at);
-   const mode=word=>p.evaluate(word=>{const button=[...document.querySelectorAll('.game-modes button')].find(el=>el.textContent.trim()===word);button.focus();button.click();},word);
-   await mode('Watch');await p.waitForSelector('.agent-watch');await mode('Play');await p.waitForSelector('.review .tabs');
+   const mode=place=>p.$eval(`.game-modes button:nth-child(${place})`,button=>{button.focus();button.click();});
+   await mode(2);await p.waitForSelector('.agent-watch');await mode(1);await p.waitForSelector('.review .tabs');
    await p.evaluate(()=>new Promise(done=>setTimeout(done,300)));
    assert.deepEqual(await now(),before,`the notes as they were left ${at}`);
    if(width<600)assert.equal(await p.evaluate(()=>document.activeElement?.closest('.game-modes')!=null),true,'focus stays on the mode pressed');

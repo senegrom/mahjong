@@ -847,8 +847,10 @@ test('a riichi throws the tile it is declared with, whose weight takes the riich
   assert.deepEqual(judged(0, 0.25, 0.75, '3s'), [0.75, 0.25, '3s', true, true], "the player's tile, by riichi");
   assert.deepEqual(judged(0, 0.25, 0.75, '4m'), [0, 1, '4m', true, false], "Trained AI's own tile, by riichi");
   assert.deepEqual(judged(0, 0.25, 0.75, '9p'), [0, 0.25, null, true, false], 'a tile with no discard of its own keeps the riichi apart');
-  // The two together lead, but the 4 characters is the heaviest single move.
-  assert.deepEqual(judged(0.25, 0.5, 0.375, '3s'), [0.625, 0.5, '4m', false, false]);
+  // The two together would lead, but the 4 characters is the heaviest single
+  // move, and thrown: they are not added up, or its tile would trail another.
+  assert.deepEqual(judged(0.25, 0.5, 0.375, '3s'), [0.25, 0.5, '4m', false, false]);
+  assert.deepEqual(judged(0.125, 0.5, 0.25, '3s'), [0.375, 0.5, '4m', false, false]);
   // The unedited table is read so too: a tile Trained AI would throw only by
   // riichi is no tile it is too sure against.
   const question = weights => ({ played, preferred, weights });

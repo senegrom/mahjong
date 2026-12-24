@@ -113,13 +113,14 @@ export function asThrown(moves) {
  * choice's, the move it now rates highest, the margin of the player's tile
  * over the best other, and whether the player's tile is now thrown, by a
  * plain discard or a riichi (asThrown). What Trained AI does is its heaviest
- * single move, the riichi one of them: a tile that leads only with the two
- * added up is not thrown. `top` says whether it is `declared`. */
+ * single move, the riichi one of them: where a tile would lead only with the
+ * two added up, they are kept apart. `top` says whether it is `declared`. */
 export function judge(answer, played, preferred) {
-  const moves = asThrown(answer), mine = moves.find(move => sameMove(move, played));
-  if (!mine) return { refused: 'The move played is not open on this table' };
-  const theirs = moves.find(move => sameMove(move, preferred)), others = moves.filter(move => move !== mine);
-  const lead = heaviest(answer), best = moves.find(move => sameMove(move, lead)) ?? moves.find(move => move.kind === 'discard' && move.tile === lead.throws);
+  if (!answer.some(move => sameMove(move, played))) return { refused: 'The move played is not open on this table' };
+  const lead = heaviest(answer), thrown = asThrown(answer);
+  const led = moves => moves.find(move => sameMove(move, lead)) ?? moves.find(move => move.kind === 'discard' && move.tile === lead.throws);
+  const moves = heaviest(thrown) === led(thrown) ? thrown : answer, best = led(moves);
+  const mine = moves.find(move => sameMove(move, played)), theirs = moves.find(move => sameMove(move, preferred)), others = moves.filter(move => move !== mine);
   return { played: mine.weight, preferred: theirs ? theirs.weight : null, removesPreferred: !theirs,
     top: { kind: best.kind, tile: best.tile ?? null, weight: best.weight, declared: lead.kind === 'riichi' }, flips: best === mine,
     margin: marginOf(mine.weight, others.length ? heaviest(others).weight : 0) };
