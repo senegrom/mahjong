@@ -572,7 +572,7 @@ test('a decision a last-hand rule made is staged as the rule\'s, not flagged for
   assert.deepEqual(moveWeight(declared, choices[2]), { weight: 0.97, given: false });
   const hand = { name: 'South 4', frames: [frame({ kind: 'riichi', tile: '9p' })] };
   const said = (decision, options = {}) => stepSaid({ hand, step: 0, decision: { ...decision, judgement: judgement(decision) }, ...options });
-  const line = 'by rule (last hand: every win keeps it first, so no riichi)';
+  const line = 'by rule (last hand: every win leaves it first, so no riichi)';
   assert.equal(said(declared), 'South 4, decision 1 of 1. Your turn, 30 tiles left. You: declares riichi on the 9 circles, 97.0%. '
     + `Trained AI: discards the 9 circles, ${line}.`);
   assert.equal(said(declared, { pick: choices[0] }), 'South 4, decision 1 of 1. Your turn, 30 tiles left. You: declares riichi on the 9 circles, 97.0%. '

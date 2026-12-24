@@ -378,7 +378,7 @@ test("the tile guide says what Trained AI's percentages are: how strongly it pre
 test('the tile guide says, after the percentages, what "by rule" stands for: the last hand\'s three rules, in South 4', async () => {
   // "by rule" stands where a ruled move's weight would be, its line a title
   // that shows only under a mouse: the guide is where a finger finds it.
-  assert.match(await tileGuide(), /<dd[^>]*>How strongly it prefers each move[^<]*<\/dd>\s*<dt[^>]*>by rule<\/dt>\s*<dd[^>]*>In South 4, the last hand, Trained AI skips riichi where every win keeps it first or none could lift it off last, and declines a win that would leave it last\.<\/dd>/);
+  assert.match(await tileGuide(), /<dd[^>]*>How strongly it prefers each move[^<]*<\/dd>\s*<dt[^>]*>by rule<\/dt>\s*<dd[^>]*>In South 4, the last hand, Trained AI skips riichi where every win leaves it first or none could lift it off last, and declines a win that would leave it last\.<\/dd>/);
 });
 
 test("the tile guide says the blue ring is Trained AI's choice in a review, as it is the agent's in Agent watch and Guided play, and gives the review's keys and where each kind works", async () => {

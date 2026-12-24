@@ -162,7 +162,7 @@ test("a move one of the last hand's rules made is given \"by rule\" in place of 
     onstep() {}, ...values } }).body;
   const html = at(0, ruled(0));
   assert.deepEqual(line(html), { said: 'You Riichi 97.0% · Trained AI by rule', tiles: ['9 circles', '9 circles'] });
-  assert.match(html, /<span class="rule[^"]*" title="Last hand: every win keeps it first, so no riichi">by rule<\/span>/);
+  assert.match(html, /<span class="rule[^"]*" title="Last hand: every win leaves it first, so no riichi">by rule<\/span>/);
   assert.ok(html.includes(`role="status" data-step-said="">${stepSaid({ hand: last, step: 0, decision: ruled(0) })}</p>`));
   // Agreed, the player's move is the rule's.
   assert.deepEqual(line(at(1, ruled(1, { agreed: true, judgement: null }))), { said: 'You by rule · Trained AI agreed', tiles: ['9 circles'] });
@@ -170,7 +170,7 @@ test("a move one of the last hand's rules made is given \"by rule\" in place of 
   // gives both lines, decline's first.
   const picked = at(0, ruled(0, { ruled: { rules: [DECLINE_RULE, DAMA_RULE] } }), { pick: { kind: 'discard', tile: '9p' } });
   assert.equal(line(picked).said, 'You Riichi 97.0% · Now by rule · Trained AI by rule');
-  assert.equal((picked.match(/title="Last hand: this win would leave it last · Last hand: every win keeps it first, so no riichi">by rule</g) ?? []).length, 2);
+  assert.equal((picked.match(/title="Last hand: this win would leave it last · Last hand: every win leaves it first, so no riichi">by rule</g) ?? []).length, 2);
   // Trained AI's move kept back: neither its weight nor its rule.
   assert.deepEqual(line(at(0, ruled(0), { moveHidden: true })), { said: 'You Riichi · Trained AI ? Show answer', tiles: ['9 circles'] });
 });

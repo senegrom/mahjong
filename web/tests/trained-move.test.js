@@ -470,7 +470,7 @@ test('ruleDecides holds for a riichi any of whose tiles keeps first or stays las
 });
 
 test('a ruled move\'s words: each rule\'s line, two with decline\'s first, the tag, and what a screen reader hears', () => {
-  const dama = 'Last hand: every win keeps it first, so no riichi', decline = 'Last hand: this win would leave it last';
+  const dama = 'Last hand: every win leaves it first, so no riichi', decline = 'Last hand: this win would leave it last';
   const silent = 'Last hand: no win could lift it off last, so no riichi';
   assert.equal(RULE_WORDS.tag, 'by rule');
   assert.equal(RULE_WORDS[SILENT_RULE], silent);
@@ -487,9 +487,9 @@ test('a ruled move\'s words: each rule\'s line, two with decline\'s first, the t
   // A move saved before silent-last, its `ruled` without lift codes, reads as
   // it did: the page keeps only the rules' names.
   assert.equal(ruleLine({ rules: [DECLINE_RULE, DAMA_RULE], dama: [] }), `${decline} · ${dama}`);
-  assert.equal(ruleSaid({ rules: [DAMA_RULE] }), ', by rule (last hand: every win keeps it first, so no riichi)');
+  assert.equal(ruleSaid({ rules: [DAMA_RULE] }), ', by rule (last hand: every win leaves it first, so no riichi)');
   assert.equal(ruleSaid({ rules: [DECLINE_RULE] }), ', by rule (last hand: this win would leave it last)');
   assert.equal(ruleSaid({ rules: [DECLINE_RULE, DAMA_RULE] }),
-    ', by rule (last hand: this win would leave it last; last hand: every win keeps it first, so no riichi)');
+    ', by rule (last hand: this win would leave it last; last hand: every win leaves it first, so no riichi)');
   assert.equal(RULE_REFUSED, 'A last-hand rule could not be applied');
 });

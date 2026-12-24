@@ -524,11 +524,11 @@ AI's percentages": "How strongly it prefers each move, not a chance of winning.
 Declaring riichi and the discard given riichi are weighed separately." Where
 one of the last hand's rules made Trained AI's move, whose weight did not
 choose it, the line says "Trained preference: by rule", the rule's line its
-title ("Last hand: every win keeps it first, so no riichi", or "Last hand: no
+title ("Last hand: every win leaves it first, so no riichi", or "Last hand: no
 win could lift it off last, so no riichi"), which a screen reader hears in
 full; the player's move keeps its weight. The tile guide says what the three
 rules do, under "by rule": "In South 4, the last hand, Trained AI skips riichi
-where every win keeps it first or none could lift it off last, and declines a
+where every win leaves it first or none could lift it off last, and declines a
 win that would leave it last."
 
 With Club as the adviser, a decision where the player chose otherwise gives
@@ -1024,7 +1024,7 @@ the page from the start, says the step in one line as it changes ("East 4,
 decision 12 of 15. Your turn, 36 tiles left. You: discards the red dragon,
 2.0%. Trained AI: discards the 8 bamboo, 95.5%. Flagged."), the table in the
 words the table itself uses for the wall and a riichi, and a rule's line in
-full ("Trained AI: discards the 9 circles, by rule (last hand: every win keeps
+full ("Trained AI: discards the 9 circles, by rule (last hand: every win leaves
 it first, so no riichi)."). In the hand, "You" stands over the tile the player
 threw and "AI" over Trained AI's, which is ringed in blue as Agent watch and
 Guided play ring the agent's choice, as the tile guide's blue ring says ("You
@@ -1037,7 +1037,7 @@ the hand is ("AI", "You"); a screen reader hears each in the engine's words
 ("discards the 8 bamboo, 95.5%, Trained AI's choice"). Where both declared
 riichi it says once that the tiles are compared given riichi; where one of the
 last hand's rules made Trained AI's move, agreed or not, it gives the rule's
-line instead ("Last hand: every win keeps it first, so no riichi."), over
+line instead ("Last hand: every win leaves it first, so no riichi."), over
 weights that stay the network's. It leads with the five heaviest moves and
 those it tags; **Show 3 more moves** shows the rest and stays, as **Show fewer
 moves**, so focus stays on it. The tile guide in the settings says what the
