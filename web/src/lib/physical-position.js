@@ -14,11 +14,14 @@ export function parseTiles(text) {
 }
 
 /** A new table. The physical table's page counts its live wall for it from
- * then on (`wall_counted`, withCount), until the player types a count. */
+ * then on (`wall_counted`, withCount), until the player types a count. It may
+ * be one joined in mid-hand, so its first turns count as over until the player
+ * says that the hand has just begun: a blessing taken for granted is a win
+ * without a yaku. */
 export function emptyPosition() {
   return { seat: 0, turn: 0, phase: 'act', round: 0, kyoku: 1, counters: 0, riichi_sticks: 0,
     wall: 69, wall_counted: true, indicators: [], drawn: null, pending: null, pending_kind: 'discard', just_claimed: null,
-    after_quad: false, first_turns: true,
+    after_quad: false, first_turns: false,
     players: Array.from({ length: 4 }, () => ({ hand: [], melds: [], discards: [], score: 30000, riichi: 'none', ippatsu: false, furiten: false })) };
 }
 

@@ -138,7 +138,7 @@ test('ron, pass, furiten, tsumo and riichi use the engine legality for a physica
   inspect(next, a => assert.equal(a.agent_choices().some(c => c.kind === 'ron'), false));
   const drawn = recordDraw(next, 0, '2z');
   inspect(drawn, a => assert.ok(a.agent_choices().some(c => c.kind === 'tsumo')));
-  const ready = basic(); ready.players[0].hand = parseTiles('123m456p789s11123z'); ready.drawn = '3z';
+  const ready = basic(); ready.players[0].hand = parseTiles('123m456p789s11123z'); ready.drawn = '3z'; ready.first_turns = true;
   const options = inspect(ready, a => a.agent_choices());
   const riichi = options.find(c => c.kind === 'riichi'); assert.ok(riichi);
   const declared = recordChoice(ready, riichi, options);

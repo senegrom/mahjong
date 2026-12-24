@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import init, { PhysicalAnalysis } from '../src/wasm/riichi.js';
+import { emptyGuided } from '../src/lib/guided-game.js';
 import { analysisOf, emptyPosition, letGo, parseTiles, recordChoice, recordDiscard, recordDraw, withCount } from '../src/lib/physical-position.js';
 
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
@@ -74,6 +75,15 @@ test('a hand the engine does not take does not stop the move being recorded', ()
   const p = throws(table('11111m678m234s34p'), 2, '5p');
   assert.doesNotThrow(() => throws(p, 3, '2p'));
   assert.equal(throws(p, 3, '2p').players[1].furiten, false);
+});
+
+test('a new table takes nobody\'s discard for the first of the hand until the player says so', () => {
+  // No yaku in the hand; East's discard is the first thing recorded.
+  const fresh = first => { const p = emptyPosition(); p.seat = 1; p.indicators = ['1z']; p.players[1].hand = parseTiles('123s789m456m33p79p'); if (first) p.first_turns = true; return throws(p, 0, '8p'); };
+  assert.equal(club(fresh(false)), 'pass');
+  assert.equal(club(fresh(true)), 'ron', 'Blessing of Man, at the player\'s word');
+  assert.equal(throws(emptyPosition(), 0, '8p', true).players[0].riichi, 'riichi');
+  assert.equal(emptyGuided().state.position.first_turns, true, 'a guided game starts at the deal');
 });
 
 test('a pass recorded by its player is the same furiten', () => {

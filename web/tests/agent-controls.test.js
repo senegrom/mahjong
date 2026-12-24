@@ -65,7 +65,7 @@ test('First turns unbroken shows unticked and cannot be ticked once no first tur
     const { expression } = box.attributes.find(a => a.name === name).value;
     return vm.runInContext(physical.source.slice(expression.start, expression.end), vm.createContext({ position, firstTurnsLeft }));
   };
-  const state = (wall, table = {}) => ['checked', 'disabled'].map(name => shown(name, { ...emptyPosition(), wall, ...table }));
+  const state = (wall, table = {}) => ['checked', 'disabled'].map(name => shown(name, { ...emptyPosition(), first_turns: true, wall, ...table }));
   for (const wall of [69, 65]) assert.deepEqual(state(wall), [true, false], `${wall} tiles left`);
   for (const wall of [64, 30, 0]) assert.deepEqual(state(wall), [false, true], `${wall} tiles left`);
   // By its rivers, too: one discard from each seat up to the turn's, and no set.
@@ -76,7 +76,7 @@ test('First turns unbroken shows unticked and cannot be ticked once no first tur
   assert.deepEqual(state(69, { turn: 1, players: called }), [false, true], 'after a pon');
   // A count being typed is no count yet, and a table broken early stays unticked.
   assert.deepEqual(state(null), [true, false]);
-  assert.equal(shown('checked', { ...emptyPosition(), first_turns: false }), false);
+  assert.deepEqual(['checked', 'disabled'].map(name => shown(name, emptyPosition())), [false, false], 'a new table, where the hand may have begun long ago');
 });
 
 test('selecting a draw replaces the old call context and clearing it stores null', () => {

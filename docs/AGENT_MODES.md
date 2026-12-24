@@ -234,11 +234,11 @@ discards. Scores are after paid riichi declarations. Discard order starts at
 zero across the whole table; retain claimed discards and mark their claim. For
 chii enter the lowest tile and Left as the source. Concealed kan uses Self.
 Each completed kan needs its additional indicator. **First turns unbroken** is
-what a double riichi and the blessings ask for. It ends with a set, with a
+what a double riichi and the blessings ask for. A new table has it unticked,
+since it may be joined in mid-hand: tick it at the deal. It ends with a set, with a
 discard that no first go-around has, and with under 65 tiles left: the box then
 shows unticked and cannot be ticked, and the engine takes the first turns as
-broken. A discard added as an earlier one unticks it too, since the table was
-joined in mid-hand; it can be ticked again.
+broken. A discard added as an earlier one unticks it too; it can be ticked again.
 
 **Live wall remaining** is counted from the table: its discards, its sets and
 kans, and the turn under way, in whatever order they were entered. Type a count

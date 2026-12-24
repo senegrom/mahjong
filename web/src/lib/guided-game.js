@@ -12,7 +12,7 @@ const STAGES = ['setup', 'hand', 'dora', 'turn', 'decision', 'responses', 'claim
 /** A hand before East's first draw, whose wall the guide counts by its steps. */
 function newHand() {
   const position = emptyPosition();
-  position.wall = 70; position.phase = 'draw'; delete position.wall_counted;
+  position.wall = 70; position.phase = 'draw'; position.first_turns = true; delete position.wall_counted;
   return position;
 }
 
