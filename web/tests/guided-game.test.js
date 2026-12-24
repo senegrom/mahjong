@@ -31,6 +31,16 @@ const pass = g => choose(g, 'pass');
 const next = g => act(g, { type: 'continue' });
 const discard = (g, tile, options = {}) => act(g, { type: 'discard', tile, ...options });
 
+test('a pon or kan that needs more copies than can be out says so, and what to look at', () => {
+  // The player holds one 1z and two 2z; East throws the tile, West calls it.
+  const offered = (tile, hand = '123m456p789s1123z') => next(pass(discard(start(3, hand), tile)));
+  const call = (g, kind) => () => act(g, { type: 'call', seat: 2, kind });
+  const g = pass(discard(start(3, '123m456p789s1123z'), '1z'));
+  assert.throws(call(g, 'pon'), /^Error: Only 1 more east wind can be out, too few for this pon\. Check the call, or correct a tile entered by mistake\.$/);
+  assert.doesNotThrow(call(pass(discard(start(3), '9m')), 'pon'));
+  assert.throws(() => act(offered('9m'), { type: 'kan', kind: 'concealed-kan', tile: '9m' }), /Only 3 more 9 characters can be out, too few for this concealed kan/);
+});
+
 test('another seat\'s riichi ticked by mistake, or left out, is put right long after, with its bet', () => {
   // North waits for its first draw; East throws, South with or without a riichi, then West.
   const played = riichi => {

@@ -314,6 +314,7 @@
         <p class="eyebrow">Hand complete</p><h3 tabindex="-1" bind:this={promptHeading}>{state.result || 'Hand finished'}</h3>
         {#if state.ending && state.ending.kind !== 'manual'}
           {#key `${loads} ${JSON.stringify(state.ending)}`}<GuidedResult {state} onsettle={(input, press) => step({ type: 'settle', input }, press)} onnext={(repeat, press) => step({ type: 'next-hand', repeat }, press)}
+            onmanual={press => { if (window.confirm('End this hand without a settlement? You type the points yourself.')) step({ type: 'finish', kind: 'manual', result: 'Other hand end' }, press); }}
             ondraft={draft => edit(s => { s.draft = draft; })} />{/key}
         {:else}
           <p>This is a legacy or manually adjudicated hand end. Automatic scoring has not been applied.</p>

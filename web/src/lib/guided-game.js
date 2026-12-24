@@ -137,7 +137,18 @@ function applyClaim(state, claim) {
   if (kind === 'kan') completeKan(state);
 }
 
+/** Refuses an opponent's set that needs more copies of its tile than nobody
+ * has seen. With none left the count itself refuses it (visibleCounts); with
+ * too few, the menu may have stood on another call, or a tile was entered
+ * wrongly before. The player's own set comes out of the hand, counted. */
+function copiesLeft(p, seat, tile, needed, call) {
+  const left = 4 - visibleCounts(p).get(tile);
+  if (seat === p.seat || left === 0 || left >= needed) return;
+  throw new Error(`Only ${left} more ${tileWords(tile)} can be out, too few for this ${call}. Check the call, or correct a tile entered by mistake.`);
+}
+
 function queueClaim(state, claim) {
+  if (['pon', 'kan'].includes(claim.kind)) copiesLeft(state.position, claim.seat, state.position.pending, claim.kind === 'pon' ? 2 : 3, claim.kind);
   // Validate the eventual move now, but keep its tiles at their original
   // positions so ron can still cancel the set and be scored correctly.
   const preview = structuredClone(state);
@@ -366,6 +377,7 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
         meld.kind = 'extended-kan'; meld.declared_turn = declared_turn;
       } else {
         if (player.melds.length >= 4) throw new Error('This opponent already has four sets');
+        copiesLeft(p, state.nextSeat, event.tile, 4, 'concealed kan');
         player.melds.push({ kind: 'concealed-kan', tile: event.tile, from: 0, declared_turn });
       }
       // Count the opponent's unobserved draw before the kan, then the
@@ -380,13 +392,24 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       break;
     }
     case 'finish': {
-      requireStage(state, 'turn', 'decision', 'responses', 'claim-response', 'kan-response', 'indicator');
+      // A riichi found not ready at the draw, the commonest chombo, shows only
+      // in the result's form: a result not yet settled is ended by hand too,
+      // on the table as it was before it.
+      if (event.kind === 'manual' && state.stage === 'over' && state.ending && state.ending.kind !== 'manual' && !state.settlement) {
+        p = state.position = structuredClone(state.ending.position);
+      } else requireStage(state, 'turn', 'decision', 'responses', 'claim-response', 'kan-response', 'indicator');
       if (typeof event.result !== 'string' || !event.result.trim() || event.result.length > 120) throw new Error('Choose the hand result');
       const kind = event.kind ?? (event.result === 'Exhaustive draw' ? 'draw' : 'manual');
       const winners = ['ron', 'tsumo'].includes(kind) ? [event.winner] : [];
-      if (kind === 'ron' && (p.phase !== 'call' || event.winner === p.turn)) throw new Error('Ron needs another player’s pending discard or kan');
+      if (kind === 'ron' && p.phase !== 'call') throw new Error('Enter the tile it was called on first, or undo back to it');
+      if (kind === 'ron' && event.winner === p.turn) throw new Error('Ron needs another player’s pending discard or kan');
       if (kind === 'tsumo' && !((state.stage === 'turn' && state.needsDraw && event.winner === state.nextSeat)
-        || (p.phase === 'act' && p.drawn && event.winner === p.turn))) throw new Error('Tsumo needs the current player’s actual draw');
+        || (p.phase === 'act' && p.drawn && event.winner === p.turn))) {
+        const actor = p.phase === 'act' ? p.turn : state.nextSeat;
+        throw new Error(state.stage === 'indicator' ? 'Enter the new dora indicator first'
+          : p.phase === 'call' && state.stage !== 'turn' ? `Answer ${WINDS[p.turn]}’s ${p.pending_kind === 'discard' ? 'discard' : 'kan'} first: the actual draw comes after it`
+          : event.winner !== actor ? `It is ${WINDS[actor]}’s turn: choose the winner again` : 'There is no draw after a called set');
+      }
       if (kind === 'draw' && (p.wall !== 0 || p.phase !== 'call' || p.pending_kind !== 'discard')) throw new Error('An exhaustive draw needs the final discard and an empty live wall');
       rememberEnding(state, kind, winners);
       delete state.claim;
