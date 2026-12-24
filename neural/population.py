@@ -82,7 +82,8 @@ REFERENCES: tuple[Member, ...] = (
     Member(
         name="zoo/mortal_298k",
         role="reference",
-        note="the published Mortal, trained on Tenhou's rules from human "
+        note="the published Mortal by VoidShine (huggingface.co/VoidShine/"
+        "mortal-298k, AGPL-3.0), trained on Tenhou's rules from human "
         "games; the outside yardstick that owes nothing to this project",
         weight=1.5,
     ),
