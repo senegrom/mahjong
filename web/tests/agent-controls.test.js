@@ -306,6 +306,22 @@ test('a new guided game keeps the adviser the last one used', async () => {
   }
 });
 
+test('a guided game keeps its record raw, and nothing on the page writes into it in place', () => {
+  // The record holds the thirty tables Undo keeps. Tracked in depth, taking a
+  // step cost more with each one; kept raw, a write into it would go unseen.
+  const { source, ast } = component('../src/lib/GuidedPlay.svelte');
+  const kept = find(ast.instance, node => node.type === 'VariableDeclarator' && node.id.name === 'game');
+  assert.equal(source.slice(kept.init.callee.start, kept.init.callee.end), '$state.raw');
+  const inRecord = node => {
+    if (node?.type !== 'MemberExpression') return false;
+    while (node.type === 'MemberExpression') node = node.object;
+    return ['game', 'state', 'position', 'mine', 'hand'].includes(node.name);
+  };
+  const written = find(ast, node => (node.type === 'AssignmentExpression' && inRecord(node.left))
+    || (node.type === 'UpdateExpression' && inRecord(node.argument)) || (node.type === 'BindDirective' && inRecord(node.expression)));
+  assert.equal(written && source.slice(written.start, written.end), null);
+});
+
 test("a guided step hands focus on to the next prompt's heading, and a refused one leaves it where it was pressed", async () => {
   // Each step draws the next prompt in place of the one pressed, so the
   // pressed control is gone: the component's own step and arrive are run

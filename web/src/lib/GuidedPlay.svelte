@@ -21,7 +21,9 @@
 
   // `onwarning` as in PhysicalPlay.
   let { trainedAvailable, storage, hints = true, offline = null, workerNote = '', held = false, onwarning = null } = $props();
-  let game = $state(emptyGuided());
+  // Every change replaces the whole record, so it is kept raw: tracked in
+  // depth, the thirty tables Undo keeps made each step slower than the last.
+  let game = $state.raw(emptyGuided());
   let state = $derived(game.state);
   let position = $derived(state.position);
   let mine = $derived(position.players[position.seat]);
