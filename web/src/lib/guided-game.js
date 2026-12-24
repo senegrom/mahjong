@@ -562,7 +562,8 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       const old = p;
       delete state.ending; delete state.settlement; delete state.opening; delete state.draft;
       state.result = '';
-      if (endsGame(old, event.repeat)) {
+      // `end` ends it after any hand, as the clock does (EMA 3.7).
+      if (event.end === true || endsGame(old, event.repeat)) {
         // The table stays as its last hand left it, for the standings.
         state.stage = 'finished'; label = 'The game is over';
         break;

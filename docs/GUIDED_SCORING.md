@@ -35,7 +35,8 @@ and applies it once. The result determines dealer continuation, next honba and
 remaining riichi sticks. You cannot advance an unpaid scored hand or override
 its dealer continuation.
 
-Once the deal passes on from South 4 the next step is the final standings. The
+Once the deal passes on from South 4, or **End the game here** is pressed
+beside an earlier **Next hand**, the next step is the final standings. The
 engine works them out as it does for a game played here (`physical_standings`,
 by `Table::final_scores`): the bonus of each place, shared on a tie, and the
 bets left on the table to the winner (EMA 3.7 and 3.7.1). They are not saved:

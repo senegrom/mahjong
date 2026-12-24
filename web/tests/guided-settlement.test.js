@@ -278,6 +278,29 @@ test('EMA 3.5: the game ends as the deal passes on from South 4, and Undo goes b
   assert.deepEqual(place(deal(manual, true)), ['setup', 1, 4, 2]);
 });
 
+test('EMA 3.7: a game that ends by the clock is ended after any settled hand, with its places and bonus, and Undo goes back', () => {
+  const end = (g, repeat = g.state.settlement?.repeat ?? false) => guidedEvent(g, { type: 'next-hand', repeat, end: true });
+  for (const paid of [settledAt(1, 2), settledAt(1, 2, { dealer: true })]) {
+    const over = end(paid);
+    assert.deepEqual([over.state.stage, over.log.at(-1)], ['finished', 'The game is over']);
+    assert.deepEqual(over.state.position, paid.state.position);
+    assert.deepEqual(undoGuided(over), paid);
+    assert.deepEqual(parseGuided(GUIDED_FORMAT.encode(over), settle_physical), over);
+  }
+  // North's 40,000 and what it won are first; the bets were the winner's.
+  const { position } = end(settledAt(1, 2)).state, rows = physical_standings(Int32Array.from(position.players, player => player.score), position.riichi_sticks, position.seat);
+  assert.deepEqual(rows.map(row => [row.seat, row.place, row.uma, row.you]), [['north', 1, 15000, true], ['south', 2, 5000, false], ['west', 3, -5000, false], ['east', 4, -15000, false]]);
+  // Not before the points are applied, nor with another dealer than the result's.
+  const paid = settledAt(1, 2);
+  assert.throws(() => end(undoGuided(paid)), /Calculate and apply the hand settlement first/);
+  assert.throws(() => end(paid, !paid.state.settlement.repeat), /Dealer continuation/);
+  // A hand ended by hand ends the game too, once its points are there, and so does one after North 4, which has no next hand.
+  const manual = guidedEvent(undoGuided(undoGuided(paid)), { type: 'finish', kind: 'manual', result: 'Other hand end' });
+  assert.throws(() => end(editGuided(manual, state => { state.position.players[2].score = null; })), /Enter West's points/);
+  assert.equal(end(manual).state.stage, 'finished');
+  assert.equal(end(settledAt(3, 4)).state.stage, 'finished');
+});
+
 test('a settled result says that the game ends after its last hand, and what the next hand has before', async () => {
   const GuidedResult = await componentLoader()('GuidedResult.svelte');
   const shown = g => text(render(GuidedResult, { props: { state: g.state, onsettle() {}, onnext() {} } }).body);
@@ -288,6 +311,11 @@ test('a settled result says that the game ends after its last hand, and what the
     const before = shown(g);
     assert.ok(before.includes(says), before); assert.match(before, /Next hand · dealer (?:repeats|moves)$/);
   }
+  // In the guide each may end the game instead, but for the last, whose own button does.
+  const ending = g => text(render(GuidedResult, { props: { state: g.state, onsettle() {}, onnext() {}, onend() {} } }).body);
+  assert.match(ending(settledAt(1, 3)), /Next hand · dealer moves End the game here$/);
+  assert.match(ending(settledAt(1, 4)), /Final standings$/);
+  assert.doesNotMatch(ending(undoGuided(settledAt(1, 3))), /End the game here/);
 });
 
 test('the result\'s form speaks of a winning tile and of the pot only where somebody won, and of one tile as one', async () => {

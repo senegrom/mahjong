@@ -354,6 +354,7 @@
         <p class="eyebrow">Hand complete</p><h3 tabindex="-1" bind:this={promptHeading}>{state.result || 'Hand finished'}</h3>
         {#if state.ending && state.ending.kind !== 'manual'}
           {#key `${loads} ${JSON.stringify(state.ending)}`}<GuidedResult {state} onsettle={(input, press) => step({ type: 'settle', input }, press)} onnext={(repeat, press) => step({ type: 'next-hand', repeat }, press)}
+            onend={(repeat, press) => step({ type: 'next-hand', repeat, end: true }, press)}
             onmanual={press => { if (window.confirm('End this hand without a settlement? You type the points yourself.')) step({ type: 'finish', kind: 'manual', result: 'Other hand end' }, press, true); }}
             ondraft={draft => edit(s => { s.draft = draft; })} />{/key}
         {:else}
@@ -362,7 +363,8 @@
         <div class="fields">{#each position.players as player, i (i)}<label>{WINDS[i]} points<input aria-label={`${WINDS[i]} settled points`} type="number" step="100" bind:value={() => player.score, value => edit(s => { s.position.players[i].score = value ?? null; })} /></label>{/each}
           <label>Riichi sticks remaining<input aria-label="Riichi sticks remaining" type="number" min="0" max="100" bind:value={() => position.riichi_sticks, value => edit(s => { s.position.riichi_sticks = value ?? null; })} /></label>
           <label>Honba next hand<input aria-label="Honba next hand" type="number" min="0" max="100" bind:value={() => position.counters, value => edit(s => { s.position.counters = value ?? null; })} /></label>
-        </div><div class="buttons"><button class="primary" onclick={press => step({ type: 'next-hand', repeat: false }, press)}>{endsGame(position, false) ? 'Final standings' : 'Next hand'} · dealer moves</button><button onclick={press => step({ type: 'next-hand', repeat: true }, press)}>Next hand · dealer repeats</button></div>
+        </div><div class="buttons"><button class="primary" onclick={press => step({ type: 'next-hand', repeat: false }, press)}>{endsGame(position, false) ? 'Final standings' : 'Next hand'} · dealer moves</button><button onclick={press => step({ type: 'next-hand', repeat: true }, press)}>Next hand · dealer repeats</button>
+            {#if !endsGame(position, false)}<button onclick={press => step({ type: 'next-hand', repeat: false, end: true }, press)}>End the game here</button>{/if}</div>
         {/if}
       {:else if state.stage === 'finished'}
         <Standings {standings} again="New guided game" onagain={restartFromStandings} bind:heading={promptHeading} />

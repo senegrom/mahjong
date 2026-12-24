@@ -403,7 +403,9 @@ The game ends as the deal passes on from South 4 (EMA 3.5). Its last hand's
 result offers **Final standings** in place of the next hand: the places,
 points, bonus and result as Play and Watch show them. Undo goes back from them,
 and **New guided game** starts another. A game set up in the west or north
-round goes on, to the end of North 4.
+round goes on, to the end of North 4. A game that ends sooner, by the clock
+(EMA 3.7) or because it is broken off, is ended beside any other hand's **Next
+hand**, with **End the game here**, and has the same standings.
 
 **Undo last step** and resume work after reload. Undo leaves the adviser as
 chosen now. A new guided game requires confirmation and replaces only the

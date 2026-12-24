@@ -22,8 +22,9 @@
   // Keep the public `state` prop without shadowing Svelte's $state rune.
   // `onsettle(input, press)` and `onnext(repeat, press)` take the click too.
   // `ondraft(draft)` is told what the form holds as it changes (below).
-  // `onmanual(press)` ends the hand by hand in place of a settlement.
-  let { state: gameState, onsettle, onnext, onmanual = null, ondraft = null } = $props();
+  // `onmanual(press)` ends the hand by hand in place of a settlement, and
+  // `onend(repeat, press)` the game after this hand, as `onnext` deals another.
+  let { state: gameState, onsettle, onnext, onend = null, onmanual = null, ondraft = null } = $props();
   let ending = $derived(gameState.ending);
   let p = $derived(ending.position);
   // What the form held when the game was last saved (`state.draft`,
@@ -177,6 +178,7 @@
     <!-- Each takes its button from the page, so the click goes with it for
          focus to be handed on (GuidedPlay). -->
     {#if gameState.settlement}<button class="primary" onclick={press => onnext(result.repeat, press)}>{last ? 'Final standings' : `Next hand · dealer ${result.repeat ? 'repeats' : 'moves'}`}</button>
+      {#if onend && !last}<button onclick={press => onend(result.repeat, press)}>End the game here</button>{/if}
     {:else}<button class="primary" onclick={press => onsettle(JSON.parse(inputKey), press)}>Apply settlement</button>{/if}
   {/if}
 </section>
