@@ -105,9 +105,25 @@ test("what a result's form holds is kept with the game until the hand is settled
   assert.deepEqual(parseGuided(GUIDED_FORMAT.encode({ ...paid, state: { ...paid.state, draft } }), result), paid);
   const manual = guidedEvent(beforeRon(), { type: 'finish', result: 'Other hand end', kind: 'manual' });
   assert.throws(() => editGuided(manual, s => { s.draft = draft; }), /no result form/);
-  // A new result starts a new form.
-  const again = ron(undoGuided(typed));
-  assert.equal(again.state.draft, undefined);
+  // The same result again, after Undo, gets its form back, from a save too;
+  // another winner's starts a new one, as does a win after a move played on.
+  const undone = undoGuided(typed);
+  assert.deepEqual(ron(undone).state.draft, draft);
+  assert.deepEqual(ron(parseGuided(GUIDED_FORMAT.encode(undone), result)).state.draft, draft);
+  assert.equal(ron(undone).state.kept, undefined);
+  assert.equal(guidedEvent(undone, { type: 'finish', kind: 'ron', result: 'Ron', winner: 2 }).state.draft, undefined);
+  const further = undoGuided(undone);
+  assert.deepEqual(further.state.kept?.draft, draft, 'a second Undo keeps it');
+  assert.equal(parseGuided(GUIDED_FORMAT.encode({ ...undone, state: { ...undone.state, kept: { hand: 'x' } } }), result).state.kept, undefined, 'a kept form that does not fit is dropped');
+});
+
+test('a starting hand typed before the seat was put right is there again', () => {
+  let g = editGuided(emptyGuided(), s => { s.position.seat = 1; });
+  g = guidedEvent(g, { type: 'setup' });
+  const hand = ['1m', '2m', '3m'];
+  g = undoGuided(editGuided(g, s => { s.position.players[1].hand = hand; }));
+  g = guidedEvent(editGuided(g, s => { s.position.seat = 2; }), { type: 'setup' });
+  assert.deepEqual(g.state.position.players.map(player => player.hand), [[], [], hand, []]);
 });
 
 test('a draft an older build leaves behind costs the draft, never the game, in the state and in each past one', () => {

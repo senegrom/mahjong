@@ -270,6 +270,8 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       requireStage(state, 'setup'); numbers(p);
       state.opening = p.players.map(player => player.score);
       state.stage = 'hand';
+      // Typed before the seat was put right: the hand is the player's, wherever they sit.
+      if (state.kept?.hand) p.players[p.seat].hand = [...state.kept.hand];
       label = `${WINDS[p.round]} ${p.kyoku} · You are ${WINDS[p.seat]} · ${points(p.players[p.seat].score)} points`;
       break;
     case 'hand':
@@ -518,6 +520,7 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
     }
     default: throw new Error('Unknown guided event');
   }
+  if (event.type !== 'correct') delete state.kept;
   visibleCounts(p, remedy);
   if (state.stage === 'decision') validateDecision(p);
   return { state, past: [...game.past.slice(-29), { state: structuredClone(game.state), logLength: game.log.length }], log: [...game.log, label] };
@@ -542,8 +545,17 @@ export function editGuided(game, edit) {
 /** The game a step back. Who advises is no step: it stays as chosen now. */
 export function undoGuided(game) {
   const previous = game.past.at(-1);
-  return previous ? { state: { ...structuredClone(previous.state), agent: game.state.agent }, past: game.past.slice(0, -1),
-    log: game.log.slice(0, previous.logLength) } : game;
+  if (!previous) return game;
+  const state = { ...structuredClone(previous.state), agent: game.state.agent };
+  // The tiles typed for a result, or as the starting hand, are the most there
+  // is to type, and what brings a player back is mostly another mistake: they
+  // are kept beside the table (`kept`) for the same result (rememberEnding)
+  // or the hand's prompt to give back. A move played on lets them go.
+  const { ending, draft, kept, stage, position } = game.state, { hand } = position.players[position.seat];
+  if (draft) state.kept = { kind: ending.kind, winners: ending.winners, draft };
+  else if (stage === 'hand' && hand.length) state.kept = { hand };
+  else if (kept) state.kept = kept;
+  return { state: structuredClone(state), past: game.past.slice(0, -1), log: game.log.slice(0, previous.logLength) };
 }
 
 export function parseGuided(text, scoreSettlement) {
