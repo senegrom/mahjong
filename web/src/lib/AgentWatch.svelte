@@ -74,8 +74,20 @@
       lineup = Array(4).fill(trainedAvailable ? 'full' : 'club');
     }
   });
+  // A hand's end moves the page down to its result, where that is no sheet
+  // (ScoreScreen). Once the next one is dealt, or a new game, and the agents
+  // have moved up to the first choice, the controls come back into view with
+  // the round and the followed hand under them, by the shortest scroll, and by
+  // none where they are there already.
+  let controlsRow = $state(null);
+  let dealt = false;
+  async function showTable() {
+    await tick();
+    controlsRow?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
   function update(owner) {
     if (watch !== owner) return;
+    if (view?.phase === 'over' && owner.match.view.phase !== 'over') dealt = true;
     view = owner.match.view;
     analysis = owner.analysis;
     busy = owner.busy;
@@ -87,6 +99,7 @@
     tenpaiHands = view.phase === 'over' ? owner.match.tenpaiHands : [];
     winPayers = view.phase === 'over' ? owner.match.winPayers : [];
     loggedHands = owner.match.engine.game_log_hands();
+    if (dealt && !busy) { dealt = false; void showTable(); }
   }
   // The whole game from East 1, as Play saves it. The engine leaves out a
   // hand still being played, whose deal would show every seat's tiles.
@@ -166,7 +179,7 @@
     </div>
     <button class="primary" onclick={start}>{view ? 'Start a new watched game' : 'Start watching'}</button>
   </details>
-  <div class="watch-controls">
+  <div class="watch-controls" bind:this={controlsRow}>
     <label><input type="checkbox" checked={auto} onchange={event => { auto = event.currentTarget.checked; watch?.setAutoplay(auto); }} /> Auto play</label>
     <label><input type="checkbox" checked={holdAtHandEnd} onchange={event => { holdAtHandEnd = event.currentTarget.checked; watch?.setPauseAtHandEnd(holdAtHandEnd); }} /> Wait at the end of a hand</label>
     <label><input type="checkbox" bind:checked={showWeights} /> Show choice weights</label>
@@ -226,6 +239,10 @@
 <style>
   .agent-watch { display: grid; gap: 14px; grid-column: 1 / -1; }
   .watch-heading, .watch-controls, .watch-round { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; }
+  /* Where the game's bar stays at the top of the screen (AppSettings). */
+  @media (max-width: 760.98px), (min-width: 640px) and (max-height: 500.98px) and (orientation: landscape) {
+    .watch-controls { scroll-margin-top: 72px; }
+  }
   h2 { font-size: 1.15rem; margin: 0; }
   /* On the bare felt: at .7 it was 3.75 to 1 in the light theme, .9 is 4.7
      on the lightest felt there is. */
