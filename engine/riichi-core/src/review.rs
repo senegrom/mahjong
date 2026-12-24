@@ -52,8 +52,15 @@ pub enum Reason {
     /// Both leave the same distance, but more tiles improve the hand after
     /// the advised one.
     Acceptance,
-    /// The advised tile is safe where the one played was not.
+    /// Both use the same tile, and only the adviser declares a quad with it.
+    Quad,
+    /// Both use the same tile, and only the player declared a quad with it.
+    NoQuad,
+    /// The advised tile was safe against the riichi, the one played was not.
     Defence,
+    /// Neither tile was safe against the riichi, and the advised one is the
+    /// less likely of the two to deal in.
+    Safer,
     /// The tile played was dora, so throwing it gave up a han the advised
     /// tile would have kept.
     Value,
@@ -73,16 +80,25 @@ impl Reason {
             Reason::Even => "as good as the adviser's move",
             Reason::Shape => "the advised tile leaves the hand closer to complete",
             Reason::Acceptance => "the advised tile leaves more tiles that improve the hand",
-            Reason::Defence => "the advised tile could not deal in, the one played could",
+            Reason::Quad => "the adviser would declare the quad",
+            Reason::NoQuad => "the adviser would not declare the quad",
+            Reason::Defence => {
+                "the advised tile was safe against the riichi, the one played was not"
+            }
+            Reason::Safer => "the advised tile is safer against the riichi",
             Reason::Value => "the tile played was dora, which is a han thrown away",
             Reason::Judgement => "a trade of speed against value or safety",
         }
     }
 
     /// Whether the note's numbers set two hands side by side. A win ends the
-    /// hand, and the same tile leaves the same one, riichi or not.
+    /// hand, and the same tile leaves the same one, riichi or not, and a quad
+    /// or not where this is the reason given.
     pub fn compares(self) -> bool {
-        !matches!(self, Reason::Win | Reason::Riichi | Reason::NoRiichi)
+        !matches!(
+            self,
+            Reason::Win | Reason::Riichi | Reason::NoRiichi | Reason::Quad | Reason::NoQuad
+        )
     }
 }
 
@@ -127,8 +143,13 @@ impl Note {
     }
 
     /// How much acceptance the move gave up, which is zero when it gave up
-    /// none. A hand that is further from complete has given up everything.
+    /// none. A hand that is further from complete has given up everything. A
+    /// move as good as the advised one gave up nothing: folding, the adviser
+    /// does not count what improves the hand.
     pub fn cost(&self) -> u32 {
+        if self.agreed() {
+            return 0;
+        }
         if self.shanten_played > self.shanten_advised {
             return self.acceptance_advised;
         }
@@ -204,9 +225,18 @@ fn after(hand: &Hand, seat: Wind, action: Action) -> (i32, u32) {
 }
 
 /// Why the adviser would have played something else, where the two moves say
-/// so and no number does. `alike` is whether the numbers are the same.
-fn by_the_moves(played: Action, advised: Action, alike: bool) -> Option<Reason> {
+/// so and no number does. `alike` is whether the adviser would as soon throw
+/// the one tile as the other, and `level` whether the two moves leave the same
+/// distance and as many tiles that improve the hand.
+fn by_the_moves(played: Action, advised: Action, alike: bool, level: bool) -> Option<Reason> {
+    use Action::{ConcealedKan, Discard, ExtendedKan};
     match (played, advised) {
+        (Discard(ours), ConcealedKan(theirs) | ExtendedKan(theirs)) if level && ours == theirs => {
+            Some(Reason::Quad)
+        }
+        (ConcealedKan(ours) | ExtendedKan(ours), Discard(theirs)) if level && ours == theirs => {
+            Some(Reason::NoQuad)
+        }
         (_, Action::Tsumo) => Some(Reason::Win),
         (Action::Discard(ours), Action::Riichi(theirs)) if alike || ours == theirs => {
             Some(Reason::Riichi)
@@ -239,20 +269,15 @@ pub fn judge(hand: &Hand, played: Action, adviser: &mut Bot) -> Note {
     let dora_played = discarded(played).map_or(0, |tile| dora_worth(hand, tile));
     let dora_advised = discarded(advised).map_or(0, |tile| dora_worth(hand, tile));
 
-    let alike = (
-        shanten_played,
-        acceptance_played,
-        danger_played,
-        dora_played,
-    ) == (
-        shanten_advised,
-        acceptance_advised,
-        danger_advised,
-        dora_advised,
-    );
+    let tiles = discarded(played).zip(discarded(advised));
+    let alike = tiles.is_some_and(|(ours, theirs)| adviser.holds_alike(hand, ours, theirs));
+    let level = (shanten_played, acceptance_played) == (shanten_advised, acceptance_advised);
+    let safer = tiles.is_some_and(|(ours, theirs)| {
+        bot::safety(hand, seat, theirs) > bot::safety(hand, seat, ours)
+    });
     let reason = if played == advised {
         Reason::Agreed
-    } else if let Some(reason) = by_the_moves(played, advised, alike) {
+    } else if let Some(reason) = by_the_moves(played, advised, alike, level) {
         reason
     } else if shanten_advised < shanten_played {
         Reason::Shape
@@ -263,6 +288,8 @@ pub fn judge(hand: &Hand, played: Action, adviser: &mut Bot) -> Note {
     } else if dora_played > dora_advised {
         // Neither closer nor wider, and the tile thrown was worth a han.
         Reason::Value
+    } else if safer {
+        Reason::Safer
     } else {
         Reason::Judgement
     };
@@ -437,7 +464,7 @@ mod tests {
         // This adviser declares whenever it may, so the other way round is
         // read from the two moves alone.
         assert_eq!(
-            by_the_moves(Action::Riichi(nine), Action::Discard(nine), true),
+            by_the_moves(Action::Riichi(nine), Action::Discard(nine), true, false),
             Some(Reason::NoRiichi)
         );
         for (played, advised) in [
@@ -446,15 +473,20 @@ mod tests {
             (Action::ConcealedKan(nine), Action::Discard(nine)),
             (Action::ExtendedKan(nine), Action::ConcealedKan(one)),
         ] {
-            assert_eq!(by_the_moves(played, advised, false), None);
+            assert_eq!(by_the_moves(played, advised, false, false), None);
         }
         // A tile as good stands for the same one, and a quad throws none.
         assert_eq!(
-            by_the_moves(Action::Discard(one), Action::Riichi(nine), true),
+            by_the_moves(Action::Discard(one), Action::Riichi(nine), true, false),
             Some(Reason::Riichi)
         );
         assert_eq!(
-            by_the_moves(Action::ConcealedKan(nine), Action::Discard(one), true),
+            by_the_moves(
+                Action::ConcealedKan(nine),
+                Action::Discard(one),
+                true,
+                false
+            ),
             None
         );
     }

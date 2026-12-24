@@ -160,7 +160,8 @@ selector remains available; **Edit opponents** reopens a custom setup.
 
 The dialog says in one line that opponents keep their type as the seat winds
 change. How each type plays is its option's title, shown as a tooltip:
-Beginner plays simply, Club uses tile efficiency and defence, and Trained plays
+Beginner plays simply, Club uses tile efficiency and defence and keeps an opened
+hand to a yaku it can win with, and Trained plays
 the network picked under **Trained network** in the settings, all Trained
 players sharing one loaded model. While the trained network cannot be had and
 no Trained player sits at the table, Trained cannot be picked, and the dialog
@@ -275,6 +276,8 @@ explains whichever discard needs it, and no set explains two claims. Trained
 advice also needs every called set to have its claimed discard: it replays the
 hand and tells each set at the discard it took, so it names a set whose
 discard is not marked Claimed rather than advise on a table without that set.
+Each called set of the seat asked about needs the tile that seat threw after it
+too, but for the one just called, and is named where that is missing.
 A riichi or a kan recorded as a move also keeps what that replay reads, as a
 played game does: the tile drawn on the turn of the declaration, for a hand
 entered, and the turn of the kan. Sets and discards entered or edited by hand

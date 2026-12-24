@@ -19,7 +19,7 @@ import { renamedRequests, watchRenamedRequests } from './renamed-requests.mjs';
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
 const web = fileURLToPath(new URL('../', import.meta.url)), dist = resolve(web, 'dist'), output = resolve(web, 'test-results');
 const networkUrl = `${MANIFEST.origin}/${MANIFEST.object}`;
-const match = new MatchSession(Game, 51, 'club');
+const match = new MatchSession(Game, 51, 'club', { formerClub: true });
 let snapshot, notes, first, choices, translations, reachTranslations, masks, reachMasks;
 try {
   // The player throws the first tile they may, which leaves Trained AI much

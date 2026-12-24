@@ -5,7 +5,7 @@ import init, { Game } from '../src/wasm/riichi.js';
 import { MatchSession } from '../src/lib/session.js';
 import { moveHandFocus } from '../src/lib/ui.js';
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
-const make = (seed, difficulty = 'club') => { const m = new MatchSession(Game, seed, difficulty); m.advance(false); return m; };
+const make = (seed, difficulty = 'club') => { const m = new MatchSession(Game, seed, difficulty, { formerClub: true }); m.advance(false); return m; };
 const step = (m, kind, tile) => { m.apply({ type: 'choose', kind, tile: tile ?? null }); m.advance(false); };
 function playHand(m, riichi = true) {
   for (let n = 0; n < 200 && m.view.phase !== 'over'; n++) {

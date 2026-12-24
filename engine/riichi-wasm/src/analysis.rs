@@ -431,8 +431,14 @@ impl Position {
                 }
             }
             waiting.refresh_furiten();
-            if player.has_riichi() && !input.hand.is_empty() && !waiting.is_tenpai() {
-                return Err("A declared riichi hand must still be waiting before the draw".into());
+            // A hand still holding its draw waits without it: which tile that
+            // is has to be said first, and is asked for below.
+            let undrawn = index == self.turn && hand.drawn.is_none() && input.hand.len() % 3 == 2;
+            if player.has_riichi() && !input.hand.is_empty() && !undrawn && !waiting.is_tenpai() {
+                return Err(format!(
+                    "{} is in riichi, but the tiles entered for it are not waiting",
+                    ["East", "South", "West", "North"][index]
+                ));
             }
             player.furiten = waiting.furiten;
         }
@@ -465,7 +471,7 @@ impl Position {
         // a tile as claimed put a fifth one on the table.
         let taken = claims(&hand).map_err(|(seat, tile)| {
             format!(
-                "{}'s claimed {} needs a called set that took it",
+                "{0}'s claimed {1} needs a called set that took it from {0}",
                 ["East", "South", "West", "North"][seat.index()],
                 tile
             )
@@ -740,7 +746,7 @@ impl PhysicalAnalysis {
 impl PhysicalAnalysis {
     fn planes(&self, after_reach: bool, renamed: bool) -> Result<Vec<f32>, JsValue> {
         replayed_planes(&self.hand, self.seat, &self.history, after_reach, renamed)
-            .ok_or_else(|| JsValue::from_str(&replay_refusal(&self.hand)))
+            .ok_or_else(|| JsValue::from_str(&replay_refusal(&self.hand, self.seat)))
     }
 }
 
@@ -775,16 +781,33 @@ pub(super) fn replayed_planes(
 
 /// Why the replay refused a position. The editor takes a called set and the
 /// Claimed tick on the discard it took as two separate edits, so a missing
-/// tick is the likeliest cause, and the set is named; anything else gets the
-/// general refusal.
-fn replay_refusal(hand: &Hand) -> String {
-    let unclaimed = claims(hand)
-        .ok()
-        .and_then(|taken| unclaimed_set(hand, &taken));
-    let Some((claimer, set, target)) = unclaimed else {
+/// tick is the likeliest cause, and the set is named. So is a set of the seat
+/// asked about that no discard of its own follows: its tiles are known only
+/// with the one thrown after the call. Anything else gets the general refusal.
+fn replay_refusal(hand: &Hand, seat: Wind) -> String {
+    let taken = claims(hand).ok();
+    let Some((claimer, set, target)) = taken.as_ref().and_then(|taken| unclaimed_set(hand, taken))
+    else {
+        if let Some(set) = taken.and_then(|taken| mortal_log::unfollowed_set(hand, &taken, seat)) {
+            return format!(
+                "{0}'s {1} needs the tile {0} threw after it in {0}'s discards, numbered after the one it took",
+                seat_title(seat),
+                set_named(&set)
+            );
+        }
         return "This position cannot be replayed as a hand: check the discard order numbers, the called sets and the wall count".into();
     };
-    let named = match set.kind {
+    let named = set_named(&set);
+    format!(
+        "{}'s {named} needs the discard it took marked Claimed in {}'s river",
+        seat_title(claimer),
+        seat_title(target)
+    )
+}
+
+/// A called set as the refusals name it.
+fn set_named(set: &Meld) -> String {
+    match set.kind {
         MeldKind::Chii => {
             let run = set.tiles();
             format!("chii of {}{}{}", run[0].rank(), run[1].rank(), run[2])
@@ -793,12 +816,7 @@ fn replay_refusal(hand: &Hand) -> String {
         MeldKind::ClaimedKan => format!("open kan of {}", set.tile),
         MeldKind::ExtendedKan => format!("added kan of {}", set.tile),
         MeldKind::ConcealedKan => format!("concealed kan of {}", set.tile),
-    };
-    format!(
-        "{}'s {named} needs the discard it took marked Claimed in {}'s river",
-        seat_title(claimer),
-        seat_title(target)
-    )
+    }
 }
 
 /// The three other seats' concealed tile counts, from the seat asked
@@ -1327,7 +1345,7 @@ mod tests {
         let (hand, seat) = unticked_pon().build().expect("validation lets it stand");
         assert!(mortal_log::state_for(&hand, seat, &History::of_kyoku(hand.kyoku)).is_none());
         assert_eq!(
-            replay_refusal(&hand),
+            replay_refusal(&hand, seat),
             "West's pon of 7z needs the discard it took marked Claimed in North's river"
         );
 
@@ -1348,9 +1366,23 @@ mod tests {
         let (hand, seat) = position.build().expect("validation lets it stand");
         assert!(mortal_log::state_for(&hand, seat, &History::of_kyoku(hand.kyoku)).is_none());
         assert_eq!(
-            replay_refusal(&hand),
+            replay_refusal(&hand, seat),
             "West's open kan of 7z needs the discard it took marked Claimed in North's river"
         );
+
+        // Ticked, but without the tile West threw after its pon: West's hand
+        // at the deal is not known, and West is told which tile is missing.
+        // Another seat asked of the same table is not sent there.
+        let mut position = unticked_pon();
+        position.players[3].discards[1] = thrown("7z", 7, true);
+        position.players[3].discards.push(thrown("2p", 8, false));
+        position.wall = 61;
+        let (hand, _) = position.build().expect("validation lets it stand");
+        assert_eq!(
+            replay_refusal(&hand, Wind::West),
+            "West's pon of 7z needs the tile West threw after it in West's discards, numbered after the one it took"
+        );
+        assert!(!replay_refusal(&hand, Wind::East).contains("West threw"));
     }
 
     /// Which set a call has just made is read from the order the sets were

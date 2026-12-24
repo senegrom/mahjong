@@ -102,7 +102,7 @@ for (const [name, standing, winning, melds, made] of [
 });
 
 test('real finished-match replay upgrades pre-attribution saves without changing game state', () => {
-  const match = new MatchSession(Game, 3, 'club');
+  const match = new MatchSession(Game, 3, 'club', { formerClub: true });
   try {
     match.advance(false);
     for (let step = 0; step < 250 && match.view.phase !== 'over'; step++) {

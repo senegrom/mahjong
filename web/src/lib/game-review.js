@@ -93,7 +93,7 @@ export const dangerWords = danger => DANGER_WORDS[danger] ?? '—';
  * for nothing more: whoever keeps it lets it go (`dispose`). */
 class Scan {
   constructor(Game, snapshot) {
-    this.match = new MatchSession(Game, snapshot.seed, snapshot.opponents);
+    this.match = MatchSession.dealt(Game, snapshot);
     // What has happened since the player's last decision, or since the deal.
     this.lines = this.match.engine.advance();
     // The hand begun and not yet closed; how many saved commands are played
@@ -185,7 +185,7 @@ export function scanMatch(Game, snapshot) {
 class Replay {
   constructor(Game, snapshot) {
     this.commands = snapshot.commands;
-    this.match = new MatchSession(Game, snapshot.seed, snapshot.opponents);
+    this.match = MatchSession.dealt(Game, snapshot);
     this.match.advance(false);
     this.at = 0;
   }

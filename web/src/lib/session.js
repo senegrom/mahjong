@@ -133,11 +133,15 @@ export function writeSettings(storage, settings, last = null) {
 }
 
 export class MatchSession {
-  constructor(Game, seed, difficulty, { ai, onChange = () => {}, onSave = () => {}, guard = (task) => task() } = {}) {
+  constructor(Game, seed, difficulty, { ai, onChange = () => {}, onSave = () => {}, guard = (task) => task(), formerClub = false } = {}) {
     require(Number.isSafeInteger(seed) && seed >= 0 && seed < 2 ** 31, 'Invalid match seed');
     const opponents = normalizeOpponents(difficulty);
     const preset = opponentPreset(opponents);
     this.engine = preset === 'custom' ? Game.with_opponents(seed, ...opponents) : new Game(seed, preset);
+    // A match dealt before 24 December 2026 ends with the Club it began with,
+    // whose moves are played again from the seed.
+    this.formerClub = formerClub;
+    if (formerClub) this.engine.play_former_club();
     this.seed = seed;
     this.initialDifficulty = preset;
     this.initialOpponents = Object.freeze([...opponents]);
@@ -193,8 +197,16 @@ export class MatchSession {
   stateKey() { return JSON.stringify([this.view, this.choices, this.over]); }
 
   snapshot() {
-    return { version: VERSION, format: 7, seed: this.seed, difficulty: this.initialDifficulty, opponents: [...this.initialOpponents],
+    return { version: VERSION, format: this.formerClub ? 7 : 8, seed: this.seed, difficulty: this.initialDifficulty, opponents: [...this.initialOpponents],
       commands: this.commands.map((command) => ({ ...command })), state: this.stateKey() };
+  }
+
+  /** The match `saved` was taken of, at its deal, for its commands to be
+   * played again. Format 8 says that it was dealt with today's Club, no more:
+   * what is saved is what format 7 saved. A match of an earlier format goes on
+   * with the Club of its time, and stays in format 7. */
+  static dealt(Game, saved, options = {}) {
+    return new MatchSession(Game, saved.seed, normalizeOpponents(saved.opponents), { ...options, formerClub: !(saved.format >= 8) });
   }
 
   static restore(Game, text, options) {
@@ -206,11 +218,11 @@ export class MatchSession {
     // why, and the page keeps the save until New game replaces it.
     const retired = saved?.version === VERSION && [0, 2, 3, 4].includes(format);
     require(!retired, 'It was saved between 5 and 10 September 2026 by an earlier version of this site, and this version cannot resume a match that old');
-    require(saved?.version === VERSION && [5, 6, 7].includes(format) && Array.isArray(saved.commands), 'Unsupported saved match');
+    require(saved?.version === VERSION && [5, 6, 7, 8].includes(format) && Array.isArray(saved.commands), 'Unsupported saved match');
     require(saved.commands.length <= MAX_COMMANDS && typeof saved.state === 'string', 'Invalid saved match');
     const opponents = normalizeOpponents(saved.opponents);
     require(saved.difficulty === opponentPreset(opponents), 'Saved opponents disagree with their preset');
-    const session = new MatchSession(Game, saved.seed, opponents, options);
+    const session = MatchSession.dealt(Game, saved, options);
     try {
       session.advance(false);
       for (const command of saved.commands) {

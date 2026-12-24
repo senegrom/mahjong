@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { MatchSession } from '../../src/lib/session.js';
 import { scanMatch } from '../../src/lib/game-review.js';
 
@@ -7,7 +8,7 @@ import { scanMatch } from '../../src/lib/game-review.js';
  * declares every riichi and otherwise throws the tile just drawn. It is the
  * game the "What would change its mind?" prototype was measured on. */
 export function reviewCheckGame(Game) {
-  const match = new MatchSession(Game, 5, 'beginner');
+  const match = new MatchSession(Game, 5, 'beginner', { formerClub: true });
   try {
     match.advance(false);
     for (let step = 0; step < 5000 && !match.over; step++) {
@@ -22,18 +23,22 @@ export function reviewCheckGame(Game) {
   } finally { match.dispose(); }
 }
 
-/** A whole game against Club players in which the player makes, at every
- * decision, the move the page's Club adviser picks for it. It comes to riichi
+const MOVES = { d: 'discard', p: 'pass', r: 'riichi', o: 'pon', c: 'chii', k: 'kan', K: 'concealed-kan', E: 'extended-kan', R: 'ron', T: 'tsumo' };
+const advised = JSON.parse(readFileSync(new URL('./club-advised-games.json', import.meta.url), 'utf8'));
+
+/** A whole game against Club players in which the player made, at every
+ * decision, the move the page's Club adviser picked for it. It comes to riichi
  * far more often than the review check's player, who throws the tile just
- * drawn, so a riichi's second question is asked in hands after the first. */
+ * drawn, so a riichi's second question is asked in hands after the first. The
+ * moves are written down (club-advised-games.json), since the tests count what
+ * they find in these very games: Club has advised otherwise since 24 December
+ * 2026, and may again. */
 export function clubAdvisedGame(Game, seed) {
-  const match = new MatchSession(Game, seed, 'club');
+  const match = new MatchSession(Game, seed, 'club', { formerClub: true });
   try {
     match.advance(false);
-    for (let step = 0; step < 20000 && !match.over; step++) {
-      if (match.engine.hand_is_over()) { match.apply({ type: 'next' }); match.advance(false); continue; }
-      const advised = match.engine.agent_pick('club');
-      match.apply({ type: 'choose', kind: advised.kind, tile: advised.tile ?? null }); match.advance(false);
+    for (const move of advised[seed].split(' ')) {
+      match.apply(move === 'n' ? { type: 'next' } : { type: 'choose', kind: MOVES[move[0]], tile: move.slice(1) || null }); match.advance(false);
     }
     assert.ok(match.over, 'the game reaches its standings');
     return match.snapshot();
@@ -47,7 +52,7 @@ export function clubAdvisedGame(Game, seed) {
  * the way the page passes a position on. */
 export function eachDecision(Game, snapshot, visit) {
   const hands = scanMatch(Game, snapshot);
-  const match = new MatchSession(Game, snapshot.seed, snapshot.opponents);
+  const match = MatchSession.dealt(Game, snapshot);
   try {
     match.advance(false);
     let at = 0;
@@ -67,7 +72,7 @@ export function eachDecision(Game, snapshot, visit) {
  * what a review keeps of a hand it has reviewed (MatchReview, `hand.tables`),
  * for a test that has no review to read it from. */
 export function handTables(Game, snapshot, hand) {
-  const match = new MatchSession(Game, snapshot.seed, snapshot.opponents);
+  const match = MatchSession.dealt(Game, snapshot);
   try {
     match.advance(false);
     for (const command of snapshot.commands.slice(0, hand.end)) { match.apply(command); match.advance(false); }

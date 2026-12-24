@@ -43,7 +43,7 @@ const server = createServer(createFixtureHandler({ root: dist, headers, intercep
   if (overrides.has(name)) return { body: overrides.get(name) };
 } }));
 const fixture = (() => {
-  const session = new MatchSession(Game, 81, ['neural', 'club', 'neural']);
+  const session = new MatchSession(Game, 81, ['neural', 'club', 'neural'], { formerClub: true });
   try { session.advance(false); return session.snapshot(); } finally { session.dispose(); }
 })();
 const cases = browserChecks(), browsers = new Set(), dirs = [];
@@ -61,7 +61,7 @@ async function close(browser) { await browser.close(); browsers.delete(browser);
 async function page(browser, { seed = true, offline = false, strength = 'neural', browserCache = false } = {}) {
   let initial = fixture;
   if (strength !== 'neural') {
-    const session = new MatchSession(Game, 81, strength);
+    const session = new MatchSession(Game, 81, strength, { formerClub: true });
     try { session.advance(false); initial = session.snapshot(); } finally { session.dispose(); }
   }
   const p = await browser.newPage(); p.errors = [];

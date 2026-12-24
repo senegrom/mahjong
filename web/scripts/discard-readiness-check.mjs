@@ -18,7 +18,7 @@ const dist = resolve(web, 'dist'), output = resolve(web, 'test-results');
 const opening = [['discard','6p'], ['discard','9s'], ['discard','8s'], ['discard','7p'],
   ['chii','4m'], ['discard','4z'], ['chii','2m'], ['discard','6z']];
 function fixture(seed, commands = []) {
-  const m = new MatchSession(Game, seed, 'club');
+  const m = new MatchSession(Game, seed, 'club', { formerClub: true });
   try {
     m.advance(false);
     for (const [kind, tile] of commands) { m.apply({ type:'choose', kind, tile }); m.advance(false); }

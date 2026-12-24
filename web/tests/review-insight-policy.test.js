@@ -349,8 +349,8 @@ test('on the graphics card a pass may ask up to GPU_BATCH tables, and the search
 
 test('a table where the seat may both add to its pon and declare a quad is read back as the review reads it', async () => {
   // Mortal has one kan, which the engine gives to the first kan open, so the
-  // review lists the added kan at no weight. The answer read back lists it
-  // too, or the unedited table would never match the review's.
+  // review leaves the added kan out, which nothing weighed. So does the answer
+  // read back, or the unedited table would never match the review's.
   const { position, weights } = JSON.parse(readFileSync(new URL('./fixtures/review-insight-dual-kan.json', import.meta.url), 'utf8'));
   const analysis = new PhysicalAnalysis(position);
   let review;
@@ -360,7 +360,7 @@ test('a table where the seat may both add to its pon and declare a quad is read 
   const [answer] = await trainedAsk({ PhysicalAnalysis, analyzeBatch: async positions => positions.map(() => ({ weights })) })([position]);
   assert.deepEqual(answer.moves, review);
   assert.deepEqual(review.filter(move => /kan$/.test(move.kind)).map(move => [move.kind, move.tile, move.weight > 0.99]),
-    [['concealed-kan', '1s', true], ['extended-kan', '9m', false]]);
+    [['concealed-kan', '1s', true]]);
 });
 
 /** The review check's game as its review holds it once Trained AI has
@@ -739,7 +739,7 @@ test('the reasoning asks the decision\'s table as the review asked it, of the re
   // the same way, and finds the review's weights. Asked once, it finds the
   // plain answer, which is not what the review recorded.
   const snapshot = reviewCheckGame(Game), hand = scanMatch(Game, snapshot)[entry.record.hand], step = entry.record.decision;
-  const replay = new MatchSession(Game, snapshot.seed, snapshot.opponents);
+  const replay = MatchSession.dealt(Game, snapshot);
   let row;
   try {
     replay.advance(false);

@@ -25,7 +25,7 @@ const server=createServer(createFixtureHandler({root:resolve(web,'dist'),interce
 const {check,openContext,report}=browserChecks();
 let browser;
 function fixture(config='club') {
-  const m=new MatchSession(Game,81,config);
+  const m=new MatchSession(Game, 81, config, { formerClub: true });
   try {m.advance(false);return m.snapshot();} finally {m.dispose();}
 }
 const initial=fixture(), mixed=fixture(['neural','club','beginner']), recovery=fixture(['neural','beginner','neural']);
@@ -145,7 +145,7 @@ try {
     const snapshot=await saved(p);assert.ok(snapshot.commands.filter(c=>c.type==='opponent').length>=4);
     assert.deepEqual(await labels(p),['neural','club','neural']);assert.deepEqual(p.errors,[]);
     const r=MatchSession.restore(Game,JSON.stringify(snapshot));try{assert.equal(r.stateKey(),snapshot.state);}finally{r.dispose();}
-    const replay=new MatchSession(Game,snapshot.seed,snapshot.opponents), players=new Set();
+    const replay=new MatchSession(Game, snapshot.seed, snapshot.opponents, { formerClub: true }), players=new Set();
     try {
       replay.advance(false);
       for(const command of snapshot.commands) {

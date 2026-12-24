@@ -131,7 +131,7 @@ async function buildListing(networks, outDir, manifestFile) {
 }
 
 const fixture = (() => {
-  const session = new MatchSession(Game, 81, 'neural');
+  const session = new MatchSession(Game, 81, 'neural', { formerClub: true });
   try { session.advance(false); return session.snapshot(); } finally { session.dispose(); }
 })();
 const { check, report } = browserChecks();

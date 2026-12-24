@@ -534,9 +534,11 @@ Club's reason and, for a turn, a table of what each of the two moves left.
 Where Club would have won, or would have declared riichi on the very tile the
 player threw, the reason says that and nothing else ("the adviser would take
 the available win", "the adviser would declare riichi"), with no table: a win
-leaves no hand to compare, and the same tile leaves the same one. A tile that
-nothing Club counts tells from its own, between which it draws lots, counts as
-matched and is said to be "as good as the adviser's move".
+leaves no hand to compare, and the same tile leaves the same one. So does a kan
+that only one of the two would declare with it, where both hands are as near
+and as wide. A tile that Club ranks exactly as its own, between which it draws
+lots, counts as matched and is said to be "as good as the adviser's move":
+against a riichi that takes a tile as safe, and while Club folds only that.
 
 A decision with one legal move, as every discard after a riichi is, was no
 choice. Its line says **Only move** in place of an adviser's answer, whichever

@@ -830,6 +830,18 @@ impl Game {
         Ok(game)
     }
 
+    /// Goes on with Club as it played until 24 December 2026, for a match
+    /// saved by then. Its Club players' moves are not in the save but played
+    /// again from the seed, so they have to be the ones they made, and the
+    /// match ends with the players it began with.
+    pub fn play_former_club(&mut self) {
+        for (bot, controller) in self.bots.iter_mut().zip(self.controllers) {
+            if controller != Controller::Beginner {
+                bot.style = Style::yardstick();
+            }
+        }
+    }
+
     /// Stable identity of the trained opponent currently owing an answer.
     pub fn opponent_player(&self) -> Option<usize> {
         self.opponent_owing()
@@ -2277,10 +2289,22 @@ fn describe_call_review(hand: &Hand, seat: Wind, played: Call, adviser: &mut Bot
         {
             "the adviser avoids calling while an opponent has declared riichi"
         } else {
-            "the adviser finds no call that improves readiness and preserves a route to a yaku"
+            "the adviser would not call here"
         }
+    } else if played == Call::Pass {
+        "the adviser would call here"
     } else {
-        "the advised call improves readiness and preserves a route to a yaku"
+        // Two calls of one tile: a number only where it tells them apart.
+        let player = &hand.players[seat.index()];
+        let distance = |call: &Call| {
+            let (_, tile) = hand.pending_discard?;
+            riichi_core::bot::distance_after_call(player, tile, call)
+        };
+        if distance(&advised) < distance(&played) {
+            "the advised call leaves the hand closer to complete"
+        } else {
+            "the adviser would make the other call"
+        }
     };
     let played = describe_call(played);
     let advised = describe_call(advised);

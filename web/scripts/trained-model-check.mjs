@@ -16,7 +16,7 @@ import { observeNetworkRequests } from './network-requests.mjs';
 import { runtimeDirectory } from './copy-runtime.mjs';
 
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
-const match = new MatchSession(Game, 81, 'neural');
+const match = new MatchSession(Game, 81, 'neural', { formerClub: true });
 let initial;
 try { match.advance(false); initial = match.snapshot(); } finally { match.dispose(); }
 const web = fileURLToPath(new URL('../', import.meta.url)), dist = resolve(web, 'dist');

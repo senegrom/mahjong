@@ -310,7 +310,7 @@ test("a real table's final standings are the played game's: places, ties, bonuse
     ['south', 1, true, 10500, 27500], ['west', 1, true, 10500, 27500], ['north', 3, false, -5000, -5000], ['east', 4, false, -15000, -50000]]);
   // Whole games played here, two ended with bets on the table and one by joint winners.
   let leftover = 0, joint = 0;
-  for (const seed of [1, 14, 15, 70]) {
+  for (const seed of [1, 28, 49, 51]) {
     const game = new Game(seed, 'club');
     try {
       while (!game.game_is_over()) {

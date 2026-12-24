@@ -33,7 +33,7 @@ function digester() {
 // Pass on any claim, otherwise discard the first tile offered, as the native
 // test does.
 function play(seed) {
-  const g = new Game(seed, 'club');
+  const g = new Game(seed, 'club'); g.play_former_club();
   const digest = digester();
   let rows = 0;
   try {

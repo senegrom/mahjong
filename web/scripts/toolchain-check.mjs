@@ -15,7 +15,7 @@ const web = fileURLToPath(new URL('../', import.meta.url));
 const output = resolve(web, 'test-results');
 const cases = browserChecks();
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
-const match = new MatchSession(Game, 81, ['neural', 'club', 'neural']);
+const match = new MatchSession(Game, 81, ['neural', 'club', 'neural'], { formerClub: true });
 let snapshot;
 try { match.advance(false); snapshot = match.snapshot(); } finally { match.dispose(); }
 const browser = await launchChrome();
