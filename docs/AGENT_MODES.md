@@ -309,7 +309,9 @@ then offers advice and records the choice selected. An opponent's tile that
 leaves you only the pass, as nine in ten do, is passed in the same step, with
 no question and no advice; a win let go so, for want of a yaku, is furiten all
 the same. Correct the table while that tile is still on offer, and the guide
-asks after all if the corrected hand can take it. Choose the adviser in the
+asks after all if the corrected hand can take it. Over your hand stands
+**Furiten · no ron** for as long as a win you let pass, or a tile you wait for
+among your own discards, bars you from it. Choose the adviser in the
 mode's selector; Trained is offered as described above. A new guided game
 starts with Trained, and **New guided game** keeps the adviser in use. When
 Trained advice cannot load, **Use Club as adviser** sits beside **Retry

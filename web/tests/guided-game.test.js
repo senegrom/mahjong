@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import init, { PhysicalAnalysis, settle_physical } from '../src/wasm/riichi.js';
 import { parseTiles, PHYSICAL_KEY } from '../src/lib/physical-position.js';
-import { borrowedRiichi, emptyGuided, editGuided, guidedEvent, undoGuided, parseGuided, GUIDED_FORMAT, GUIDED_KEY, doraTiles } from '../src/lib/guided-game.js';
+import { borrowedRiichi, emptyGuided, editGuided, guidedEvent, ownFuriten, undoGuided, parseGuided, GUIDED_FORMAT, GUIDED_KEY, doraTiles } from '../src/lib/guided-game.js';
 import { PhysicalStore } from '../src/lib/physical-store.js';
 
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
@@ -724,6 +724,28 @@ test('a corrected tile leaves the furiten from a passed win as it would have bee
   assert.equal(furiten(unready), false);
   assert.equal(furiten(pass(fix(unready, '2m', '1m'))), true);
   assert.equal(furiten(fix(next(unready), '2m', '1m')), true, 'let pass by then');
+});
+
+test('EMA 3.3.9: a wait among the player\'s own discards makes the hand furiten, and the engine is asked only of a hand that waits', () => {
+  const own = g => ownFuriten(g.state.position, choicesOf);
+  // South throws an east wind of three, then the west wind, and waits on the east and south winds.
+  let g = next(pass(discard(start(1, '123m456p789s1123z'), '9p')));
+  g = next(choose(act(g, { type: 'draw', tile: '1z' }), 'discard', '1z'));
+  assert.equal(own(g), false, 'it does not wait yet');
+  for (const tile of ['9p', '9p', '9p']) g = next(pass(discard(g, tile)));
+  g = act(g, { type: 'draw', tile: '2z' });
+  assert.equal(own(g), false, 'nor with the west wind still held');
+  g = next(choose(g, 'discard', '3z'));
+  assert.equal(own(g), true);
+  assert.equal(g.state.position.players[1].furiten, false, 'and no win was let pass');
+  const offered = discard(g, '2z');
+  assert.equal(inspect(offered).some(c => c.kind === 'ron'), false, 'so no ron on the south wind');
+  // The tile just drawn is held apart: the wait is the hand's before it.
+  g = next(pass(offered)); for (const tile of ['8p', '8p']) g = next(pass(discard(g, tile)));
+  assert.equal(own(act(g, { type: 'draw', tile: '4z' })), true);
+  // After a pon the hand waits on nothing until the discard, and the engine is not asked.
+  const called = next(choose(discard(start(1, '123m456p789s1155z'), '5z'), 'pon'));
+  assert.equal(ownFuriten(called.state.position, () => { throw new Error('asked'); }), false);
 });
 
 test('exhaustion waits for last-discard calls, then next hand rotates scores and the followed seat', () => {

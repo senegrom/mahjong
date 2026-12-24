@@ -6,7 +6,7 @@
   import { TableAdviser } from './table-adviser.js';
   import { analysisOf } from './physical-position.js';
   import { PhysicalStore } from './physical-store.js';
-  import { borrowedRiichi, emptyGuided, endsGame, guidedEvent, editGuided, undoGuided, GUIDED_FORMAT, parseGuided, visibleCounts, doraTiles, viewMelds } from './guided-game.js';
+  import { borrowedRiichi, emptyGuided, endsGame, guidedEvent, editGuided, ownFuriten, undoGuided, GUIDED_FORMAT, parseGuided, visibleCounts, doraTiles, viewMelds } from './guided-game.js';
   import { TILE_TYPES, WINDS, sequenceWords, tileWords } from './tiles.js';
   import { land, points, repeatedClick, waitingNote, wheelMovesPage } from './ui.js';
   import TileEntry from './TileEntry.svelte';
@@ -27,6 +27,11 @@
   let state = $derived(game.state);
   let position = $derived(state.position);
   let mine = $derived(position.players[position.seat]);
+  // Furiten by a win let pass, or by a wait among the player's own discards,
+  // for which the engine is asked anew only as the hand or its river changes.
+  let waitKey = $derived(JSON.stringify([position.drawn, mine.hand, mine.melds, mine.discards.map(d => d.tile)]));
+  let threwWait = $derived.by(() => { void waitKey; try { return untrack(() => ownFuriten(position, choicesOf)); } catch { return false; } });
+  let furiten = $derived(!['over', 'finished'].includes(state.stage) && (mine.furiten || threwWait));
   let dora = $derived(hints ? doraTiles(position) : []);
   let counts = $derived(visibleCounts(position));
   // In order, and the tile just drawn last and apart, as in Play.
@@ -276,7 +281,7 @@
     </div>
     {#if !['setup', 'hand', 'dora'].includes(state.stage)}
       <div class="your-hand" role="group" aria-label="Your guided hand">
-        <div class="hand-caption"><strong>Your hand</strong><span>{mine.riichi !== 'none' ? 'Riichi · ' : ''}{mine.furiten ? 'Passed win · furiten · ' : ''}{position.wall} live tiles left</span></div>
+        <div class="hand-caption"><strong>Your hand</strong><span>{mine.riichi !== 'none' ? 'Riichi · ' : ''}{furiten ? 'Furiten · no ron · ' : ''}{position.wall} live tiles left</span></div>
         <div class="held-tiles">{#each hand as tile, i (i)}{@const choice = analysis && pressedMove(analysis, tile)}
           <HandTile {tile} size="small" dora={dora.includes(tile)} remaining={4 - counts.get(tile)} showRemaining={hints}
             drawn={tile === position.drawn && hand.lastIndexOf(tile) === i}

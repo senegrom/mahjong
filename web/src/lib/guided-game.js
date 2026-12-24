@@ -222,6 +222,21 @@ function passesSince(state) {
 }
 const SELF_KANS = ['extended-kan', 'concealed-kan'];
 
+/** The concealed tiles the player waits with, the draw held apart, or null
+ * where the hand is not one that waits: after a pon or chii until the discard. */
+function waitingTiles(p) {
+  const { hand, melds } = p.players[p.seat], concealed = [...hand], waiting = 13 - 3 * melds.length;
+  if (concealed.length === waiting + 1 && p.drawn && concealed.includes(p.drawn)) concealed.splice(concealed.indexOf(p.drawn), 1);
+  return concealed.length === waiting ? concealed : null;
+}
+
+/** Whether a tile the player threw completes their hand: it is furiten then,
+ * whatever it let pass (EMA 3.3.9). The engine is asked once a kind of tile. */
+export function ownFuriten(p, choicesOf) {
+  const concealed = waitingTiles(p), thrown = new Set(p.players[p.seat].discards.map(d => d.tile));
+  return concealed !== null && [...thrown].some(tile => completesHand(p, p.seat, concealed, { tile, kind: 'discard' }, choicesOf));
+}
+
 /** Whether any of `passes` completes the player's hand, as the engine judged
  * it at each pass (completesHand). The waits hang on the concealed tiles and
  * the sets alone, which have not changed since the passes: out of riichi there
@@ -230,9 +245,8 @@ const SELF_KANS = ['extended-kan', 'concealed-kan'];
 function passedAWin(state, passes, choicesOf) {
   if (!passes.length) return false;
   if (typeof choicesOf !== 'function') throw new Error('The rules engine is not ready');
-  const p = state.position, mine = p.players[p.seat], concealed = [...mine.hand];
-  if (concealed.length === 14 - 3 * mine.melds.length && p.drawn && concealed.includes(p.drawn)) concealed.splice(concealed.indexOf(p.drawn), 1);
-  if (concealed.length !== 13 - 3 * mine.melds.length) throw new Error('Your hand cannot be judged for furiten now: undo back to the mistaken entry');
+  const p = state.position, concealed = waitingTiles(p);
+  if (!concealed) throw new Error('Your hand cannot be judged for furiten now: undo back to the mistaken entry');
   const asked = new Map();
   return passes.some(pass => {
     const key = `${pass.kind === 'concealed-kan' ? 'k' : 'd'}${pass.tile}`;

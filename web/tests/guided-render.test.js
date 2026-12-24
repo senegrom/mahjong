@@ -82,6 +82,19 @@ test('the tile just drawn is the last of the hand, and apart from it', () => {
   assert.deepEqual(held(drawn(start(0, '1122z789s456p123m'))), rest);
 });
 
+test('a furiten hand is marked for either reason, and only while the hand is played', () => {
+  const caption = game => text(/<div class="hand-caption[^>]*>(.*?)<\/div>/s.exec(drawn(game))[1]);
+  // South waits on the east and south winds, and has thrown an east wind.
+  const ownWait = act(choose(act(thrown(start(1, '123m456p789s1123z'), ['9p', '1z', '9p', '9p', '9p']), { type: 'draw', tile: '2z' }), 'discard', '3z'), { type: 'continue' });
+  assert.equal(caption(ownWait), 'Your hand Furiten · no ron · 64 live tiles left');
+  // North lets East's south wind pass, and is free again once it has drawn.
+  const passed = thrown(start(3, '123m456p789s1112z'), ['2z']);
+  assert.equal(caption(passed), 'Your hand Furiten · no ron · 69 live tiles left');
+  assert.equal(caption(thrown(passed, ['9m', '8m', '5z'])), 'Your hand 66 live tiles left');
+  assert.equal(caption(start(3, '123m456p789s1112z')), 'Your hand 70 live tiles left');
+  assert.equal(caption(act(passed, { type: 'finish', kind: 'manual', result: 'Other hand end' })), 'Your hand 69 live tiles left');
+});
+
 test("one tile is ringed where the adviser's is held more than once: the drawn copy, or else the first", () => {
   const { expression } = find(node => node.name === 'HandTile').attributes.find(a => a.name === 'selected').value;
   /** The places in the row that are ringed for a choice. */
