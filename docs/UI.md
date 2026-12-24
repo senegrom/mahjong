@@ -1366,7 +1366,8 @@ game** could not save said beside its button, inside the settings' dialog on a
 phone, the sheet's buttons spanning it on a phone, the status lines that wait
 in the page, empty, before their words arrive, the hand's notes keeping the
 adviser's answers behind **Show answers** while Trained AI's move is hidden,
-every decision edged alike until then, its button keeping focus, the game's
+every decision edged alike until then, its button keeping focus, the notes as
+they were left after a look at another mode, the game's
 review with the shipped network (its batches, the final hand asked about first
 and opened on, its flags hand by hand in the order played, Trained AI's move on
 show in the list, the step bar, the hand and the view, Previous and Next across
