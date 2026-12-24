@@ -72,7 +72,9 @@ test('a self-draw win passed up is explained as a missed ron is, and a riichi le
   assert.ok(even.length, 'two tiles as good');
   for (const note of even) {
     assert.equal(note.reason, "as good as the adviser's move");
-    assert.match(review([note]).replace(/\s+/g, ' '), /1 of 1 decision matched Club\./);
+    // The hand is matched, and no more is said of it than that: Club named
+    // another tile.
+    assert.match(review([note]).replace(/\s+/g, ' '), /1 of 1 decision matched Club\..*>Every move was as good as the adviser's\.</);
   }
 });
 

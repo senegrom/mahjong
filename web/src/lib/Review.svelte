@@ -94,7 +94,8 @@
   let figure = $derived(agreement(activeNotes));
   let onlyMoves = $derived(activeNotes.some((note) => note.forced));
 
-  // A whole hand played the way the adviser would have is worth saying.
+  // A whole hand played as well as the adviser would have is worth saying: a
+  // tile Club ranks as its own counts as matched, though it named another.
   let clean = $derived(activeNotes.length > 0 && disputed.length === 0);
   let listed = $derived(shown === 'all' || clean ? activeNotes : disputed);
 
@@ -198,7 +199,7 @@
     <p role="alert">{failure} <button class="retry" data-review-retry onclick={event => { leaveFailure(event); retry++; }}>Retry Trained review</button>
       <button class="retry" data-review-club onclick={event => { leaveFailure(event); adviser = 'club'; }}>Review with Club</button></p>
   {:else}
-    {#if clean}<p class="clean">Every move was the one the adviser would have made.</p>{/if}
+    {#if clean}<p class="clean">Every move was as good as the adviser's.</p>{/if}
     {#if !clean}
     <div class="tabs" role="group" aria-label="which decisions to show">
       <button class:on={shown === 'disputed'} aria-pressed={shown === 'disputed'} onclick={() => (shown = 'disputed')}>
