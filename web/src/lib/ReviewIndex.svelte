@@ -49,7 +49,7 @@
   // where that is; else the first line or heading in view, unless the box is
   // at its top, where it stays. A line kept still whatever the player looks
   // at would move all they read above it by the lines arriving in between.
-  // Safari has no scroll anchoring, so the boxes have none (GameReview), and
+  // Safari before 27 has no scroll anchoring, so the boxes have none (GameReview), and
   // the list does it itself, alike in every browser. The line on show, kept
   // still, stays in view too, clear of the step bar as that grows over it. A
   // folded list keeps nothing: the browser may still lay out what it hides,

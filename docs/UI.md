@@ -927,7 +927,7 @@ after a change of the screen's size. Where hands reviewed meanwhile or another
 filter draw the list again, what the player is looking at stays where it is, as
 a browser's scroll anchoring keeps it: the control in the list that has focus,
 else the line on show, else the first line in view, or the top of a list at its
-top. Safari has no scroll anchoring, so the boxes have none, and the list does
+top. Safari before 27 has no scroll anchoring, so the boxes have none, and the list does
 it itself. Its lines are kept by their hand and number, so that lines of other
 hands arriving as they are reviewed never take one away, or keyboard focus on
 it. Where the screen changes across that size, a control of the list that had

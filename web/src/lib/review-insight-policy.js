@@ -304,8 +304,7 @@ const failureOf = error => error?.message ?? String(error);
  *
  * A hand's tables are the review's, written as the hand was reviewed, where
  * its replay stood at the hand's end (`hand.tables`): nothing is replayed
- * here. The first argument, the engine's class, is taken for the page, which
- * still hands it over, and not used. A decision's Why line is
+ * here. A decision's Why line is
  * worked out as the decision is shown (`explain`), and what would change
  * Trained AI's mind only on the player's word (`search`); each is kept once
  * it is had, so a decision shown again asks nothing again. Only the decision

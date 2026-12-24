@@ -221,7 +221,7 @@
   // there lie between the player's seat and the table, and the step bar's
   // line of moves can take another row once it gives the answer. So the page
   // is moved by as far as the table moved, before focus is handed on, alike
-  // in every browser, as Safari has no scroll anchoring; unless the table
+  // in every browser, as Safari before 27 has no scroll anchoring; unless the table
   // lies wholly below the screen, where it is not what the player is looking
   // at, and what they are looking at, above it, has not moved.
   async function revealHere(move, byKeyboard) {
@@ -486,7 +486,7 @@
      below; the box leaves room inside it for a line's focus ring. The list
      keeps its line in view, and what the player is looking at still, itself
      (ReviewIndex), in every browser alike, rather than by the browser's
-     scroll anchoring, which Safari lacks. */
+     scroll anchoring, which Safari before 27 lacks. */
   .list :global(.hands) { max-height: 60dvh; overflow-y: auto; overflow-anchor: none; padding: 4px 6px; border-radius: 10px; background: #0002; }
   /* On a wide screen the list is a column of its own on the left, beside the
      decision, which comes first in the page. It stays on the screen as the

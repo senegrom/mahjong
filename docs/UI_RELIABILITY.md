@@ -183,7 +183,7 @@ between hands.
   at, as scroll anchoring would: the control in the box that has focus, else
   the line on show, else the first line in view. Keeping the line on show
   still whatever the player looked at moved everything they read above it by
-  the lines arriving in between. Safari has no scroll anchoring, so the boxes
+  the lines arriving in between. Safari before 27 has no scroll anchoring, so the boxes
   turn Chromium's off (`overflow-anchor: none`) and behave alike in every
   browser.
 - A screen reader announces a status line only once it already knows it. So
