@@ -285,8 +285,8 @@ function correctRiichi(p, { seat, index, riichi }) {
   return `Corrected ${WINDS[seat]}’s discard of the ${tileWords(entry.tile)}: ${riichi ? 'riichi' : 'no riichi'}`;
 }
 
-/** Whether the player passed on what an opponent offers is recorded: the
- * others' answers to it come next. */
+/** The player's pass on what an opponent offers is recorded: the others'
+ * answers to it come next. */
 const passed = state => { state.stage = state.position.pending_kind === 'discard' ? 'responses' : 'kan-response'; };
 
 /** One table event at a time. validateDecision is the real rules engine in the UI.

@@ -378,8 +378,8 @@
       <details class="remembered" open><summary>Remembered table · {position.counters} honba · {position.riichi_sticks} riichi bet{position.riichi_sticks === 1 ? '' : 's'}</summary>
         <div class="indicators"><span>Dora indicators</span>{#each position.indicators as tile, i (i)}<Tile {tile} size="tiny" />{/each}</div>
         <div class="guided-seats">{#each position.players as player, i (i)}<section class:followed={i === position.seat} aria-label={`${WINDS[i]} remembered table`}><svelte:element this={state.stage === 'finished' ? 'h3' : 'h4'} class="seat-name">{WINDS[i]}{i === position.seat ? ' · You' : ''} <span>{points(player.score)}{player.riichi !== 'none' ? ' · Riichi' : ''}</span></svelte:element><Discards discards={player.discards} {dora} /><Melds melds={viewMelds(player)} {dora} size="tiny" /></section>{/each}</div>
-        <!-- One tile entered by mistake, put right in place: Undo reaches ten
-             discards back and no further. Not while a call waits for its
+        <!-- One tile entered by mistake, put right in place: Undo reaches a
+             few go-arounds back and no further. Not while a call waits for its
              answer or once the hand is over, where Undo comes first. -->
         {#if !['claim-response', 'over', 'finished'].includes(state.stage)}
           <details class="correct"><summary>Correct a tile</summary>

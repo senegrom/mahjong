@@ -305,17 +305,19 @@ preserved until explicitly cleared. Storage warnings mean persistence failed.
 Start from points and seat, enter exactly 13 starting tiles, then the real dora
 indicator. East also supplies its extra dealer tile at the first draw prompt.
 The guide asks for opponents' discards and your actual draws in turn order,
-then offers advice and records the choice selected. An opponent's tile that
-leaves you only the pass, as nine in ten do, is passed in the same step, with
-no question and no advice; a win let go so, for want of a yaku, is furiten all
-the same. Correct the table while that tile is still on offer, and the guide
-asks after all if the corrected hand can take it. Over your hand stands
-**Furiten · no ron** for as long as a win you let pass, or a tile you wait for
-among your own discards, bars you from it. Choose the adviser in the
-mode's selector; Trained is offered as described above. A new guided game
-starts with Trained, and **New guided game** keeps the adviser in use. When
-Trained advice cannot load, **Use Club as adviser** sits beside **Retry
+then offers advice and records the choice selected. Choose the adviser in the
+mode's selector; Trained is offered as described above. A new guided
+game starts with Trained, and **New guided game** keeps the adviser in use.
+When Trained advice cannot load, **Use Club as adviser** sits beside **Retry
 advice**.
+
+An opponent's tile that leaves you only the pass, as nine in ten do, is passed
+in the same step, with no question and no advice, and one Undo takes both back.
+A win without a yaku let go that way makes the hand furiten all the same. If
+the hand is corrected while that tile is still on offer and can now take it,
+the guide asks after all. **Furiten · no ron** stands over your hand for as
+long as that lasts, whether you let a win pass or a tile you wait for is among
+your own discards.
 
 **Record suggested move** plays the suggestion. It stands between the question
 and the advice, which is longer than a phone's screen. Where a single move is
@@ -357,18 +359,17 @@ corrected, leaves the draw as it was. A chii keeps the discard it called and
 changes around it; your own takes the real tiles from your hand and gives back
 those entered. Undo keeps thirty steps and a discard takes two or three, so a
 mistake a few go-arounds back was out of its reach, and the only ways on were
-to enter a tile that was not played or to end the hand by hand. A correction is a
-step of its own: the history says what was changed, Undo takes it back, and
-the adviser is asked again of the corrected table. It changes that one tile,
-so a move of your own recorded wrongly is two corrections, the discard and the
-tile left in the hand; only where all four copies of both are in sight, and
-either alone would make a fifth, does the discard's exchange the two. Your
-furiten from a passed win is set again as it would
-have been had the tile been entered right: the wins you let pass since your
-own last discard (in riichi, since the declaration), each other seat's discard
-and each added or concealed kan, are put to the rules engine against the
-corrected hand, which says whether each tile completes it, as it said at the
-pass.
+to enter a tile that was not played or to end the hand by hand. A correction
+is a step of its own: the history says what was changed, Undo takes it back,
+and the adviser is asked again of the corrected table. It changes that one
+tile, so a move of your own recorded wrongly is two corrections, the discard
+and the tile left in the hand. Where all four copies of both are in sight
+either alone would make a fifth, and there correcting the discard exchanges
+the two. Your furiten from a passed win is set again as it would have been had
+the tile been entered right: the wins you let pass since your own last discard
+(in riichi, since the declaration), each other seat's discard and each added
+or concealed kan, are put to the rules engine against the corrected hand,
+which says whether each tile completes it, as it said at the pass.
 
 What depends on more than the one tile is left to Undo: the discard still on
 offer, since the answer to it would change; a discard that was called, and
@@ -403,9 +404,9 @@ The game ends as the deal passes on from South 4 (EMA 3.5). Its last hand's
 result offers **Final standings** in place of the next hand: the places,
 points, bonus and result as Play and Watch show them. Undo goes back from them,
 and **New guided game** starts another. A game set up in the west or north
-round goes on, to the end of North 4. A game that ends sooner, by the clock
-(EMA 3.7) or because it is broken off, is ended beside any other hand's **Next
-hand**, with **End the game here**, and has the same standings.
+round goes on, to the end of North 4. **End the game here**, beside any other
+hand's **Next hand**, brings the same standings for a game that ends sooner, by
+the clock (EMA 3.7) or because it is broken off.
 
 **Undo last step** and resume work after reload. Undo leaves the adviser as
 chosen now. A new guided game requires confirmation and replaces only the
