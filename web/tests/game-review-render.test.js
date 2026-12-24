@@ -349,6 +349,8 @@ test('a slow device that held after a hand offers the next hand or the rest, wit
       /<details class="list[^"]*" data-review-index="">/, busy ? 'under review' : 'stopped');
   }
   assert.match(html, /data-review-hand="1"[^>]*aria-label="Review: East 2"/);
+  // Stopped at the first hand's result, the one hand is said as one.
+  assert.match(page({ review: review({ over: false, hands: [hand(0)] }) }), /role="status"[^>]*>Reviewed 0 of 1 hand\.</);
   // A hold whose time a decision is gone, the review's batches having moved
   // to the graphics card or back since it was measured, says how far the
   // review has got and no time: never "about 0.0 seconds a decision".

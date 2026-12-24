@@ -339,7 +339,7 @@
     if (status.held && status.decisionMs != null) {
       return `Reviewed ${reviewed} of ${status.hands.length} hands; about ${(status.decisionMs / 1000).toFixed(1)} seconds a decision on this device.`;
     }
-    return `Reviewed ${reviewed} of ${status.hands.length} hands.`;
+    return `Reviewed ${reviewed} of ${status.hands.length} hand${status.hands.length === 1 ? '' : 's'}.`;
   });
   let detail = $derived(status.complete || !total ? ''
     : `${done} of ${total} decisions${status.estimate ? ` · about ${duration(status.estimate)} left` : ''}${status.busy && download ? ` · ${download}` : ''}`);
