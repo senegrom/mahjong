@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { render } from 'svelte/server';
+import init, { PhysicalAnalysis, settle_physical } from '../src/wasm/riichi.js';
+import { analysisOf, parseTiles } from '../src/lib/physical-position.js';
+import { editGuided, emptyGuided, guidedEvent } from '../src/lib/guided-game.js';
+import { componentLoader, moduleUrl } from './fixtures/load-component.js';
+import { text } from './fixtures/markup-text.js';
+
+await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
+
+// The page's own GuidedPlay, drawn over a table told through its real events:
+// the record it starts from is stood in for, and so are the agents, whose
+// names would start the browser's worker, and the adviser, which a server's
+// render never asks.
+const GuidedPlay = await componentLoader({
+  'guided-game.js': moduleUrl(`export * from ${JSON.stringify(new URL('../src/lib/guided-game.js', import.meta.url).href)};
+export const emptyGuided = () => globalThis.toldGuide;`),
+  'agents.js': moduleUrl(`export const AGENTS = { beginner: 'Beginner', club: 'Club', full: 'Trained' };
+export const isTrained = agent => agent === 'full'; export const agentName = agent => AGENTS[agent];`),
+  'table-adviser.js': moduleUrl('export class TableAdviser { cancel() {} ask() {} }'),
+})('GuidedPlay.svelte');
+function drawn(game, props = {}) {
+  globalThis.toldGuide = game;
+  return render(GuidedPlay, { props: { trainedAvailable: false, storage: null, ...props } }).body;
+}
+
+const choicesOf = position => { const engine = analysisOf(PhysicalAnalysis, position); try { return engine.agent_choices(); } finally { engine.free(); } };
+const act = (game, event) => guidedEvent(game, event, position => { choicesOf(position); }, settle_physical, choicesOf);
+const choose = (game, kind, tile) => { const choices = choicesOf(game.state.position); return act(game, { type: 'choice', choices, choice: choices.find(c => c.kind === kind && (!tile || c.tile === tile)) }); };
+/** The guide of `seat` after its hand and the indicator are entered. */
+function start(seat, hand, indicator = '7z', points = 30000) {
+  let game = act(editGuided(emptyGuided('club'), s => { s.position.seat = seat; s.position.players[seat].score = points; }), { type: 'setup' });
+  game = act(editGuided(game, s => { s.position.players[seat].hand = parseTiles(hand); }), { type: 'hand' });
+  return act(game, { type: 'indicator', tile: indicator });
+}
+/** Each tile thrown in turn and called by nobody; the player throws what is drawn. */
+const thrown = (game, tiles) => tiles.reduce((g, tile) => {
+  if (g.state.nextSeat === g.state.position.seat) g = choose(act(g, { type: 'draw', tile }), 'discard', tile);
+  else { g = act(g, { type: 'discard', tile }); if (g.state.stage === 'decision') g = choose(g, 'pass'); }
+  return act(g, { type: 'continue' });
+}, game);
+/** What the buttons of the guide's prompt say. */
+const buttons = markup => [...markup.slice(markup.indexOf('guide-prompt')).matchAll(/<button[^>]*>(.*?)<\/button>/gs)].map(([, inside]) => text(inside, { joined: true }));
+
+test('the only legal move can be recorded before the adviser has answered', () => {
+  // East declares riichi at its first turn: from the second on it throws what it draws, and nothing else.
+  const riichi = thrown(act(choose(act(start(0, '123m456p789s1122z'), { type: 'draw', tile: '9m' }), 'riichi', '9m'), { type: 'continue' }), ['8p', '8p', '8p']);
+  const forced = drawn(act(riichi, { type: 'draw', tile: '9p' }));
+  assert.deepEqual(buttons(forced).slice(0, 1), ['Record: discards the 9 circles']);
+  assert.match(forced, /<button class="primary record-best[^"]*">Record: /);
+  // With another move beside it the adviser's word is waited for, a win among them.
+  assert.doesNotMatch(drawn(act(riichi, { type: 'draw', tile: '1z' })), /record-best/);
+  assert.doesNotMatch(drawn(act(start(0, '123m456p789s1123z'), { type: 'draw', tile: '4z' })), /record-best/);
+  // Nor is there one to record where nothing is asked.
+  assert.doesNotMatch(drawn(act(start(3, '123m456p789s1123z'), { type: 'discard', tile: '9m' })), /record-best/);
+});
+
+test('what records the suggested move comes before the advice, which is longer than a phone\'s screen', () => {
+  const source = readFileSync(new URL('../src/lib/GuidedPlay.svelte', import.meta.url), 'utf8');
+  const button = source.indexOf('>Record suggested move</button>');
+  assert.ok(button > 0 && button < source.indexOf('<AgentWeights '));
+});

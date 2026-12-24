@@ -71,6 +71,12 @@
       ...[...new Set(drawnHeld ? hand.filter((_, i) => i !== hand.lastIndexOf(drawnHeld)) : hand)].map(tile => ({ key: tile, words: tileWords(tile) }))]
     : (position.players[fixPlace]?.discards ?? []).map((discard, index) => ({ key: String(index),
       words: `${index + 1} · ${tileWords(discard.tile)}${discard.claimed ? ' · called' : ''}` })));
+  // The one legal move, where there is but one, as in riichi. It is recorded
+  // without waiting for the adviser, whose reading of the table comes in under it.
+  let only = $derived.by(() => {
+    if (state.stage !== 'decision') return null;
+    try { const open = choicesOf(position); return open.length === 1 ? open[0] : null; } catch { return null; }
+  });
   // What the player may declare that no agent advises: riichi under 1,000 points.
   let borrowed = $derived(analysis ? borrowedRiichi(JSON.parse(JSON.stringify(position)), choicesOf) : []);
   // Where everybody finished, by the engine's own arithmetic, as in Play and Watch.
@@ -292,9 +298,11 @@
         </details>{/if}
       {:else if state.stage === 'decision'}
         <p class="eyebrow">Agent advice</p><h3 tabindex="-1" bind:this={promptHeading}>{position.phase === 'call' ? `${WINDS[position.turn]} ${position.pending_kind === 'discard' ? 'discarded' : 'declared a kan of'} ${tileWords(position.pending)}` : 'What should you play?'}</h3>
+        <!-- What records the move comes before the advice, which is longer than a phone's screen. -->
+        {#if only}<button class="primary record-best" onclick={press => step({ type: 'choice', choice: only, choices: [only] }, press)}>Record: {only.label}</button>{/if}
         {#if busy}<p role="status">Your adviser is thinking…{download ? ` ${download}` : ''}</p>{/if}
-        {#if analysis}<AgentWeights {analysis} {dora} onchoose={choose} verb="Record" seats={others} disabled={busy || blocked} />
-          <button class="primary record-best" onclick={press => choose(analysis.choice, press, false)}>Record suggested move</button>
+        {#if analysis}{#if !only}<button class="primary record-best" onclick={press => choose(analysis.choice, press, false)}>Record suggested move</button>{/if}
+          <AgentWeights {analysis} {dora} onchoose={choose} verb="Record" seats={others} disabled={busy || blocked} />
           {#if borrowed.length}<details class="borrowed"><summary>Declare riichi on a borrowed bet</summary><div class="buttons">{#each borrowed as choice (choice.tile)}<button onclick={press => choose(choice, press)}>{choice.label}</button>{/each}</div></details>{/if}
         {:else if !busy}<!-- Asking again takes these two buttons from the page as a step does. --><button onclick={press => { void analyze(); void arrive(press); }}>Retry advice</button>
           {#if failure && isTrained(state.agent)}<button data-guided-club onclick={press => { if (edit(s => { s.agent = 'club'; })) void arrive(press); }}>Use Club as adviser</button>{/if}{/if}

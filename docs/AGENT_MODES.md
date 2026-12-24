@@ -315,7 +315,10 @@ starts with Trained, and **New guided game** keeps the adviser in use. When
 Trained advice cannot load, **Use Club as adviser** sits beside **Retry
 advice**.
 
-**Record suggested move** plays the suggestion. Another legal choice asks for
+**Record suggested move** plays the suggestion. It stands between the question
+and the advice, which is longer than a phone's screen. Where a single move is
+legal, as in riichi, the button names it ("Record: discards the 9 circles") and
+is there before the adviser has answered. Another legal choice asks for
 confirmation, and so does a press on a tile of the hand, which records its
 discard, or on the ringed one the advice, a riichi too. After a discard or
 pass, report other calls or choose **No other calls · continue**. Calls wait
