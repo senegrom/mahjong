@@ -838,6 +838,13 @@ test('a Why line\'s check counts a riichi as the tile it throws, the player\'s o
   assert.match(await said('5z'), /^Partly: .* If North had not declared riichi, it still does not choose yours: the white dragon 98\.0%, your 7 characters 0\.3%\.$/);
 });
 
+test('a score step is said "from" there on only where 16,000 points does it too, and "at" it where the search saw that it does not', async () => {
+  const table = async flips => (await scoreSearch(flips)).said.items.find(item => item.startsWith('The table: '));
+  const weights = 'your 6 circles 60.7%, the 3 bamboo 20.3%';
+  assert.equal(await table(gain => gain >= 5000 && gain <= 12000), `The table: at 5,000 points more: ${weights}.`);
+  assert.equal(await table(gain => gain >= 2000 || (gain <= -3000 && gain > -16000)), `The table: from 2,000 points more: ${weights}; at 3,000 points fewer: ${weights}.`);
+});
+
 test('a quad is named a kan of its tile, as the hand\'s list of decisions names it', () => {
   // The quads open at two decisions of Club-advised games: green dragons
   // added to a pon, and four green dragons held.

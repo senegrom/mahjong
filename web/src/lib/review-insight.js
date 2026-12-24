@@ -702,7 +702,9 @@ export async function whatWouldChangeItsMind({ position, played, preferred, weig
       tried++;
       if (step.flips) [high, atHigh] = [middle, step]; else low = middle;
     }
-    thresholds.push({ ...atHigh, label: sign > 0 ? 'ahead' : 'behind', at: high, tried });
+    // Trained AI's answers go up and down with the score: the step holds from
+    // there on, as far as was asked, only where the largest does it too.
+    thresholds.push({ ...atHigh, label: sign > 0 ? 'ahead' : 'behind', at: high, tried, beyond: Boolean(steps[1]?.flips) });
   }
 
   // Pairs of the eight changes nearest to flipping it, only when no single
@@ -759,12 +761,13 @@ function weightsAfter(change, A, P) {
 const byMargin = (x, y) => y.margin - x.margin;
 
 /** The table's line, or null where nothing at the table flips the choice:
- * the smallest score step found either way, everyone level, and the round
+ * the smallest score step found either way, "from" it where 16,000 points
+ * does it too and "at" it where not, everyone level, and the round
  * that does it most. A step found past 8,000 points is said with the rest:
  * it is one change, if a large one, and the line of what moved nothing
  * leaves the score out once any step has moved it. */
 function tableSaid(one, thresholds, A, P) {
-  const parts = thresholds.map(step => `from ${points(Math.abs(step.at))} points ${step.at > 0 ? 'more' : 'fewer'}: ${weightsAfter(step, A, P)}`);
+  const parts = thresholds.map(step => `${step.beyond ? 'from' : 'at'} ${points(Math.abs(step.at))} points ${step.at > 0 ? 'more' : 'fewer'}: ${weightsAfter(step, A, P)}`);
   const level = one.find(change => change.family === 'scores' && change.param == null && change.flips);
   if (level) parts.push(`if ${level.words}: ${weightsAfter(level, A, P)}`);
   const [round] = one.filter(change => change.family === 'round' && change.flips).sort(byMargin);
