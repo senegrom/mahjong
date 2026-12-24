@@ -1209,15 +1209,12 @@ third of it. **Previous** and **Next** go to the decision the filter keeps
 before or after the one on show, across hands, from wherever the one on show
 is, the filter's or not; they are named for the filter ("Next flagged
 decision", "Next decision where Trained AI differed", "Next decision") and
-disabled where the filter keeps nothing further on. Of a hand not reviewed, as
-none ever is without the network, no decision is known to be flagged or to
-differ, so from one of those, and until any hand is reviewed, they go through
-every one, whatever the filter, and are named so. While the hand on show is
-being reviewed, the flagged and the differing decisions hold nothing of it yet,
-so Next waits for its answers rather than passing over them: it is said to be
-disabled and drawn so, but keeps focus (`aria-disabled`), so that a player who
-tabbed to it is still on it when the answers arrive, not moved to Previous; All
-steps through it at once. Beside them is the place ("East 1 · decision 3 of 7",
+disabled where the filter keeps nothing further on. Of a hand not reviewed yet,
+under review or not, as none ever is without the network, no decision is known
+to be flagged or to differ, so from one of those they go through every one,
+whatever the filter, and are named so: Next steps through the hand just played
+as the review opens, and by the filter from where the player is once the hand
+is answered. Beside them is the place ("East 1 · decision 3 of 7",
 "East 1 · 3 of 7" up to 480 pixels wide). With "Keyboard shortcuts in your
 hand" on, and not on a touch screen, as play's keys are, ← and → step as
 Previous and Next do, Shift+← and Shift+→ go to the hand before or after, at
@@ -1367,7 +1364,7 @@ review with the shipped network (its batches, the final hand asked about first
 and opened on, its flags hand by hand in the order played, Trained AI's move on
 show in the list, the step bar, the hand and the view, Previous and Next across
 hands by keyboard, focus handed on at either end and as a control goes, Next
-keeping focus while it waits for a hand's answers, the keys and where they are
+going on through a hand under review and keeping focus, the keys and where they are
 left alone, a hand entered by Shift and an arrow or by its name at its first
 decision the filter keeps, and the trend, every hand face up at every step of a
 hand at desktop, tablet and phone sizes, the step bar on the screen as the

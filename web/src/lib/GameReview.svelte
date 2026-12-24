@@ -146,10 +146,10 @@
   let shown = $derived(at ? status.hands[at.hand] : null);
   let current = $derived(shown?.decisions?.[at.step] ?? null);
   // What Previous and Next step through: what the filter keeps. Of a hand not
-  // reviewed no decision is known to be flagged or to differ, and without the
-  // network none ever is, so from one of those, and while no hand is
-  // reviewed, they go through every one.
-  let stepping = $derived(decisions.length && shown?.status !== 'waiting' ? filter : 'every');
+  // reviewed yet, under review or not, no decision is known to be flagged or
+  // to differ, and without the network none ever is, so from one of those
+  // they go through every one, and nothing waits for its answers.
+  let stepping = $derived(shown?.status === 'done' ? filter : 'every');
   let list = $derived(playlist(status.hands, stepping));
   // Where the review lands is kept as the player's place, so that nothing but
   // the player moves it on: not the hands reviewed later, nor another filter.
@@ -157,13 +157,9 @@
     if (at && at !== place) place = { hand: at.hand, step: at.step };
   });
   // Previous and Next go to the decision the filter keeps before or after
-  // the one on show, across hands, wherever the one on show is. A hand being
-  // reviewed holds no decision the flagged or the differing ones keep until
-  // its answers arrive, so Next waits for them there, rather than passing
-  // over decisions about to be kept; every decision is held already.
+  // the one on show, across hands, wherever the one on show is.
   let previous = $derived(at ? neighbour(list, at, -1) : null);
-  let waiting = $derived(Boolean(at) && shown.status === 'reviewing' && stepping !== 'every');
-  let next = $derived(!at || waiting ? null : neighbour(list, at, 1));
+  let next = $derived(at ? neighbour(list, at, 1) : null);
   // What the player has revealed of the decision on show, and what it keeps
   // back from them now (hiddenAt): Trained AI's move, the other players'
   // tiles, both or neither. A decision never holds Next back, however much
@@ -406,7 +402,7 @@
          top of the screen while the rest of the stage is scrolled under it. -->
     <div class="stage" data-stage style:--steps-height={barHeight ? `${barHeight}px` : undefined}>
       {#if at}
-        <ReviewStepBar hand={shown} step={at.step} decision={current} {previous} {next} {waiting} filter={stepping} {hints} moveHidden={hidden.move}
+        <ReviewStepBar hand={shown} step={at.step} decision={current} {previous} {next} filter={stepping} {hints} moveHidden={hidden.move}
           tilesHidden={hidden.tiles} hiding={hideMove || hideTiles} {pick} onstep={go} onreveal={byKeyboard => revealHere(null, byKeyboard)}
           bind:height={barHeight} />
       {/if}
