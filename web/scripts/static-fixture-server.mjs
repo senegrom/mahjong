@@ -5,7 +5,7 @@ import { extname, resolve, sep } from 'node:path';
 const types = {
   '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript',
   '.css': 'text/css', '.svg': 'image/svg+xml', '.webp': 'image/webp',
-  '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json',
+  '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8',
   '.webmanifest': 'application/manifest+json', '.wasm': 'application/wasm',
 };
 

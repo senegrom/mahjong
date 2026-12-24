@@ -1,7 +1,7 @@
 Riichi: mahjong in the browser
 https://senegrom.github.io/mahjong/
 
-Copyright (C) 2026 [NAME: Carl's word is awaited]
+Copyright (C) 2026 senegrom
 
 This program is free software: you can redistribute it and/or modify it under
 the terms of the GNU Affero General Public License as published by the Free
@@ -22,7 +22,8 @@ what was changed.
 
 Trained AI's networks go on from mortal_298k.pth by VoidShine
 (https://huggingface.co/VoidShine/mortal-298k, AGPL-3.0). This project has
-trained them further since September 2026 [LICENCE OF THE NETWORKS: Carl's word is awaited].
+trained them further since September 2026. They come under the same
+licence, AGPL-3.0.
 
 After the licence follow the notices of the other work inside the game:
   - Mahjong hand search inside Mortal, after mahjong-cpp by nekobean: GPL-3.0

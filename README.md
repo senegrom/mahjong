@@ -92,6 +92,6 @@ The GNU AGPL, version 3 or later: see [LICENSE](LICENSE), the vendored engine
 notices, and the asset licences. The engine contains Mortal by Equim, and the
 Trained networks go on from
 [mortal_298k.pth by VoidShine](https://huggingface.co/VoidShine/mortal-298k),
-AGPL-3.0, trained further by this project since September 2026. What the site
-hands out with the game is in
+AGPL-3.0, trained further by this project since September 2026, and come under
+the same licence. What the site hands out with the game is in
 [web/public/LICENSE.txt](web/public/LICENSE.txt).
