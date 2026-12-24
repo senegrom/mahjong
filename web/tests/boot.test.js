@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 
 const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-const script = page.match(/<script>([\s\S]*?)<\/script>/)[1];
+const script = page.split('<script>')[1].split('</script>')[0];
 
 /** The shell's own script on a page as small as it needs, its clock moved by hand. */
 function shell({ registration = null } = {}) {
