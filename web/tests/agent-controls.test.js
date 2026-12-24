@@ -321,6 +321,11 @@ test('a guided game keeps its record raw, and nothing on the page writes into it
   const written = find(ast, node => (node.type === 'AssignmentExpression' && inRecord(node.left))
     || (node.type === 'UpdateExpression' && inRecord(node.argument)) || (node.type === 'BindDirective' && inRecord(node.expression)));
   assert.equal(written && source.slice(written.start, written.end), null);
+  // A settled result compares the yaku asked about with the record's own: in
+  // tracked state it would be a wrapped copy, and its words would never open.
+  const result = component('../src/lib/GuidedResult.svelte'), asked = find(result.ast.instance, node => node.type === 'VariableDeclarator' && node.id.name === 'asking');
+  assert.match(result.source, /asking\?\.yaku === yaku/);
+  assert.equal(result.source.slice(asked.init.callee.start, asked.init.callee.end), '$state.raw');
 });
 
 test("a guided step hands focus on to the next prompt's heading, and a refused one leaves it where it was pressed", async () => {

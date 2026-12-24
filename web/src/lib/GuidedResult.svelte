@@ -84,8 +84,10 @@
     await tick();
     answer?.scrollIntoView({ block: 'nearest' });
   }
-  // Which yaku the reader is asking about, and the tiles that make it.
-  let asking = $state(null);
+  // Which yaku the reader is asking about, and the tiles that make it. Kept
+  // raw: it is compared with the very yaku drawn (`showing`), and wrapped by
+  // `$state` it is another object than the one in the guide's raw record.
+  let asking = $state.raw(null);
   let shape = $derived(asking ? new Set(tilesFor(asking.yaku, asking.win)) : null);
   const handOf = winner => ({ hand: winner.hand, winning_tile: winner.winning_tile,
     scoring: winner.scoring, melds: viewMelds(p.players[winner.seat]) });
