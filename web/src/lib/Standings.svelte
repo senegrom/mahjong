@@ -182,11 +182,12 @@
   /* Keep all five columns visible on phones; scrolling the whole panel hid
      the result column even when the document itself had no overflow. A column
      takes the room its longest number needs, and larger text stops growing
-     where the five would no longer fit: a digit cut off is another amount. */
+     where the five would no longer fit, in a wide font such as Verdana or
+     DejaVu Sans too: a digit cut off is another amount. */
   @media (max-width: 600px) {
     .standings { padding: 12px 10px; container-type: inline-size; }
-    table { width: 100%; max-width: 100%; font-size: .82rem; font-size: min(.82rem, 5.9cqi); }
-    th { font-size: .62rem; font-size: min(.62rem, 4.4cqi); letter-spacing: .02em; }
+    table { width: 100%; max-width: 100%; font-size: .82rem; font-size: min(.82rem, 4.7cqi); }
+    th { font-size: .62rem; font-size: min(.62rem, 3.8cqi); letter-spacing: .02em; }
     th, td { padding-right: 4px; }
     th:last-child, td:last-child { padding-right: 0; }
     .number { min-width: 0; white-space: nowrap; }
