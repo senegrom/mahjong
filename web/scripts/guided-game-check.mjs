@@ -282,10 +282,16 @@ try {
     await page.waitForFunction(() => document.querySelector('.correct [role="alert"]')?.textContent === 'It is already that tile');
     assert.equal(await page.$eval('.guide-prompt .failure', el => el.textContent), refusal);
     // Undone back past East's only discard, Where is the hand again, not a
-    // blank seat that has no discards left, and Which is chosen afresh.
+    // blank seat that has no discards left, and Which is chosen afresh. The
+    // refusal goes with another choice, and so does the next with an Undo.
     const where = '[aria-label="Where the tile to correct is"]', which = '[aria-label="The tile to correct"]';
     await page.select(where, '0'); await page.select(which, '0');
-    for (let i = 0; i < 3; i++) await button(page, 'Undo last step');
+    await page.waitForFunction(() => !document.querySelector('.correct [role="alert"]'));
+    await page.click('.correct .palette button[data-tile="9m"]');
+    await page.waitForSelector('.correct [role="alert"]');
+    await button(page, 'Undo last step');
+    await page.waitForFunction(() => !document.querySelector('.correct [role="alert"]'));
+    for (let i = 0; i < 2; i++) await button(page, 'Undo last step');
     await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).game.state.position.players[0].discards.length === 0, {}, GUIDED_KEY);
     await page.waitForFunction(where => document.querySelector(where).value === 'hand', {}, where);
     assert.deepEqual(await page.$eval(where, el => [el.selectedIndex, el.selectedOptions[0]?.textContent]), [0, 'Your hand']);

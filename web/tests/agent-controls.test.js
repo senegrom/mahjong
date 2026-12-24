@@ -390,6 +390,29 @@ test("the guide brings a refusal, and a settlement's answer, into view: each com
   }
 });
 
+test('a refused correction is said by the guide, and goes with a step, an Undo or another choice', async () => {
+  const { source, ast } = component('../src/lib/GuidedPlay.svelte'), at = node => source.slice(node.start, node.end);
+  const written = name => at(find(ast.instance, node => node.type === 'FunctionDeclaration' && node.id?.name === name));
+  const shown = [], state = { blocked: false, fixPlace: 1, fixWhich: '', fixChii: null, fixRefusal: null, fixLine: { scrollIntoView(how) { shown.push(how.block); } },
+    position: { indicators: [], players: [{}, { discards: [{ tile: '9m' }] }] }, game: { log: ['one', 'two'] }, snapshot: () => state.game, validate: null, settle_physical: null,
+    choicesOf: null, tick: async () => {}, guidedEvent() { throw new Error('Undo to enter the discard on offer again'); } };
+  const context = vm.createContext(state), correct = vm.runInContext(`${written('refuseFix')}\n${written('correct')}\ncorrect`, context);
+  const settled = () => new Promise(resolve => setImmediate(resolve)), said = () => state.fixRefusal && [state.fixRefusal.at, state.fixRefusal.words];
+  // The palette is told nothing: its own line stayed until it was pressed again.
+  assert.equal(correct('9p'), undefined); await settled();
+  assert.deepEqual(said(), ['tile', 'Choose the tile to correct first']);
+  state.fixWhich = '0'; correct('9p'); await settled();
+  assert.deepEqual([said(), shown], [['tile', 'Undo to enter the discard on offer again'], ['nearest', 'nearest']]);
+  // What it hangs on: the steps taken, Where and Which.
+  const key = find(ast.instance, node => node.type === 'VariableDeclarator' && node.id.name === 'fixKey').init.arguments[0];
+  const now = () => vm.runInContext(at(key), context), first = now();
+  state.game = { log: ['one'] }; const undone = now(); state.fixPlace = 'hand'; const place = now(); state.fixWhich = '1m';
+  assert.equal(new Set([first, undone, place, now()]).size, 4);
+  const clears = find(ast.instance, node => node.type === 'CallExpression' && node.callee?.name === '$effect' && at(node).includes('fixKey')).arguments[0];
+  vm.runInContext(`let fixKey = ''; (${at(clears)})()`, context);
+  assert.equal(state.fixRefusal, null);
+});
+
 /** The page's own effect that restores the saved match as Play is first
  * entered, from its source, run on a stand-in for the page's state: what it
  * calls goes to `calls`, and `values` replaces or adds to the state. */

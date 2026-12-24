@@ -192,31 +192,38 @@
     if (player?.discards[Number(fixWhich)]?.riichi) return true;
     return player?.riichi === 'none' && !player.melds.some(set => set.kind !== 'concealed-kan') ? false : null;
   });
-  let fixNote = $state(''), fixSelect = $state(null);
+  // Why a correction was refused, said beside what was pressed (`at`), the
+  // riichi's button or the palette: the prompt's own line is a screen above
+  // the remembered table, and a refusal already in it stays. It goes with a
+  // step, an Undo or another choice, when what it asks for has been done.
+  let fixRefusal = $state(null), fixLine = $state(null), fixSelect = $state(null);
+  let fixKey = $derived(`${game.log.length} ${fixPlace} ${fixWhich}`);
+  $effect(() => { void fixKey; fixRefusal = null; });
+  async function refuseFix(error, at) {
+    fixRefusal = { at, words: error.message ?? String(error) };
+    await tick();
+    fixLine?.scrollIntoView({ block: 'nearest' });
+  }
   function correctRiichi() {
     if (blocked || fixRiichi === null) return;
     try {
       game = guidedEvent(snapshot(), { type: 'correct', seat: fixPlace, index: Number(fixWhich), riichi: !fixRiichi }, validate, settle_physical, choicesOf);
-      fixWhich = ''; fixNote = ''; fixSelect?.focus({ preventScroll: true });
-    } catch (error) { fixNote = error.message ?? String(error); }
+      fixWhich = ''; fixSelect?.focus({ preventScroll: true });
+    } catch (error) { void refuseFix(error, 'riichi'); }
   }
-  // A correction the table refuses is thrown back to the palette that was
-  // pressed, which says it there (TileEntry): the prompt's own line is a
-  // screen above the remembered table. Focus stays on the palette, which the
-  // correction leaves in place.
-  // It goes to the table without act(), whose line is the prompt's: a
-  // prompt's refusal already on screen stays there, and this one is not put
-  // in its place.
+  // Focus stays on the palette, which the correction leaves in place.
   function correct(tile) {
     if (blocked) return;
-    if (fixWhich === '') throw new Error('Choose the tile to correct first');
     const which = Number(fixWhich), event = fixPlace === 'hand'
       ? fixWhich === 'drawn' ? { type: 'correct', from: position.drawn, tile, drawn: true } : { type: 'correct', from: fixWhich, tile }
       : fixPlace === 'dora' ? { type: 'correct', indicator: which, from: position.indicators[which], tile }
       : fixChii !== null ? { type: 'correct', seat: fixChii, set: which, from: position.players[fixChii]?.melds[which]?.tile, tile }
       : { type: 'correct', seat: fixPlace, index: which, from: position.players[fixPlace]?.discards[which]?.tile, tile };
-    game = guidedEvent(snapshot(), event, validate, settle_physical, choicesOf);
-    fixWhich = '';
+    try {
+      if (fixWhich === '') throw new Error('Choose the tile to correct first');
+      game = guidedEvent(snapshot(), event, validate, settle_physical, choicesOf);
+      fixWhich = '';
+    } catch (error) { void refuseFix(error, 'tile'); }
   }
   // A step or Undo can take away what Where and Which have chosen: a seat's
   // last discard, or the draw. Where goes back to the hand and Which to
@@ -366,14 +373,16 @@
                 {#each position.players as player, i (i)}{#if player.discards.length}<option value={i}>{WINDS[i]} discards</option>{/if}{/each}
                 {#each position.players as player, i (i)}{#if player.melds.some(set => set.kind === 'chii')}<option value={`chii-${i}`}>{WINDS[i]} chii</option>{/if}{/each}
               </select></label>
-              <label class="wide">Which<select aria-label="The tile to correct" bind:value={fixWhich} bind:this={fixSelect} onchange={() => fixNote = ''}>
+              <label class="wide">Which<select aria-label="The tile to correct" bind:value={fixWhich} bind:this={fixSelect}>
                 <option value="">Choose tile</option>
                 {#each fixTiles as entry (entry.key)}<option value={entry.key}>{entry.words}</option>{/each}
               </select></label>
             </div>
             {#if fixRiichi !== null}<button onclick={correctRiichi} disabled={blocked}>{fixRiichi ? 'It was no riichi' : 'Riichi was declared with it'}</button>{/if}
-            {#if fixNote}<p class="failure" role="alert">{fixNote}</p>{/if}
+            {#snippet refused(at)}{#if fixRefusal?.at === at}<p class="failure" role="alert" bind:this={fixLine}>{fixRefusal.words}</p>{/if}{/snippet}
+            {@render refused('riichi')}
             <TileEntry label={fixChii === null ? 'The tile it really is' : 'Its lowest tile'} onadd={correct} />
+            {@render refused('tile')}
           </details>
         {/if}
       </details>
