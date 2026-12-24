@@ -160,8 +160,10 @@ async function drain() {
         // The page discards it, even if this particular request was cancelled.
         failed = true;
         queued.clear();
-        self.postMessage({ id, error: told(error),
-          ...(isMemoryError(error) && runtimeMemory?.failure
+        const refused = isMemoryError(error) && Boolean(runtimeMemory?.failure);
+        self.postMessage({ id, error: refused || /out of memory|allocat/i.test(String(error?.message ?? error))
+          ? 'This device has too little free memory for Trained AI.' : told(error),
+          ...(refused
             ? { memory: { ...runtimeMemory.failure, limitMiB: runtimeMemory.limitMiB } } : {}),
         });
         break;

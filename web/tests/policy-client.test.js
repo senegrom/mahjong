@@ -47,7 +47,8 @@ test('a page closed while the network started leaves the next start to the playe
   class Worker { constructor() { workers.push(this); } postMessage(message) { this.asked = message; } terminate() {} }
   const ask = api => api.analyzePolicy(new Float32Array(34), [1]), answer = () => workers.at(-1).onmessage({ data: { id: workers.at(-1).asked.id, action: 0 } });
   // Closed by the phone: nothing of the page runs again.
-  void ask(policy({ Worker, localStorage })).catch(() => {}); await setImmediate();
+  const closed = policy({ Worker, localStorage }); t.after(() => closed.resetPolicy());
+  void ask(closed).catch(() => {}); await setImmediate();
   assert.equal(workers.length, 1); assert.equal(held.size, 1);
   const next = policy({ Worker, localStorage }); t.after(() => next.resetPolicy());
   await assert.rejects(ask(next), /^Error: This page closed while Trained AI was starting\.$/);

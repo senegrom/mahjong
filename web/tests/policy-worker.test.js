@@ -206,7 +206,7 @@ test('a runtime that cannot be fetched is told in the page\'s words, whichever o
   }
   // Any other failure keeps its own words, without the name every error has.
   for (const [failure, said] of [[{ networkError: new Error('No connection to the network\'s server.') }, 'No connection to the network\'s server.'],
-    [{ runError: true }, 'RangeError: Out of memory']]) {
+    [{ runError: true }, 'This device has too little free memory for Trained AI.']]) {
     const h = harness(failure);
     await h.send(1);
     assert.equal(h.messages.find(message => message.error).error, said);
