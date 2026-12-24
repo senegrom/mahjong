@@ -1555,10 +1555,10 @@ try {
     assert.deepEqual(page.errors, []);
   });
 
-  await cases.check("on a slow device the list opens by itself once, offering each hand still to review, and the review's lists stay as the player leaves them: the list as the review goes on, a hand's events across a step with none and across hands, and the trend", async () => {
+  await cases.check("on a slow device the list opens by itself at the first hold, offering each hand still to review, and the review's lists stay as the player leaves them: the list as the review goes on, a hand's events across a step with none and across hands, and the trend", async () => {
     // Each batch reaches the worker four and a half seconds late, over half a
     // second a position: a device slow enough to hold after each hand, for
-    // which the list opens. A game reviewed before this one gives the trend a
+    // which the list opens, and not before. A game reviewed before this one gives the trend a
     // table of games. A tablet's width, where the list is folded above the
     // decision.
     const page = await openPage(800, 1280, { answerDelay: 4500,
@@ -1572,8 +1572,14 @@ try {
     };
     const list = 'details[data-review-index]', trendTile = '[data-game-review] details[data-trend]';
     await page.click('.standings [data-review-game]');
+    await page.waitForSelector(list);
+    // Whether it was open at any time while the hand was under review.
+    await page.$eval(list, details => { window.openedEarly = false; details.addEventListener('toggle', () => {
+      if (details.open && !document.querySelector('[data-game-review] [data-next-hand]')) window.openedEarly = true; }); });
     await page.waitForSelector('[data-game-review] [data-next-hand]', { timeout: 300000 });
-    assert.equal(await page.$eval(list, details => details.open), true, 'the list opens for the hold');
+    await page.waitForFunction(selector => document.querySelector(selector).open, { timeout: 5000 }, list)
+      .catch(() => assert.fail('the list opens for the hold'));
+    assert.equal(await page.evaluate(() => window.openedEarly), false, 'and not before it');
     // Each hand not reviewed yet offers to be reviewed next, in its header.
     const offered = await page.$$eval('[data-review-index] [data-review-hand]', buttons => buttons.map(button => button.getAttribute('aria-label')));
     assert.ok(offered.length && offered.every(label => /^Review: \w+ \d/.test(label)), offered.join(', '));

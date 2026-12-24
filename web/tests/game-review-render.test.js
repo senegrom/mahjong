@@ -342,6 +342,12 @@ test('a slow device that held after a hand offers the next hand or the rest, wit
   assert.equal(buttonSaid(html, 'data-next-hand'), 'Review next hand');
   assert.equal(buttonSaid(html, 'data-rest'), 'Review the rest');
   assert.match(html, /<details class="list[^"]*" data-review-index="" open="">/, 'the hands are open to choose from');
+  // Only a hold opens it: under review, or with the hand just played the last
+  // to review, a slow device's list is folded as any other's.
+  for (const busy of [true, false]) {
+    assert.match(page({ review: review({ busy, slow: true, positionMs: 700, decisionMs: 800, hands: [done(0), done(1), hand(2, { status: busy ? 'reviewing' : 'waiting', done: 0 })] }) }),
+      /<details class="list[^"]*" data-review-index="">/, busy ? 'under review' : 'stopped');
+  }
   assert.match(html, /data-review-hand="1"[^>]*aria-label="Review: East 2"/);
   // A hold whose time a decision is gone, the review's batches having moved
   // to the graphics card or back since it was measured, says how far the

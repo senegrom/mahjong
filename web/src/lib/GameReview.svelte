@@ -59,7 +59,7 @@
 
   const read = owner => ({
     hands: owner.hands.map(hand => ({ ...hand })), busy: owner.busy, failure: owner.failure, held: owner.held,
-    slow: owner.slow, estimate: owner.estimate, complete: owner.complete, requested: owner.requested,
+    estimate: owner.estimate, complete: owner.complete, requested: owner.requested,
     positionMs: owner.positionMs, decisionMs: owner.decisionMs, over: owner.over,
   });
   // The review tells this screen when it changes; the screen reads it again.
@@ -82,16 +82,18 @@
   // they leave it across steps and hands. The states are held here rather
   // than set on the lists from the review's: the page sets that afresh at
   // each hand reviewed, which would undo what the player did. The list
-  // starts folded, the decision taking the screen; a slow device holds after
-  // each hand, and the list then offers any hand to review next, so it opens
-  // by itself once, when the review turns out slow.
-  let listOpen = $state(untrack(() => status.slow && !status.complete));
+  // starts folded, the decision taking the screen; a slow device's review
+  // holds after a hand, and the list then offers any hand to review next, so
+  // it opens by itself at the first hold. Not where the device is only slow:
+  // a player who reviews hand by hand never meets a hold, and found the list
+  // open over the decision each time.
+  let listOpen = $state(untrack(() => status.held && !status.complete));
   let trendOpen = $state(false);
   let gamesOpen = $state(false);
-  let openedForSlow = untrack(() => listOpen);
+  let openedForHold = untrack(() => listOpen);
   $effect(() => {
-    if (openedForSlow || !status.slow || status.complete) return;
-    openedForSlow = true;
+    if (openedForHold || !status.held || status.complete) return;
+    openedForHold = true;
     listOpen = true;
   });
 
