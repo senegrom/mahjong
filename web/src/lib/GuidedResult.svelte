@@ -191,6 +191,14 @@
   .yaku-name:focus-visible { outline: 2px solid var(--gold, #d8a12a); outline-offset: 2px; border-radius: 4px; }
   .yaku-note { margin: 2px 0 6px; font-size: .85rem; line-height: 1.35; opacity: .9; }
   .yaku-note .lit { display: block; opacity: .7; font-size: .8rem; }
+  /* Under a mouse the words lie over what is below them, as in Play's result
+     (ScoreScreen): in the page they pushed the points and the button under
+     them down, and back, at every name the mouse passed. */
+  @media not all and (pointer: coarse) {
+    .yaku li { position: relative; }
+    .yaku-note { position: absolute; z-index: 3; top: calc(100% + 2px); left: 0; right: 0; margin: 0; padding: 8px 10px; border: 1px solid rgba(216,161,42,.45);
+      border-radius: 8px; background: var(--felt-deep); box-shadow: 0 8px 24px rgba(0,0,0,.4); opacity: 1; pointer-events: none; }
+  }
 
   .guided-result, article { display: grid; gap: 12px; min-width: 0; }
   h4, p, ul { margin: 0; }

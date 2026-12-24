@@ -537,6 +537,12 @@ try {
     const paid = (await saved(page)).state;
     assert.deepEqual(paid.settlement.deltas, [-1300,0,0,1300]);
     assert.deepEqual(paid.position.players.map(p => p.score), [28700,30000,30000,31300]);
+    // Pointing at a yaku moves nothing: its words lie over what is below it.
+    const place = () => page.$eval('.guided-result .primary', el => el.getBoundingClientRect().top + scrollY), rest = await place();
+    for (const name of await page.$$('.guided-result .yaku-name')) {
+      await name.hover(); await page.waitForSelector('.guided-result .yaku-note');
+      assert.equal(await place(), rest, 'Next hand stays where it was');
+    }
     await page.reload({ waitUntil: 'networkidle0' }); await stage(page, 'over');
     await page.waitForSelector('.guided-controls:not(:disabled)');
     assert.deepEqual((await saved(page)).state, paid, 'reload verifies without paying twice');
