@@ -356,6 +356,40 @@ test("a guided step hands focus on to the next prompt's heading, and a refused o
     (guided.source.match(/<h3[ >]/g) ?? []).length, 'every prompt heading can take focus');
 });
 
+test("the guide brings a refusal, and a settlement's answer, into view: each comes below what was pressed", async () => {
+  const run = (path, names, state) => {
+    const { source, ast } = component(path), context = vm.createContext(state);
+    return vm.runInContext(`${names.map(name => {
+      const written = find(ast.instance, node => node.type === 'FunctionDeclaration' && node.id?.name === name);
+      return source.slice(written.start, written.end);
+    }).join('\n')}\n({ ${names.join(', ')} })`, context);
+  };
+  const line = shown => ({ scrollIntoView(how) { shown.push(how.block); } });
+  // A refused table event, and a refused entry in the starting hand, which is no event.
+  const shown = [], state = { blocked: false, failure: '', failureLine: null, game: null, snapshot: () => ({}), validate: null, settle_physical: null, choicesOf: null,
+    refusal: 'All four copies', guidedEvent() { if (state.refusal) throw new Error(state.refusal); return 'taken'; },
+    editGuided() { throw new Error('A fifth copy'); }, tick: async () => { if (state.failure) state.failureLine = line(shown); } };
+  const { act, edit } = run('../src/lib/GuidedPlay.svelte', ['refuse', 'act', 'edit'], state), settled = () => new Promise(resolve => setImmediate(resolve));
+  assert.equal(act({}), false); await settled();
+  assert.deepEqual([state.failure, shown], ['All four copies', ['nearest']]);
+  assert.equal(edit(() => {}), false); await settled();
+  assert.deepEqual([state.failure, shown], ['A fifth copy', ['nearest', 'nearest']]);
+  state.refusal = ''; assert.equal(act({}), true); await settled();
+  assert.deepEqual([state.game, state.failure, shown.length], ['taken', '', 2], 'a step that is taken moves to its own prompt');
+  // Calculate hand settlement: the preview's heading, or why there is none.
+  const answers = [], result = { ending: {}, inputKey: '{}', preview: null, failure: '', answer: null, JSON,
+    settle_physical() { if (!result.legal) throw new Error('This is not a legal ron'); return 'the settlement'; },
+    tick: async () => { result.answer = line(answers); } };
+  const { calculate } = run('../src/lib/GuidedResult.svelte', ['calculate'], result);
+  await calculate();
+  assert.deepEqual([result.failure, result.preview, answers], ['This is not a legal ron', null, ['nearest']]);
+  result.legal = true; await calculate();
+  assert.deepEqual([result.failure, result.preview, answers], ['', 'the settlement', ['nearest', 'nearest']]);
+  for (const [path, held, count] of [['../src/lib/GuidedPlay.svelte', 'failureLine', 1], ['../src/lib/GuidedResult.svelte', 'answer', 2]]) {
+    assert.equal(component(path).source.split(`bind:this={${held}}`).length - 1, count, path);
+  }
+});
+
 /** The page's own effect that restores the saved match as Play is first
  * entered, from its source, run on a stand-in for the page's state: what it
  * calls goes to `calls`, and `values` replaces or adds to the state. */

@@ -116,12 +116,21 @@
     void promptKey;
     untrack(() => { discardRiichi = false; discardDrawn = false; caller = -1; callTile = ''; });
   });
+  // Why a press was refused, said after the prompt's palette, which on a phone
+  // is a screen below the tile that was pressed: the page moves by as little
+  // as shows it, or the press looks as if it had done nothing.
+  let failureLine = $state(null);
+  async function refuse(error) {
+    failure = error.message ?? String(error);
+    await tick();
+    failureLine?.scrollIntoView({ block: 'nearest' });
+  }
   // Whether the change was taken. A refused one is said in the prompt's own
   // line, so a tile entry keeps what was typed for it to be corrected.
   function edit(change) {
     if (blocked) return false;
     try { game = editGuided(snapshot(), change); failure = ''; return true; }
-    catch (error) { failure = error.message ?? String(error); return false; }
+    catch (error) { void refuse(error); return false; }
   }
   function validate(p) { analysisOf(PhysicalAnalysis, p).free(); }
   // The engine's choices at a position: a corrected tile's furiten is judged
@@ -133,7 +142,7 @@
   function act(event) {
     if (blocked) return false;
     try { game = guidedEvent(snapshot(), event, validate, settle_physical, choicesOf); failure = ''; return true; }
-    catch (error) { failure = error.message ?? String(error); return false; }
+    catch (error) { void refuse(error); return false; }
   }
   // The prompt's heading, which says what the guide asks now. Each step draws
   // the next prompt in place of the one that was pressed, and the control that
@@ -149,7 +158,7 @@
   }
   /** One table event from a press: whether it was taken, and focus then on
    * the prompt it leads to. A refused one leaves focus where it was pressed,
-   * beside the line that says why. */
+   * and brings the line that says why into view (refuse). */
   function step(event) {
     const taken = act(event);
     if (taken) void arrive();
@@ -337,7 +346,7 @@
       {:else if state.stage === 'finished'}
         <Standings {standings} again="New guided game" onagain={restartFromStandings} bind:heading={promptHeading} />
       {/if}
-      {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
+      {#if failure}<p class="failure" role="alert" bind:this={failureLine}>{failure}</p>{/if}
     </div>
     {#if !['setup', 'hand', 'dora', 'over', 'finished'].includes(state.stage)}
       <details class="end-hand"><summary>Someone won / hand ended</summary><div class="fields"><label class="wide">Result<select bind:value={resultKind}><option>Tsumo</option><option>Ron</option><option>Exhaustive draw</option><option>Other hand end</option></select></label><label>Winner<select bind:value={resultSeat}>{#each WINDS as wind, index (wind)}<option value={index}>{wind}</option>{/each}</select></label></div><button onclick={finish}>Record hand result</button></details>
@@ -384,9 +393,9 @@
      the top of the screen (AppSettings), as the standings' heading lands. */
   h3:focus { outline: none; }
   h3:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
-  h3 { scroll-margin: 8px 0; }
+  h3, .failure { scroll-margin: 8px 0; }
   @media (max-width: 760.98px), (min-width: 640px) and (max-height: 500.98px) and (orientation: landscape) {
-    h3 { scroll-margin-top: 72px; }
+    h3, .failure { scroll-margin-top: 72px; }
   }
   /* A heading under the prompt's, or, at the end, under the standings'. */
   .seat-name { margin: 0 0 10px; font-size: .88rem; } .seat-name span { font-weight: 400; font-size: .78rem; }

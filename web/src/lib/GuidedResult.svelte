@@ -1,5 +1,5 @@
 <script>
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { settle_physical } from '../wasm/riichi.js';
   import { WINDS, tileWords } from './tiles.js';
   import { endsGame, viewMelds } from './guided-game.js';
@@ -68,9 +68,14 @@
   // with them as it is read back.
   const fuWords = reason => reason.replace(/\b[1-9][mpsz]$/, code => tileWords(code));
   $effect(() => { inputKey; preview = null; failure = ''; });
-  function calculate() {
+  // The settlement or the refusal comes under the button, which may be the
+  // last thing on the screen: the page moves by as little as shows which.
+  let answer = $state(null);
+  async function calculate() {
     try { preview = settle_physical(JSON.parse(JSON.stringify(ending)), JSON.parse(inputKey)); failure = ''; }
     catch (error) { failure = error.message ?? String(error); preview = null; }
+    await tick();
+    answer?.scrollIntoView({ block: 'nearest' });
   }
   // Which yaku the reader is asking about, and the tiles that make it.
   let asking = $state(null);
@@ -118,11 +123,11 @@
     {/if}
     <button class="primary" onclick={calculate}>Calculate hand settlement</button>
     {#if onmanual}<button onclick={press => onmanual(press)}>End it by hand instead</button>{/if}
-    {#if failure}<p role="alert">{failure}</p>{/if}
+    {#if failure}<p class="answer" role="alert" bind:this={answer}>{failure}</p>{/if}
   {/if}
 
   {#if result}
-    <h4>{gameState.settlement ? 'Points applied' : 'Settlement preview'}</h4>
+    <h4 class="answer" bind:this={answer}>{gameState.settlement ? 'Points applied' : 'Settlement preview'}</h4>
     {#each result.winners as winner (winner.seat)}
       <article aria-label={`${WINDS[winner.seat]} scored hand`}>
         <h4>{WINDS[winner.seat]} · {winner.limit ?? `${winner.han} han · ${winner.fu} fu`}</h4>
@@ -196,5 +201,7 @@
   button { min-height: 48px; color: inherit; background: #0004; border: 1px solid #ffffff55; border-radius: 8px; padding: 10px 16px; font: inherit; cursor: pointer; justify-self: start; }
   .primary { background: var(--button-accent); color: var(--button-text); border: 0; font-weight: 600; }
   [role=alert] { color: var(--warning-text); }
+  /* Brought into view as it answers, the preview's heading with the first line under it. */
+  .answer { scroll-margin: 8px 0; } h4.answer { scroll-margin-bottom: 72px; }
   summary { cursor: pointer; min-height: 44px; padding-block: 11px; }
 </style>

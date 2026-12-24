@@ -385,7 +385,10 @@ next, rather than falling to the page; a refused step leaves it where it was
 pressed. The page moves with it, by as little as shows the heading below the
 game's bar, for a tap as for a press by keyboard: the next prompt is of
 another height, and Safari, which unlike Chrome does not follow that by
-itself, left the question above the screen, often with its button.
+itself, left the question above the screen, often with its button. The line
+that says why a press was refused comes after the palette, on a phone a screen
+below the tile that was pressed, and is brought into view the same way, as are
+the preview and the refusal under **Calculate hand settlement**.
 
 **Someone won / hand ended** opens the result flow. Known results can use the
 Rust scorer after the missing winning-hand and indicator data are entered;
