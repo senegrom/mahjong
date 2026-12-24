@@ -251,7 +251,8 @@ call identify the tile just claimed, its set entered last. For a response
 identify the discarding seat and pending tile; kan-robbery windows have
 separate kinds. **Show agent weights** validates the table and analyses it. A
 number left empty or typed out of its range is asked for by name first ("The
-honba count must be 0 to 100"), since a number field takes whatever is typed.
+honba count must be 0 to 100"), since a number field takes whatever is typed, and
+so are points that are not whole hundreds, since it reads 25.000 as 25.
 While Trained is asked, a line says that the agent is thinking and, during the
 network's first download, how far that has got, as Watch and a guided game say
 it. Editing cancels stale advice. Record the move actually played, even when it

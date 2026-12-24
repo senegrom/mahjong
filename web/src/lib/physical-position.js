@@ -73,7 +73,10 @@ export function missingNumber(position) {
   const within = (value, least, most) => Number.isInteger(value) && value >= least && value <= most;
   if (!within(position?.round, 0, 3)) return 'Choose the round wind';
   for (const [index, player] of (position?.players ?? []).entries()) {
-    if (!Number.isInteger(player?.score)) return `Enter ${WINDS[index]}'s points`;
+    if (!Number.isFinite(player?.score)) return `Enter ${WINDS[index]}'s points`;
+    // Every payment is rounded up to a hundred (EMA 4.1.2). A number field
+    // reads 25.000 as 25, and in some languages 25,000 too.
+    if (player.score % 100) return `${WINDS[index]}'s points must be whole hundreds, typed as 25000`;
     if (!within(player.score, -100000, 200000)) return `${WINDS[index]}'s points must be -100,000 to 200,000`;
     if ((player.melds ?? []).some(m => !within(m?.from, 0, 3))) return `Choose who supplied each of ${WINDS[index]}'s called sets`;
     if ((player.discards ?? []).some(d => !within(d?.order, 0, MAX_ORDER - 1))) {

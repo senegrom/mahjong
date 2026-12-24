@@ -456,7 +456,9 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       label = applySettlement(state, event.input ?? {}, scoreSettlement);
       break;
     case 'next-hand': {
-      requireStage(state, 'over'); numbers(p);
+      requireStage(state, 'over');
+      // A settled hand's numbers have no field left to correct them in.
+      if (!state.settlement) numbers(p);
       if (state.ending && state.ending.kind !== 'manual') {
         if (!state.settlement) throw new Error('Calculate and apply the hand settlement first');
         if (event.repeat !== state.settlement.repeat) throw new Error('Dealer continuation is determined by the settled result');
