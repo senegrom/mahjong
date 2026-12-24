@@ -206,7 +206,11 @@
   }
   function finish(press) {
     const result = resultKind === 'Exhaustive draw' || resultKind === 'Other hand end' ? resultKind : `${WINDS[resultSeat]}: ${resultKind}`;
-    if (window.confirm(`Finish this hand: ${result}?`)) step({ type: 'finish', result,
+    // A ron is taken on the tile on offer, which may not be the one meant: a
+    // discard the guide has not been told of yet is not it.
+    const on = resultKind === 'Ron' && position.phase === 'call' && position.pending
+      ? ` on ${WINDS[position.turn]}'s ${position.pending_kind === 'discard' ? '' : 'kan of the '}${tileWords(position.pending)}` : '';
+    if (window.confirm(`Finish this hand: ${result}${on}?`)) step({ type: 'finish', result,
       kind: resultKind === 'Exhaustive draw' ? 'draw' : resultKind === 'Other hand end' ? 'manual' : resultKind.toLowerCase(), winner: resultSeat }, press);
   }
   onDestroy(() => { closed = true; adviser.cancel(); loadedStore?.close(); });
