@@ -341,6 +341,10 @@ export function recordDiscard(position, seat, tile, riichi = false) {
     p.wall--;
   }
   const double = p.first_turns && firstTurnsLeft({ ...p, phase: 'act', turn: seat });
+  // Nobody discards without having drawn or claimed, which ends the furiten of
+  // a win let go but for a riichi hand (EMA 3.3.9), also where the draw was
+  // typed into the hand and not recorded.
+  if (player.riichi === 'none') player.furiten = false;
   const order = nextOrder(p);
   player.discards.push({ tile, order, drawn: p.turn === seat && p.drawn === tile, riichi, claimed: false });
   // The bet may take the points below zero: the player borrows it (EMA 4.1.4).

@@ -71,6 +71,21 @@ test('in riichi it lasts to the end of the hand, also where the draw was typed i
   assert.equal(club(throws(p, 2, '2p')), 'pass');
 });
 
+test('a draw typed into the hand ends a passed win\'s furiten as a recorded one does', () => {
+  const offered = throws(table('234s567m345p66s88s'), 0, '6s'), choices = choicesOf(offered);
+  const passed = recordChoice(offered, choices.find(choice => choice.kind === 'pass'), choices);
+  assert.equal(passed.players[1].furiten, true);
+  const typed = structuredClone(passed);
+  Object.assign(typed, { phase: 'act', turn: 1, seat: 1, pending: null, drawn: '1z' }); typed.players[1].hand.push('1z');
+  for (const [how, before] of [['typed', withCount(typed)], ['recorded', draws(passed, 1, '1z')]]) {
+    let p = throws(before, 1, '1z', true);
+    assert.equal(p.players[1].furiten, false, how);
+    for (const [seat, tile] of [[2, '1p'], [3, '2z'], [0, '3z']]) p = throws(p, seat, tile);
+    p = throws(throws(draws(p, 1, '9p'), 1, '9p'), 2, '8s');
+    assert.equal(club(p), 'ron', how);
+  }
+});
+
 test('a hand the engine does not take does not stop the move being recorded', () => {
   const p = throws(table('11111m678m234s34p'), 2, '5p');
   assert.doesNotThrow(() => throws(p, 3, '2p'));
