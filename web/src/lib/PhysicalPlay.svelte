@@ -1,8 +1,9 @@
 <script>
   import { onMount, onDestroy } from 'svelte';
+  import { PhysicalAnalysis } from '../wasm/riichi.js';
   import { isTrained } from './agents.js';
   import { TableAdviser } from './table-adviser.js';
-  import { emptyPosition, firstTurnsLeft, missingNumber, nextOrder, recordDraw, recordDiscard, recordChoice, withCount, withoutStaleDraw } from './physical-position.js';
+  import { analysisOf, emptyPosition, firstTurnsLeft, letGo, missingNumber, nextOrder, recordDraw, recordDiscard, recordChoice, withCount, withoutStaleDraw } from './physical-position.js';
   import { sameMove } from './action-weights.js';
   import { PhysicalStore } from './physical-store.js';
   import { TILE_TYPES, WINDS, tileWords } from './tiles.js';
@@ -133,8 +134,13 @@
   // A draw or a discard the table refuses is thrown back to the palette that
   // was pressed, which says it there (TileEntry): the line under the toolbar
   // is a screen or more above it on a phone.
+  function choicesOf(p) {
+    const engine = analysisOf(PhysicalAnalysis, p);
+    try { return engine.agent_choices(); } finally { engine.free(); }
+  }
   function recordEvent(tile) {
-    const table = snapshot();
+    // Whatever is recorded next, nobody won on the tile that was on offer.
+    const table = letGo(snapshot(), choicesOf, eventKind === 'draw' ? null : { seat: eventSeat, tile });
     const next = eventKind === 'draw' ? recordDraw(table, eventSeat, tile) : recordDiscard(table, eventSeat, tile, eventKind === 'riichi');
     edit(() => next);
   }
@@ -228,7 +234,7 @@
     <summary>Record the next physical move</summary>
     <div class="fields"><label>Seat<select bind:value={eventSeat}>{#each WINDS as wind, index (wind)}<option value={index}>{wind}</option>{/each}</select></label><label class="wide">Move<select bind:value={eventKind}><option value="draw">Draw / replacement draw</option><option value="discard">Discard</option><option value="riichi">Declare riichi and discard</option></select></label></div>
     <TileEntry label={`${WINDS[eventSeat]} · ${eventKind}`} onadd={recordEvent} />
-    <p class="help">Draw adds to a known hand, and Discard takes from it. After a kan, enter the new indicator and the real replacement tile. The live wall is counted from the discards and sets until you type your own count.</p>
+    <p class="help">Draw adds to a known hand, and Discard takes from it. A discard that would have completed an entered hand is a passed win once the next move is recorded. After a kan, enter the new indicator and the real replacement tile. The live wall is counted from the discards and sets until you type your own count.</p>
   </details>
   <div class="physical-seats">
     {#each position.players as player, index (index)}

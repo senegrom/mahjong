@@ -283,7 +283,9 @@ draw, and a turn the engine or its replay will not take is left out, so the
 table is advised on as it was before these were kept.
 Beginner and Club read the sets as entered. After kan, enter the real
 replacement tile and newly exposed indicator. No random wall or unknown hand
-is manufactured. Passed wins record furiten; kan robbery preserves ippatsu
+is manufactured. Passed wins record furiten, and so does the next recorded
+move after a tile that completes an entered hand, a hand without a yaku too:
+nobody won on it, whether or not the agent was asked. Kan robbery preserves ippatsu
 until the kan stands and its replacement is recorded.
 
 **Undo edit / move** reverses tile edits, recorded moves, selectors, checkboxes,
