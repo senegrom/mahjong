@@ -21,6 +21,7 @@ async function stage(page, value) {
   await page.waitForFunction(({ key, value }) => JSON.parse(localStorage.getItem(key))?.game.state.stage === value, {}, { key: GUIDED_KEY, value });
 }
 async function tile(page, value) { await page.click(`.guide-prompt .palette button[data-tile="${value}"]`); }
+async function tileIn(page, palette, value) { await page.click(`.guide-prompt [aria-label="${palette}"] button[data-tile="${value}"]`); }
 async function choice(page) { await page.waitForSelector('.record-best'); await stage(page, 'decision'); }
 async function button(page, text) {
   // A preceding action may still be rendering its next enabled control.
@@ -83,6 +84,21 @@ async function playOn(page, value) {
   await tile(page, value); await stage(page, 'responses');
   assert.equal(await onHeading(page), true, 'a discard entered, focus is on the responses\' prompt');
   await page.click('.no-calls'); await stage(page, 'turn');
+}
+/** Fails unless each of these is wholly on the screen, clear of the game's bar
+ * where that stays at the top, within three seconds. */
+async function inSight(page, ...selectors) {
+  for (const selector of selectors) {
+    const where = () => page.evaluate(selector => {
+      const box = document.querySelector(selector)?.getBoundingClientRect(), bar = document.querySelector('.bar');
+      if (!box) return 'is not there';
+      const roof = getComputedStyle(bar).position === 'sticky' ? bar.getBoundingClientRect().bottom : 0;
+      return box.height > 0 && box.top >= roof - 1 && box.bottom <= innerHeight + 1 ? '' : `is at ${Math.round(box.top)} to ${Math.round(box.bottom)}, the screen from ${Math.round(roof)} to ${innerHeight}`;
+    }, selector);
+    let out = await where();
+    for (const until = Date.now() + 3000; out && Date.now() < until; out = await where()) await new Promise(done => setTimeout(done, 100));
+    assert.equal(out, '', `${selector} ${out}`);
+  }
 }
 /** Opens a guided game told through its own events, as if saved here before. */
 async function openSaved(page, game) {
@@ -360,6 +376,61 @@ try {
     assert.deepEqual(questions, [question, question]);
     assert.deepEqual(page.problems, []);
   });
+  for (const height of [664, 844]) await check(`on a phone 390x${height} what answers a press is on the screen, where the browser does not follow by itself too`, async context => {
+    const page = await open(context, 390);
+    page.on('dialog', dialog => void dialog.accept());
+    await page.setViewport({ width: 390, height, deviceScaleFactor: 1, hasTouch: true });
+    // North holds all four 1 characters; East has thrown the 9 characters.
+    let game = emptyGuided('club');
+    game.state.position.seat = 3;
+    game = guidedEvent(game, { type: 'setup' });
+    game.state.position.players[3].hand = parseTiles('1111m456p789s123z');
+    for (const event of [{ type: 'hand' }, { type: 'indicator', tile: '7z' }, { type: 'discard', tile: '9m' },
+      { type: 'choice', choice: { kind: 'pass' }, choices: [{ kind: 'pass' }] }, { type: 'continue' }]) game = guidedEvent(game, event);
+    await openSaved(page, game);
+    // Safari before 27 does not move the page as what is above changes its height.
+    await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' });
+    const question = '.guide-prompt h3', failure = '.guide-prompt .failure';
+    // A refused tile says why, and another is taken: each press is made with
+    // its tile in the middle of the screen, the last rows' far under the question.
+    await tile(page, '1m'); await page.waitForSelector(failure); await inSight(page, failure);
+    await tile(page, '6z'); await stage(page, 'responses'); await inSight(page, question, '.no-calls');
+    await page.click('.no-calls'); await stage(page, 'turn'); await inSight(page, question);
+    await playOn(page, '7z'); await inSight(page, question);
+    // At the player's own turn the button and what it records come before the advice.
+    await tile(page, '4z'); await choice(page); await inSight(page, question, '.record-best', '.recommendation');
+    await page.click('.record-best'); await stage(page, 'responses'); await inSight(page, question, '.no-calls');
+    // West wins by its own draw, recorded under East's and South's palettes: the form from its beginning.
+    await page.click('.no-calls'); await stage(page, 'turn'); await playOn(page, '6z'); await playOn(page, '6z');
+    await page.click('.end-hand summary'); await page.select('.end-hand select', 'Tsumo');
+    await page.select('.end-hand label:nth-child(2) select', '2');
+    await page.click('.end-hand button'); await stage(page, 'over');
+    await inSight(page, question, '.guided-result h4', '.guided-result .entry-label');
+    // Calculate hand settlement as the last thing on the screen: the refusal, then the preview.
+    const field = '[aria-label="West revealed concealed hand in tile notation"]', enter = async tiles => { await page.type(field, tiles); await page.keyboard.press('Enter'); };
+    const calculate = async () => {
+      await page.$eval('.guided-result > .primary', button => { button.scrollIntoView({ block: 'end' }); button.click(); });
+      await page.waitForSelector('.guided-result .answer'); await inSight(page, '.guided-result .answer');
+    };
+    await tileIn(page, 'Winning drawn tile', '9s'); await enter('234m456p234s88p9s'); await calculate();
+    assert.equal(await page.$eval('.guided-result [role="alert"]', el => el.textContent), 'West needs 13 tiles here, and has 12');
+    await enter('9s'); await page.waitForFunction(() => !document.querySelector('.guided-result .answer')); await calculate();
+    assert.equal(await page.$eval('.guided-result h4.answer', el => el.textContent), 'Settlement preview');
+    assert.deepEqual(page.problems, []);
+  });
+  await check('a double click on a palette records one entry', async context => {
+    const page = await open(context);
+    let game = guidedEvent(emptyGuided('club'), { type: 'setup' });
+    game.state.position.players[0].hand = parseTiles('123m456p789s1123z');
+    game = guidedEvent(game, { type: 'hand' });
+    await openSaved(page, game);
+    // East's own draw is asked next, over a palette like the indicator's.
+    await page.click('.guide-prompt .palette button[data-tile="3s"]', { count: 2 });
+    await stage(page, 'turn');
+    await page.evaluate(() => new Promise(done => setTimeout(done, 400)));
+    assert.deepEqual([(await saved(page)).state.stage, (await saved(page)).log.at(-1)], ['turn', 'Dora indicator: 3 bamboo']);
+    assert.deepEqual(page.problems, []);
+  });
   await check('mobile guided play offers every adviser and honours a saved trained preference', async context => {
     const page = await open(context, 360), modelRequests = [];
     // The network is not a file of this site any more: it comes from the
@@ -570,6 +641,25 @@ try {
     await page.screenshot({ path: resolve(output, 'guided-scoring-desktop.png'), fullPage: true });
     await button(page, 'Next hand · dealer moves'); await stage(page, 'setup');
     assert.deepEqual((await saved(page)).state.position.players.map(p => p.score), [30000,30000,31300,28700]);
+    assert.deepEqual(page.problems, []);
+  });
+  await check('a game that ends by the clock is ended after any settled hand, and Undo goes back to it', async context => {
+    const page = await open(context);
+    await loadScoringFixture(page);
+    // The buttons beside the main one can be read: they were pale words on white.
+    const plain = async () => { const seen = await wordsContrast(page, '.guided-result > button:not(.primary)'); assert.ok(seen.ratio >= 4.5, `${seen.text}: ${seen.colour} on ${seen.ground}, ${seen.ratio.toFixed(2)}`); };
+    await plain();
+    await button(page, 'Calculate hand settlement'); await button(page, 'Apply settlement');
+    await page.waitForFunction(key => Boolean(JSON.parse(localStorage.getItem(key)).game.state.settlement), {}, GUIDED_KEY);
+    await plain();
+    const settled = (await saved(page)).state;
+    await button(page, 'End the game here'); await stage(page, 'finished');
+    assert.equal(await page.$eval('.standings h2', el => el.textContent.trim()), 'You finished 1st');
+    assert.deepEqual(await page.$$eval('.standings tbody tr', rows => rows.map(row => [row.cells[1].textContent.trim(), row.cells[4].textContent.trim()])),
+      [['You', '+16,300'], ['South', '0'], ['West', '0'], ['East', '−16,300']]);
+    assert.equal(await page.evaluate(() => document.activeElement?.matches('.standings h2')), true);
+    await button(page, 'Undo last step'); await stage(page, 'over');
+    assert.deepEqual((await saved(page)).state, settled);
     assert.deepEqual(page.problems, []);
   });
   for (const width of [1100, 360]) await check(`the game ends after South 4 with the final standings, and Undo goes back from them, at ${width}px`, async context => {
