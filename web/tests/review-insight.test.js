@@ -625,11 +625,11 @@ test('only an honour with every copy in sight is said to be one nobody can wait 
   assert.deepEqual([lines, dead], [3626, 917]);
 });
 
-/** What the Why line says of two of the player's tiles that differ only as
- * `mine`, the engine's facts about the player's, and `theirs`, about Trained
- * AI's, say: at the review check's East 1 #1, where the two are alike in all
- * else, against North's riichi where `riichi`. */
-async function whyApart(mine, theirs, { riichi = false } = {}) {
+/** The Why line of two of the player's tiles that differ only as `mine`, the
+ * engine's facts about the player's, and `theirs`, about Trained AI's, say:
+ * at the review check's East 1 #1, where the two are alike in all else,
+ * against North's riichi where `riichi`; and what it says before any check. */
+async function whyOf(mine, theirs, { riichi = false } = {}) {
   const asking = questionAt(reviewCheck, 'East 1 #1', ['8s', '3m']);
   const plain = { shanten: 2, acceptance: 20, forms: { regular: 2, seven_pairs: 5, thirteen_orphans: 9 }, own_river: false, unseen: 3, held: 1, dora: 0,
     valued: false, tiers: [] };
@@ -637,10 +637,28 @@ async function whyApart(mine, theirs, { riichi = false } = {}) {
   const discards = [made({ tile: '8s', ...mine }), made({ tile: '3m', ...theirs })];
   const question = { ...asking, played: { kind: 'discard', tile: discards[0].tile }, preferred: { kind: 'discard', tile: discards[1].tile } };
   question.weights = [{ ...question.played, weight: 0.2 }, { ...question.preferred, weight: 0.8 }];
-  const why = await explainWhy({ ...question, ask: async tables => tables.map(() => ({ moves: question.weights })),
+  return explainWhy({ ...question, ask: async tables => tables.map(() => ({ moves: question.weights })),
     facts: () => ({ dora_held: 0, valued_pairs: [], threats: riichi ? [{ seat: 3, safe: [] }] : [], discards }) });
-  return why.unchecked;
 }
+const whyApart = async (...facts) => (await whyOf(...facts)).unchecked;
+
+test('where only facts of the player\'s tile speak, whichever they are, the line says that the counts favour it, and its tooltip which', async () => {
+  const none = 'No fact the engine counts favours the ', favour = 'Not explained: The counts favour your 8 bamboo.';
+  for (const [mine, theirs, fact, tile = '3 characters'] of [
+    [{}, { dora: 1 }, "Trained AI's 3 characters is dora"],
+    [{ own_river: true }, {}, 'you had already thrown an 8 bamboo, so a wait on it would be furiten'],
+    [{}, { tile: '1z', valued: true, held: 2 }, "Trained AI's east wind breaks a pair of a valued honour", 'east wind'],
+    [{ forms: { regular: 2, seven_pairs: 2, thirteen_orphans: 9 } }, { forms: { regular: 2, seven_pairs: 3, thirteen_orphans: 9 } },
+      "your 8 bamboo keeps seven pairs 2 from waiting; Trained AI's 3 characters leaves it 3 from waiting"],
+    [{}, { acceptance: 1 }, "both leave the hand 2 from waiting; 1 unseen tile would improve it after Trained AI's 3 characters, 20 after your 8 bamboo"],
+    [{ shanten: 0, acceptance: 7 }, { shanten: 0, acceptance: 1 }, "both leave the hand waiting: 1 tile left to win on after Trained AI's 3 characters, 7 after your 8 bamboo"],
+  ]) {
+    const why = await whyOf(mine, theirs);
+    assert.deepEqual([saidLines(why)[0], why.check], [favour, `${none}${tile}; for yours, ${fact}.`]);
+  }
+  const alike = await whyOf({}, {});
+  assert.deepEqual([alike.text, alike.check], ['The counts do not separate the two tiles.', `${none}3 characters.`]);
+});
 
 test('two tiles told apart by how exposed they are against a riichi are never said in the same words', async () => {
   // Every exposure the engine names (discard_facts.rs), each against each: a

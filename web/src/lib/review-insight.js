@@ -76,7 +76,7 @@ const nth = index => ORDINALS[index] ?? `${index + 1}th`;
 const COUNT = ['no', 'one', 'two', 'three', 'four'];
 const points = value => Math.round(value).toLocaleString('en');
 const capital = text => `${text[0].toUpperCase()}${text.slice(1)}`;
-const lower = text => `${text[0].toLowerCase()}${text.slice(1)}`;
+const lower = text => (text.startsWith('Trained AI') ? text : `${text[0].toLowerCase()}${text.slice(1)}`);
 const sentence = text => text.replace(/\.$/, '');
 const list = (items, and = 'and') => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} ${and} ${items.at(-1)}`);
 const stopped = () => new DOMException('Search stopped', 'AbortError');
@@ -843,8 +843,8 @@ function differences(A, P, F) {
     const d = A.acceptance - P.acceptance, most = Math.max(A.acceptance, P.acceptance);
     if (Math.abs(d) >= Math.max(4, 0.2 * most)) {
       add('speed', d > 0 ? 'ai' : 'you', Math.abs(d) / Math.max(most, 1), A.shanten === 0
-        ? `Both leave the hand waiting: ${A.waitsLeft} tiles left to win on after ${a}, ${P.waitsLeft} after ${p}.`
-        : `Both leave the hand ${fromWaiting(A.shanten)}; ${A.acceptance} unseen tiles would improve it after ${a}, ${P.acceptance} after ${p}.`);
+        ? `Both leave the hand waiting: ${A.waitsLeft} tile${A.waitsLeft === 1 ? '' : 's'} left to win on after ${a}, ${P.waitsLeft} after ${p}.`
+        : `Both leave the hand ${fromWaiting(A.shanten)}; ${A.acceptance} unseen tile${A.acceptance === 1 ? '' : 's'} would improve it after ${a}, ${P.acceptance} after ${p}.`);
     }
   }
   const exposed = tile => (tile.tier === 'safe' ? 'cannot deal in' : `is ${TIER_WORDS[tile.tier]}`);
@@ -1021,16 +1021,16 @@ export function notChecked(why) {
   return { ...why, verdict: 'unlike the review', label: 'Not checked', text: why.unchecked ?? why.text, check: UNCHECKED };
 }
 
-/** The differences of the families named that favour the player's tile, in
- * words to follow a colon or a semicolon. */
-const favouring = (diffs, families) => diffs.filter(d => d.favours === 'you' && families.includes(d.family)).map(d => lower(sentence(d.text)));
+/** The differences that favour the player's tile, of every family or of the
+ * one named, in words to follow a colon or a semicolon. */
+const favouring = (diffs, family = null) => diffs.filter(d => d.favours === 'you' && (!family || d.family === family)).map(d => lower(sentence(d.text)));
 
 /** What the Why line says before any check: its fact, and the weight Trained
  * AI puts on the tiles that share it; or, where no fact favours its tile,
  * what the counts say. All of it is said where the check cannot be run. */
 function factSaid({ fact, mass, diffs, P }) {
   if (fact) return `${sentence(fact.text)}.${mass ? ` Trained AI puts ${percent(mass.mass)} on ${mass.what}.` : ''}`;
-  const yours = favouring(diffs, ['distance', 'speed', 'safety']), neutral = diffs.find(d => d.favours === 'neither');
+  const yours = favouring(diffs), neutral = diffs.find(d => d.favours === 'neither');
   return yours.length ? `The counts favour ${your(P)}.` : neutral ? `${sentence(neutral.text)}.` : 'The counts do not separate the two tiles.';
 }
 
@@ -1041,7 +1041,7 @@ function whySaid({ verdict, fact, mass, probe, voided, diffs, A, P, unseen }) {
   const text = factSaid({ fact, mass, diffs, P });
   if (verdict === 'explained') return { label: 'Why', check: '', text: `${text}${probe ? ` If ${probe.words}: ${weightsAfter(probe, A, P)}.` : ''}` };
   if (verdict === 'partly explained') {
-    const yours = favouring(diffs, ['safety']);
+    const yours = favouring(diffs, 'safety');
     let said = text;
     if (probe && !probe.halved) said += ` If ${probe.words}, it still does not choose yours: ${weightsAfter(probe, A, P)}.`;
     if (yours.length) said += ` On your side: ${yours.join('; ')}.`;
@@ -1054,6 +1054,6 @@ function whySaid({ verdict, fact, mass, probe, voided, diffs, A, P, unseen }) {
     if ((mass?.mass ?? 0) < MASS) check.push(`Explained needs ${Math.round(MASS * 100)}% or more of its weight on ${mass ? 'those tiles' : 'tiles that share the fact'}.`);
     return { label: 'Partly', text: said, check: check.join(' ') };
   }
-  const yours = favouring(diffs, ['distance', 'speed', 'safety']);
+  const yours = favouring(diffs);
   return { label: 'Not explained', text, check: `No fact the engine counts favours ${the(A)}${yours.length ? `; for yours, ${yours.join('; ')}` : ''}.` };
 }
