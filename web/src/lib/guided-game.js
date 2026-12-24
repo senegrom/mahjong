@@ -496,14 +496,25 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
           throw new Error('Undo to enter the discard on offer again');
         }
         entry.tile = event.tile;
-        visibleCounts(p);
+        const mine = p.players[p.seat];
+        let exchanged = false;
+        try { visibleCounts(p); }
+        catch (error) {
+          // The player threw one of two tiles and pressed the other: with all
+          // four copies of both in sight, the discard or the hand put right
+          // alone would each show a fifth, so here the two change places.
+          const at = event.seat === p.seat && mine.riichi === 'none' ? mine.hand.indexOf(event.tile) : -1;
+          if (at < 0 || (p.drawn === event.tile && mine.hand.lastIndexOf(event.tile) === at)) throw error;
+          mine.hand[at] = event.from; exchanged = true;
+        }
         // A discard the player let pass, corrected, may now be a win passed
         // or no longer one: the flag is judged again as it would have been.
         const passes = passesSince(state);
-        if (passes?.some(pass => pass.seat === event.seat && pass.index === event.index)) {
-          p.players[p.seat].furiten = passedAWin(state, passes, choicesOf);
+        if (passes && (exchanged || passes.some(pass => pass.seat === event.seat && pass.index === event.index))) {
+          mine.furiten = passedAWin(state, passes, choicesOf);
         }
-        label = `Corrected ${WINDS[event.seat]}’s discard: ${tileWords(event.from)} → ${tileWords(event.tile)}`;
+        const change = (from, to) => `${tileWords(from)} → ${tileWords(to)}`;
+        label = `Corrected ${WINDS[event.seat]}’s discard: ${change(event.from, event.tile)}${exchanged ? `, and your hand: ${change(event.tile, event.from)}` : ''}`;
       }
       // Nothing was entered, so a fifth copy here leaves nothing to undo.
       remedy = '';

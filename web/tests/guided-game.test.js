@@ -493,6 +493,39 @@ test('one remembered tile is corrected in place: a discard, or a tile of the han
   assert.throws(() => act(over, { type: 'correct', seat: 0, index: 0, from: '3m', tile: '3p' }), /no longer the next step/);
 });
 
+test('a discard of the player\'s own changes places with the tile left in the hand where all four copies of both are in sight', () => {
+  // I am West with a 3 and a 4 bamboo; the other three of each are thrown. I
+  // threw the 4 and pressed the 3, and South's 4 comes after it.
+  let g = start(2, '34s1199m1199p112z');
+  const thrown = tiles => { for (const tile of tiles) g = next(pass(discard(g, tile))); };
+  const mine = (draw, tile) => { g = next(choose(act(g, { type: 'draw', tile: draw }), 'discard', tile)); };
+  thrown(['3s', '4s']); mine('5z', '5z'); thrown(['3s', '4s', '3s']); mine('6z', '3s'); thrown(['4s']);
+  const west = game => [game.state.position.players[2].discards.map(d => d.tile).join(' '), [...game.state.position.players[2].hand].sort().join(' ')];
+  const fix = (event, game = g) => act(game, { type: 'correct', ...event });
+  assert.deepEqual(west(g), ['5z 3s', '1m 1m 1p 1p 1z 1z 2z 4s 6z 9m 9m 9p 9p']);
+  const fixed = fix({ seat: 2, index: 1, from: '3s', tile: '4s' });
+  assert.deepEqual(west(fixed), ['5z 4s', '1m 1m 1p 1p 1z 1z 2z 3s 6z 9m 9m 9p 9p']);
+  assert.equal(fixed.log.at(-1), 'Corrected West’s discard: 3 bamboo → 4 bamboo, and your hand: 4 bamboo → 3 bamboo');
+  assert.deepEqual(undoGuided(fixed), g);
+  assert.deepEqual(parseGuided(GUIDED_FORMAT.encode(fixed), settle_physical), fixed);
+  // Where a copy is still out the discard alone is put right, and the hand is left.
+  const plain = fix({ seat: 2, index: 0, from: '5z', tile: '2z' });
+  assert.deepEqual(west(plain), ['2z 3s', west(g)[1]]);
+  assert.equal(plain.log.at(-1), 'Corrected West’s discard: white dragon → south wind');
+  // Another seat's discard, a hand in riichi and the tile just drawn change places with nothing.
+  assert.throws(() => fix({ seat: 0, index: 0, from: '3s', tile: '4s' }), /^Error: All four copies of 4 bamboo are already accounted for\.$/);
+  const riichi = structuredClone(g); riichi.state.position.players[2].riichi = 'riichi';
+  assert.throws(() => fix({ seat: 2, index: 1, from: '3s', tile: '4s' }, riichi), /four copies of 4 bamboo/);
+  const drawn = structuredClone(g); Object.assign(drawn.state.position, { drawn: '4s' });
+  assert.throws(() => fix({ seat: 2, index: 1, from: '3s', tile: '4s' }, drawn), /four copies of 4 bamboo/);
+  // The hand waits on other tiles then, so the wins let pass since are judged
+  // again: with the 3 bamboo it waits on the 9 circles that East threw.
+  g = start(2, '1234s456m4567p99m');
+  thrown(['3s', '4s']); mine('5z', '5z'); thrown(['3s', '4s', '3s']); mine('8p', '3s'); thrown(['4s', '9p']);
+  assert.equal(g.state.position.players[2].furiten, false);
+  assert.equal(fix({ seat: 2, index: 1, from: '3s', tile: '4s' }).state.position.players[2].furiten, true);
+});
+
 test('a dora indicator and a chii\'s lowest tile are corrected in place, however long ago they were entered', () => {
   const state = g => { const { position, ...rest } = structuredClone(g.state); position.players.forEach(player => player.hand.sort()); return { ...rest, position }; };
   const same = (corrected, entered, what) => assert.deepEqual(state(corrected), state(entered), what);

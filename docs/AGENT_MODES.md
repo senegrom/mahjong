@@ -352,7 +352,9 @@ enter a tile that was not played or to end the hand by hand. A correction is a
 step of its own: the history says what was changed, Undo takes it back, and
 the adviser is asked again of the corrected table. It changes that one tile,
 so a move of your own recorded wrongly is two corrections, the discard and the
-tile left in the hand. Your furiten from a passed win is set again as it would
+tile left in the hand; only where all four copies of both are in sight, and
+either alone would make a fifth, does the discard's exchange the two. Your
+furiten from a passed win is set again as it would
 have been had the tile been entered right: the wins you let pass since your
 own last discard (in riichi, since the declaration), each other seat's discard
 and each added or concealed kan, are put to the rules engine against the
