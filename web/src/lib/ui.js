@@ -258,6 +258,16 @@ export function repeatedClick(event) {
   return (event?.detail ?? 0) > 1;
 }
 
+/** Lets go of a number field as the wheel turns over it (an action for what
+ * holds the fields): Chrome and Edge would change the number just typed and
+ * leave the page where it is. The listener is passive, so the page moves from
+ * the first notch on. */
+export function wheelMovesPage(node) {
+  const turned = ({ target }) => { if (target === document.activeElement && target.type === 'number') target.blur(); };
+  node.addEventListener('wheel', turned, { passive: true });
+  return { destroy: () => node.removeEventListener('wheel', turned) };
+}
+
 /** Hands focus on to a heading that says where the player now is, and moves
  * the page to show it only when the caller asks: for a press by keyboard,
  * whose player follows focus and is shown a ring there, and not for a

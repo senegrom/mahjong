@@ -8,7 +8,7 @@
   import { PhysicalStore } from './physical-store.js';
   import { borrowedRiichi, emptyGuided, endsGame, guidedEvent, editGuided, undoGuided, GUIDED_FORMAT, parseGuided, visibleCounts, doraTiles, viewMelds } from './guided-game.js';
   import { TILE_TYPES, WINDS, sequenceWords, tileWords } from './tiles.js';
-  import { land, points, pressedByKeyboard, waitingNote } from './ui.js';
+  import { land, points, pressedByKeyboard, waitingNote, wheelMovesPage } from './ui.js';
   import TileEntry from './TileEntry.svelte';
   import Tile from './Tile.svelte';
   import HandTile from './HandTile.svelte';
@@ -231,7 +231,7 @@
   onDestroy(() => { closed = true; adviser.cancel(); loadedStore?.close(); });
 </script>
 
-<section class="guided-play" aria-label="Agent guided physical game">
+<section class="guided-play" use:wheelMovesPage aria-label="Agent guided physical game">
   <header class="guided-heading"><h2>Agent guided physical game</h2><div class="buttons"><button onclick={undo} disabled={blocked || !game.past.length}>Undo last step</button><button onclick={restart} disabled={!loaded || Boolean(conflict)}>New guided game</button></div></header>
   {#if !loaded}<p role="status">Loading your guided game…</p>{/if}
   {#if conflict}<p role="alert">{conflict} <button onclick={load}>Reload saved game</button></p>{/if}

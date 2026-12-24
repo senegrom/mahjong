@@ -7,7 +7,7 @@
   import { sameMove } from './action-weights.js';
   import { PhysicalStore } from './physical-store.js';
   import { TILE_TYPES, WINDS, tileWords } from './tiles.js';
-  import { points, waitingNote } from './ui.js';
+  import { points, waitingNote, wheelMovesPage } from './ui.js';
   import TileEntry from './TileEntry.svelte';
   import Tile from './Tile.svelte';
   import AgentWeights from './AgentWeights.svelte';
@@ -183,7 +183,7 @@
   onDestroy(() => { closed = true; adviser.cancel(); store?.close(); });
 </script>
 
-<section class="physical-play" aria-label="Physical agent play">
+<section class="physical-play" use:wheelMovesPage aria-label="Physical agent play">
   <div class="physical-heading"><h2>Physical agent play</h2><button onclick={undo} disabled={!history.length || !loaded || Boolean(saveConflict) || unreadable}>Undo edit / move</button><button onclick={clearTable} disabled={!loaded || Boolean(saveConflict)}>Clear table</button></div>
   {#if !loaded}<p role="status">Loading the saved physical table…</p>{/if}
   {#if saveConflict}<p role="alert">{saveConflict} <button onclick={load}>Reload saved table</button></p>{/if}
