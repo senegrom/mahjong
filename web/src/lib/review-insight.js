@@ -55,6 +55,8 @@ export const PASS = 8;
  * far within the bound, and a table that replayed differently moves its
  * weights far beyond it. */
 const SAME_WEIGHT = WEIGHT_BOUND;
+/** The points up or down the search asks about before any halving. */
+const SCORE_STEPS = [-16000, -8000, 8000, 16000];
 /** The single changes nearest to flipping it that are paired, two at a time. */
 const PAIRED = 8;
 /** The most tables a search asks after its single changes: every pair of the
@@ -338,7 +340,7 @@ export function singleEdits(position, { played, preferred }) {
   // it touches every riichi too. At East 1 the scores are changed only as
   // the hands played there can have left them (firstHandGives).
   const scored = edit => { if (firstHandGives(applyEdits(position, edit))) edits.push(edit); };
-  for (const delta of [-16000, -8000, 8000, 16000]) scored(scoreEdit(position, delta));
+  for (const delta of SCORE_STEPS) scored(scoreEdit(position, delta));
   if (new Set(position.players.map(player => player.score)).size > 1 && total(position) % 400 === 0) {
     scored({ family: 'scores', touches: ['scores', ...position.players.map((_, seat) => `riichi:${seat}`)], words: 'everyone had had the same score',
       cost: 1, apply: table => { const level = total(table) / 4; table.players.forEach(player => { player.score = level; }); } });
@@ -811,15 +813,19 @@ function searchSaid({ changes, pairs, thresholds, A, P, F0, unseen }) {
       named = near?.family.split('+') ?? [];
     }
   }
-  // A family one of whose changes a last-hand rule would decide is not said
-  // to move nothing: there Trained AI's move is not the network's. Nor is one
-  // just named: the pair's, which with its other half did, or the nearest's.
+  // A family moved nothing where Trained AI still threw its own tile, as
+  // silently as before, at every change of it: a third tile is a move too.
+  // Nor is it said of one whose change a last-hand rule would decide, where
+  // Trained AI's move is not the network's, or of one just named: the pair's,
+  // which with its other half did, or the nearest's.
   const tried = changes.filter(change => !change.refused);
+  const kept = ({ top }) => top.kind === 'discard' && top.tile === A && !top.declared;
   const still = ['scores', 'round'].filter(family => !named.includes(family) && tried.some(change => change.family === family)
-    && !tried.some(change => change.family === family && change.flips) && !changes.some(change => change.family === family && change.ruled));
-  // The score's reach is said where both of its largest steps were asked; at
-  // East 1 a step its hands cannot have given is not (firstHandGives).
-  const reach = [16000, -16000].every(step => tried.some(change => change.family === 'scores' && change.param === step)) ? ` (±${points(16000)})` : '';
+    && tried.every(change => change.family !== family || kept(change)) && !changes.some(change => change.family === family && change.ruled));
+  // The steps of the score are said, since a smaller one between them can
+  // move it, where all four were asked; at East 1 one its hands cannot have
+  // given is not (firstHandGives).
+  const reach = SCORE_STEPS.every(step => tried.some(change => change.family === 'scores' && change.param === step)) ? ` (±${points(8000)}, ±${points(16000)})` : '';
   if (still.length) said.still = `Not moved by ${list(still.map(family => (family === 'scores' ? `the score${reach}` : 'the round')), 'or')}.`;
   return said;
 }

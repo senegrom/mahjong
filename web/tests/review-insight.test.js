@@ -32,7 +32,9 @@ const searched = questions.filter(entry => searchOffered(entry));
  * 7-9 of circles waits on it holding none. And no table is made that no game
  * reaches: East 1 #20, the game's first deal, where nobody has scored, asks
  * no score step, and no hand is made East 1, which leaves South 4 #18 no
- * other hand to try. */
+ * other hand to try. Nor is the score said to move nothing where it had
+ * Trained AI throw a third tile: at South 1 #9 the north wind with 16,000
+ * points fewer, and at South 4 #18 the 9 circles with everyone level. */
 const PANELS = {
   'e3-5': [
     'Partly: You had already thrown a 7 characters, so a wait on it would be furiten. Trained AI puts 93.0% on tiles you had already thrown.',
@@ -40,12 +42,12 @@ const PANELS = {
     '- A faster hand (7 of 7 tried): if your white dragon had been a 2 circles (your hand a step closer to waiting and one safe tile fewer): your west wind 99.6%, the 7 characters 0.2%.',
     '- What the hand is worth (4 of 14 tried): if the dora indicator had been the 8 bamboo, not the 9 bamboo, making the 9 bamboo dora (2 more dora in your hand): your west wind 94.3%, the 7 characters 2.0%.',
     '- What is safe (2 of 8 tried): if South had declared riichi with their last discard, the west wind (a second riichi and the 7 characters no longer safe): your west wind 70.8%, the 7 characters <0.1%.',
-    'Not moved by the score (±16,000) or the round.',
+    'Not moved by the score (±8,000, ±16,000) or the round.',
   ],
   's3-4': [
     'Why: Against North\'s riichi your 7 characters is a 3 or 7 with no suji; Trained AI\'s white dragon cannot deal in. Trained AI puts 98.3% on tiles that cannot deal in. If North had not declared riichi: the 1 circles 39.7%, your 7 characters 5.8%, the white dragon 1.8%.',
     'No single change asked does it. Two together: if North\'s third discard had been the 7 characters, not the 2 bamboo, and North\'s first discard had been a 2 characters, not the white dragon (the white dragon no longer safe and your 7 characters safe): your 7 characters 94.4%, the white dragon <0.1%.',
-    'Not moved by the score (±16,000) or the round.',
+    'Not moved by the score (±8,000, ±16,000) or the round.',
   ],
   'e1-20': [
     'Not explained: Every copy of both tiles is in sight, so neither can deal in.',
@@ -60,13 +62,12 @@ const PANELS = {
     'Why: Your 6 circles leaves the hand 5 from waiting; Trained AI\'s 3 bamboo leaves it 4 from waiting. Trained AI puts 98.3% on tiles that keep the hand 4 from waiting.',
     'One change and it throws your 6 circles:',
     '- What the hand is worth (2 of 14 tried): if the dora indicator had been the 3 bamboo, not the 9 bamboo, making the 4 bamboo dora (1 more dora in your hand): your 6 circles 60.7%, the 3 bamboo 20.3%.',
-    'Not moved by the score (±16,000) or the round.',
+    'Not moved by the round.',
   ],
   's4-18': [
     'Partly: Your 8 circles leaves the hand 3 from waiting; Trained AI\'s 9 characters leaves it 2 from waiting. Trained AI puts 84.9% on tiles that keep the hand 2 from waiting.',
     'One change and it throws your 8 circles:',
     '- What is safe (2 of 6 tried): if South had declared riichi with their last discard, the 8 bamboo (a riichi, the 9 characters less safe and your 8 circles safe): your 8 circles 98.3%, the 9 characters 1.5%.',
-    'Not moved by the score (±16,000).',
   ],
   'why7-1m': [
     'Partly: Trained AI\'s 7 characters keeps thirteen orphans 4 from waiting; your 1 characters leaves it 5 from waiting. Trained AI puts 66.0% on tiles that keep thirteen orphans 4 from waiting.',
@@ -533,6 +534,18 @@ test('a family one of whose tables a last-hand rule would decide is not said to 
   assert.equal(said.still, 'Not moved by the score.');
 });
 
+test('a score that has Trained AI declare riichi where it threw its tile silently, or throw a third tile, is not said to move nothing', async () => {
+  // South 1 #9's question, Trained AI answering every table as the unedited
+  // one but for 8,000 points fewer.
+  const entry = question('s1-9'), fewer = JSON.stringify(applyEdits(entry.position, scoreEdit(entry.position, -8000)));
+  const still = async moves => (await whatWouldChangeItsMind({ ...entry, facts,
+    ask: async tables => tables.map(table => ({ moves: JSON.stringify(table) === fewer ? moves : entry.weights })) })).said.still;
+  const own = entry.weights.find(move => move.tile === entry.preferred.tile), others = entry.weights.filter(move => move !== own);
+  assert.equal(await still(entry.weights), 'Not moved by the score (±8,000, ±16,000) or the round.');
+  assert.equal(await still([...others, { ...own, weight: 0.01 }, { kind: 'riichi', tile: null, weight: own.weight, throws: own.tile }]), 'Not moved by the round.');
+  assert.equal(await still([...others.filter(move => move.tile !== '4z'), { ...own, weight: 0.1 }, { kind: 'discard', tile: '4z', weight: 0.5 }]), 'Not moved by the round.');
+});
+
 test('everyone is made level only where the points on the table share out in hundreds, and then has one score', () => {
   // With a riichi stick on the table 119,000 points do not: Club seed 16's
   // South 3 #21 was asked "if everyone had had the same score" of 29,800,
@@ -668,8 +681,8 @@ test('after a pair that names the score or the round, that one is not said to ha
   const change = words => singles.find(edit => edit.words.startsWith(words));
   const score = change('you had had 8,000 points more'), round = change('this had been South 4'), dora = change('the dora indicator');
   const riichi = change('South had declared riichi');
-  for (const [pair, still] of [[[score, dora], 'Not moved by the round.'], [[round, riichi], 'Not moved by the score (±16,000).'], [[score, round], ''],
-    [[dora, riichi], 'Not moved by the score (±16,000) or the round.']]) {
+  for (const [pair, still] of [[[score, dora], 'Not moved by the round.'], [[round, riichi], 'Not moved by the score (±8,000, ±16,000).'], [[score, round], ''],
+    [[dora, riichi], 'Not moved by the score (±8,000, ±16,000) or the round.']]) {
     const { said } = await searchWhereOnly(asking, facts, ...pair);
     assert.equal(said.lead, 'No single change asked does it. Two together:');
     for (const { words } of pair) assert.ok(said.detail.includes(words), `${words}: ${said.detail}`);
@@ -679,8 +692,8 @@ test('after a pair that names the score or the round, that one is not said to ha
 
 test('nor is the score or the round, where it is the nearest change', async () => {
   const asking = questionAt(reviewCheck, 'East 3 #5', ['3z', '7m']), singles = singleEdits(asking.position, asking);
-  for (const [words, still] of [['you had had 8,000 points more', 'Not moved by the round.'], ['this had been South 4', 'Not moved by the score (±16,000).'],
-    ['the dora indicator', 'Not moved by the score (±16,000) or the round.']]) {
+  for (const [words, still] of [['you had had 8,000 points more', 'Not moved by the round.'], ['this had been South 4', 'Not moved by the score (±8,000, ±16,000).'],
+    ['the dora indicator', 'Not moved by the score (±8,000, ±16,000) or the round.']]) {
     const edit = singles.find(each => each.words.startsWith(words)), { said } = await searchNearest(asking, facts, edit);
     assert.match(said.lead, /^Nothing asked makes it throw /);
     assert.ok(said.detail.startsWith(`Nearest: if ${edit.words}`), said.detail);

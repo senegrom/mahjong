@@ -31,7 +31,7 @@ const SEARCH_SAID = [
   '- A faster hand (7 of 7 tried): if your white dragon had been a 2 circles (your hand a step closer to waiting and one safe tile fewer): your west wind 99.6%, the 7 characters 0.2%.',
   '- What the hand is worth (4 of 14 tried): if the dora indicator had been the 8 bamboo, not the 9 bamboo, making the 9 bamboo dora (2 more dora in your hand): your west wind 94.3%, the 7 characters 2.0%.',
   '- What is safe (2 of 8 tried): if South had declared riichi with their last discard, the west wind (a second riichi and the 7 characters no longer safe): your west wind 70.8%, the 7 characters <0.1%.',
-  'Not moved by the score (±16,000) or the round.',
+  'Not moved by the score (±8,000, ±16,000) or the round.',
 ];
 const turn = () => new Promise(resolve => setImmediate(resolve));
 async function until(ready, what) {
