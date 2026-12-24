@@ -56,7 +56,7 @@ behind the ones ahead of it does not count, so a note or a move queued behind
 a batch waits for the batch, however slow the device, and is timed only from
 when it begins. A request that runs past its deadline ends the worker and
 fails every request still waiting on it, those queued behind it too, and
-whoever asked says so: the notes that the trained opponent did not answer in
+whoever asked says so: the notes that Trained AI did not answer in
 time, the review the same as it stops, and a Trained opponent's table by
 offering its recovery. A request the worker never begins, as when the worker
 dies without an error, fails the same way when its backstop runs out: its own

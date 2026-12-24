@@ -276,10 +276,10 @@ test('a search stops at the unedited table where Trained AI does not answer it a
 
 test('a Why line whose check cannot ask Trained AI says its fact all the same, not checked, with why in its tooltip', async () => {
   const entry = question('e3-5');
-  const failing = await explainWhy({ ...entry, facts, ask: async () => { throw new Error('The trained opponent did not answer in time'); } });
+  const failing = await explainWhy({ ...entry, facts, ask: async () => { throw new Error('Trained AI did not answer in time'); } });
   assert.deepEqual(saidLines(failing), ['Not checked: You had already thrown a 7 characters, so a wait on it would be furiten. Trained AI puts 93.0% on tiles you had already thrown.']);
   assert.deepEqual([failing.verdict, failing.failure, failing.check],
-    ['not checked', 'The trained opponent did not answer in time', 'The check was not run: The trained opponent did not answer in time.']);
+    ['not checked', 'Trained AI did not answer in time', 'The check was not run: Trained AI did not answer in time.']);
   // A line stopped while it asks is stopped, not said.
   const stop = new AbortController();
   await assert.rejects(explainWhy({ ...entry, facts, signal: stop.signal,

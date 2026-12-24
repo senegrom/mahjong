@@ -370,9 +370,22 @@ test("the worker's own download is told to every mode while it loads, whatever P
   api.reportLoading(null);
 });
 
+test('a worker that fails is said as Trained AI, whoever asked it', async t => {
+  const workers = [];
+  class Worker { constructor() { workers.push(this); } postMessage() {} terminate() {} }
+  const api = policy({ Worker });
+  t.after(() => api.resetPolicy());
+  for (const [fails, said] of [['onerror', 'Trained AI failed'], ['onmessageerror', "Trained AI's answer could not be read"]]) {
+    const asked = assert.rejects(api.analyzePolicy(new Float32Array(34), [1]), { message: said });
+    await setImmediate();
+    workers.at(-1)[fails]({});
+    await asked;
+  }
+});
+
 test('a move is timed once the network is loaded, and a worker that misses it is replaced', async t => {
   const { ask, workers } = loadingClient(t);
-  const decision = ask(), late = assert.rejects(decision, /did not answer in time/);
+  const decision = ask(), late = assert.rejects(decision, { message: 'Trained AI did not answer in time' });
   await setImmediate();
   const [worker] = workers, { id } = worker.messages[0];
   worker.say(id, { progress: 'starting the network' });

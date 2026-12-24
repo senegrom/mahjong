@@ -1073,8 +1073,8 @@ explained and Not checked are buttons whose title, a tooltip, is the check's
 workings or why it was not run ("Asked again, Trained AI answered this table
 differently, so the check was not run."), and which show them under the line
 when pressed, for a keyboard, a finger or a screen reader. A line that fails
-before it has its fact says why ("Not checked: The trained opponent did not
-answer in time."), and a line that could not ask Trained AI asks again when
+before it has its fact says why ("Not checked: Trained AI did not answer in
+time."), and a line that could not ask Trained AI asks again when
 its decision is next shown. The line is worked out as the decision is shown,
 in the page's engine and at most two forward passes, the second for its
 tables Trained AI hesitates over, renamed, and drawn with what follows it

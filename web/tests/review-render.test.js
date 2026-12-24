@@ -282,7 +282,7 @@ test("the hand's notes shut the review's gate before their first question, and o
 
   // A failure, or no answer in time, which fails every request the worker
   // holds: open as it comes, and said.
-  for (const error of [new Error('The opponent worker failed'), new Error('The trained opponent did not answer in time')]) {
+  for (const error of [new Error('Trained AI failed'), new Error('Trained AI did not answer in time')]) {
     asking = new Asking();
     notes = askingNotes(asking);
     notes.run();

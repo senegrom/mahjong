@@ -1134,14 +1134,14 @@ test('stopping puts the hand being reviewed back, and a failure says what failed
 
   let fail = true;
   const flaky = async (positions, signal) => {
-    if (fail) throw new Error('The trained opponent did not answer in time');
+    if (fail) throw new Error('Trained AI did not answer in time');
     return network()(positions, signal);
   };
   const retried = new MatchReview(Game, game, { analyzeBatch: flaky });
   try {
     retried.review();
     await settled(retried);
-    assert.equal(retried.failure, 'The trained opponent did not answer in time');
+    assert.equal(retried.failure, 'Trained AI did not answer in time');
     assert.ok(retried.hands.every(hand => hand.status === 'waiting'));
     fail = false;
     retried.review();

@@ -215,10 +215,10 @@ function ensureWorker() {
     networkLoaded();
   };
   current.onerror = (event) => {
-    if (worker === current) resetPolicy(new Error(event.message || 'The opponent worker failed'));
+    if (worker === current) resetPolicy(new Error(event.message || 'Trained AI failed'));
   };
   current.onmessageerror = () => {
-    if (worker === current) resetPolicy(new Error('The opponent returned an unreadable response'));
+    if (worker === current) resetPolicy(new Error("Trained AI's answer could not be read"));
   };
   return current;
 }
@@ -307,9 +307,11 @@ async function requestPolicy(planes, mask, timeout, signal, count) {
       callback(value);
     };
     // Either clock, run out, ends the worker and every request waiting on it.
+    // The failures name Trained AI, which may be the reviewer at a table where
+    // no trained opponent sits.
     const time = ms => {
       clearInterval(timer);
-      timer = deadline(ms, () => resetPolicy(new Error('The trained opponent did not answer in time')));
+      timer = deadline(ms, () => resetPolicy(new Error('Trained AI did not answer in time')));
     };
     // Queued in a worker holding the network, this decision is timed by its
     // backstop, and once the worker begins it by its own deadline. A worker

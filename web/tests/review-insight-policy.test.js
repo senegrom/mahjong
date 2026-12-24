@@ -142,7 +142,7 @@ test('a search shuts the review\'s gate while it asks, and opens it however it e
   assert.equal(review(), null, 'open once it has ended');
   assert.deepEqual(progress.at(-1), { asked: 36, planned: 36 });
   // A search that fails ends its spell too.
-  const failing = insightOf({ analyzeBatch: async () => { throw new Error('The trained opponent did not answer in time'); } });
+  const failing = insightOf({ analyzeBatch: async () => { throw new Error('Trained AI did not answer in time'); } });
   await assert.rejects(failing.insight.search(questionOf(reviewedDecision(), entry.position)), /did not answer in time/);
   assert.equal(anyGate(failing.notes, failing.asking)(), null);
 });
@@ -315,7 +315,7 @@ test('a search stopped while its pass is with the worker holds the review back u
   stopped.abort();
   await assert.rejects(searching, { name: 'AbortError' });
   assert.ok(anyGate(second.notes, second.asking)() instanceof Promise);
-  failing.fail(new Error('The trained opponent did not answer in time'));
+  failing.fail(new Error('Trained AI did not answer in time'));
   await until(() => anyGate(second.notes, second.asking)() === null, 'the review goes on once the pass has failed');
 });
 
@@ -506,16 +506,16 @@ test('stopping the reasoning stops every Why line and search under way, and one 
 
   // A worker that fails every request, as one reset fails them. The Why
   // line had its fact before its check asked, and says it, not checked.
-  const failing = insightOf({ analyzeBatch: async () => { throw new Error('The trained opponent did not answer in time'); } });
+  const failing = insightOf({ analyzeBatch: async () => { throw new Error('Trained AI did not answer in time'); } });
   const broken = new MatchInsight(reviewOf().review, failing.insight), key = keyOf(entry);
   broken.explain(key);
   broken.search(key);
   await until(() => broken.at(key).why.state === 'failed' && broken.at(key).search?.state === 'failed', 'both fail');
   const { why, ...rest } = broken.at(key);
   assert.deepEqual(rest, { tables: rest.tables, most: rest.most, offered: true,
-    search: { state: 'failed', asked: undefined, planned: undefined, status: undefined, said: undefined, failure: 'The trained opponent did not answer in time' } });
+    search: { state: 'failed', asked: undefined, planned: undefined, status: undefined, said: undefined, failure: 'Trained AI did not answer in time' } });
   assert.deepEqual([why.state, why.failure, why.result.verdict, why.result.check],
-    ['failed', 'The trained opponent did not answer in time', 'not checked', 'The check was not run: The trained opponent did not answer in time.']);
+    ['failed', 'Trained AI did not answer in time', 'not checked', 'The check was not run: Trained AI did not answer in time.']);
   assert.deepEqual(saidLines(why.result), [WHY_SAID.replace(/^Partly/, 'Not checked')]);
   broken.explain(key);
   assert.equal(broken.at(key).why.state, 'asking', 'a failed Why line is asked again as it is shown again');
