@@ -187,6 +187,8 @@ test('altered saved yaku and balanced but incorrect payments are taken back to t
 test('a hand settled by a version that scored or named anything otherwise costs its undo steps, never the running game', () => {
   const ended = ron(beforeRon()), paid = settle(ended);
   const next = guidedEvent(paid, { type: 'next-hand', repeat: false }), running = guidedEvent(next, { type: 'setup' });
+  const last = beforeRon(); Object.assign(last.state.position, { round: 1, kyoku: 4 });
+  const over = guidedEvent(settle(ron(last)), { type: 'next-hand', repeat: false });
   const renamed = () => { const r = result(); r.winners[0].yaku[0].name = 'Prevailing Wind Triplet'; return r; };
   const mended = () => { const r = result(); r.after[0] -= 300; r.after[3] += 300; r.deltas[0] -= 300; r.deltas[3] += 300; r.winners[0].hand_payment += 300; return r; };
   for (const [name, scorer] of [['a yaku renamed', renamed], ['a payment mended', mended], ['a refusal', () => { throw new Error('Not a legal ron'); }]]) {
@@ -195,6 +197,9 @@ test('a hand settled by a version that scored or named anything otherwise costs 
     assert.deepEqual(read(running), { ...running, past: running.past.slice(-1) }, name);
     assert.deepEqual(undoGuided(read(running)).state, next.state, name);
     assert.deepEqual(read(next), { ...next, past: [] }, name);
+    // Nor the final standings.
+    assert.deepEqual(read(over), { ...over, past: [] }, name);
+    assert.equal(read(over).state.stage, 'finished', name);
     // The settled result itself is its form again, with the points from before.
     assert.deepEqual(read(paid), ended, name);
   }
