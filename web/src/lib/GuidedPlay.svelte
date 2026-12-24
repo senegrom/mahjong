@@ -29,7 +29,11 @@
   let mine = $derived(position.players[position.seat]);
   let dora = $derived(hints ? doraTiles(position) : []);
   let counts = $derived(visibleCounts(position));
-  let hand = $derived([...mine.hand].sort((a, b) => TILE_TYPES.indexOf(a) - TILE_TYPES.indexOf(b)));
+  // In order, and the tile just drawn last and apart, as in Play.
+  let hand = $derived.by(() => {
+    const row = [...mine.hand].sort((a, b) => TILE_TYPES.indexOf(a) - TILE_TYPES.indexOf(b)), at = row.lastIndexOf(position.drawn);
+    return at < 0 ? row : [...row.slice(0, at), ...row.slice(at + 1), position.drawn];
+  });
   let loaded = $state(false), unreadable = $state(false), conflict = $state(''), warning = $state('');
   // Counts the loads and undos: each draws a result's form anew, from its draft.
   let loads = $state(0);
@@ -276,7 +280,8 @@
         <div class="held-tiles">{#each hand as tile, i (i)}{@const choice = analysis && pressedMove(analysis, tile)}
           <HandTile {tile} size="small" dora={dora.includes(tile)} remaining={4 - counts.get(tile)} showRemaining={hints}
             drawn={tile === position.drawn && hand.lastIndexOf(tile) === i}
-            selected={Boolean(analysis && ['discard', 'riichi'].includes(analysis.choice.kind) && analysis.choice.tile === tile)}
+            selected={Boolean(analysis && ['discard', 'riichi'].includes(analysis.choice.kind) && analysis.choice.tile === tile
+              && i === (position.drawn === tile ? hand.lastIndexOf(tile) : hand.indexOf(tile)))}
             onclick={choice ? (_, press) => choose(choice, press) : null} />
         {/each}</div>
         <Melds melds={viewMelds(mine)} {dora} />

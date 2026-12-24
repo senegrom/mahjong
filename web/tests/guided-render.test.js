@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { parse } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import init, { PhysicalAnalysis, settle_physical } from '../src/wasm/riichi.js';
 import { analysisOf, parseTiles } from '../src/lib/physical-position.js';
@@ -41,6 +43,16 @@ const thrown = (game, tiles) => tiles.reduce((g, tile) => {
   else { g = act(g, { type: 'discard', tile }); if (g.state.stage === 'decision') g = choose(g, 'pass'); }
   return act(g, { type: 'continue' });
 }, game);
+const source = readFileSync(new URL('../src/lib/GuidedPlay.svelte', import.meta.url), 'utf8');
+/** The first node of GuidedPlay's markup that `wanted` answers to. */
+function find(wanted) {
+  const nodes = [parse(source, { modern: true }).fragment];
+  for (const node of nodes) {
+    if (wanted(node)) return node;
+    nodes.push(...Object.values(node).filter(value => value && typeof value === 'object'));
+  }
+  return null;
+}
 /** What the buttons of the guide's prompt say. */
 const buttons = markup => [...markup.slice(markup.indexOf('guide-prompt')).matchAll(/<button[^>]*>(.*?)<\/button>/gs)].map(([, inside]) => text(inside, { joined: true }));
 
@@ -57,8 +69,32 @@ test('the only legal move can be recorded before the adviser has answered', () =
   assert.doesNotMatch(drawn(act(start(3, '123m456p789s1123z'), { type: 'discard', tile: '9m' })), /record-best/);
 });
 
+/** The tiles of the player's hand as they are drawn, by their names. */
+const held = markup => [...markup.slice(markup.indexOf('held-tiles'), markup.indexOf('guide-prompt')).matchAll(/class="tile [^>]*aria-label="([^"]*)"/g)].map(([, name]) => name);
+
+test('the tile just drawn is the last of the hand, and apart from it', () => {
+  const drew = tile => held(drawn(act(start(0, '123m456p789s1122z'), { type: 'draw', tile })));
+  const rest = ['1 characters', '2 characters', '3 characters', '4 circles', '5 circles', '6 circles', '7 bamboo', '8 bamboo', '9 bamboo',
+    'east wind', 'east wind', 'south wind', 'south wind'];
+  assert.deepEqual(drew('9m'), [...rest, '9 characters, just drawn']);
+  assert.deepEqual(drew('1z'), [...rest, 'east wind, just drawn'], 'one copy of three');
+  // Without a draw the hand is in order.
+  assert.deepEqual(held(drawn(start(0, '1122z789s456p123m'))), rest);
+});
+
+test("one tile is ringed where the adviser's is held more than once: the drawn copy, or else the first", () => {
+  const { expression } = find(node => node.name === 'HandTile').attributes.find(a => a.name === 'selected').value;
+  /** The places in the row that are ringed for a choice. */
+  const ringed = (hand, position, choice) => hand.flatMap((tile, i) => (vm.runInContext(source.slice(expression.start, expression.end),
+    vm.createContext({ hand, position, tile, i, analysis: { choice } })) ? [i] : []));
+  const hand = ['1m', '1m', '9p', '9p', '1m'];
+  assert.deepEqual(ringed(hand, { drawn: '1m' }, { kind: 'discard', tile: '1m' }), [4]);
+  assert.deepEqual(ringed(hand, { drawn: null }, { kind: 'riichi', tile: '1m' }), [0]);
+  assert.deepEqual(ringed(hand, { drawn: '1m' }, { kind: 'discard', tile: '9p' }), [2]);
+  assert.deepEqual(ringed(hand, { drawn: '1m' }, { kind: 'concealed-kan', tile: '1m' }), []);
+});
+
 test('what records the suggested move comes before the advice, which is longer than a phone\'s screen', () => {
-  const source = readFileSync(new URL('../src/lib/GuidedPlay.svelte', import.meta.url), 'utf8');
   const button = source.indexOf('>Record suggested move</button>');
   assert.ok(button > 0 && button < source.indexOf('<AgentWeights '));
 });
