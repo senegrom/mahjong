@@ -182,9 +182,17 @@ pub(super) fn state_named(
     renamed: bool,
 ) -> Option<MortalState> {
     let mut state = MortalState::new(history.seating[seat.index()] as u8);
+    // Mortal's state knows the first turns to be over by the seat's own first
+    // discard or by a call. A table joined in mid-hand may tell of neither,
+    // and says itself that they are, before the seat's draw. A seat that has
+    // thrown is left to its discards: its riichi may have been a double one.
+    let over = !hand.first_turns_unbroken && hand.players[seat.index()].discards.is_empty();
     for json in events(hand, seat, history)? {
         let event: MortalEvent = super::read_event(&json, renamed)?;
         state.update(&event).ok()?;
+        if over && matches!(event, MortalEvent::StartKyoku { .. }) {
+            state.end_first_turns();
+        }
     }
     Some(state)
 }
@@ -317,8 +325,9 @@ fn thrown_after_calls(hand: &Hand, taken: &[Claim]) -> (HashSet<(usize, u32)>, V
 }
 
 /// The first called set of `seat` that none of its discards follows, but for
-/// the one just called on the turn being played, which still owes its tile.
-pub(super) fn unfollowed_set(hand: &Hand, taken: &[Claim], seat: Wind) -> Option<Meld> {
+/// the one just called on the turn being played, which still owes its tile,
+/// and the order number of the discard it took.
+pub(super) fn unfollowed_set(hand: &Hand, taken: &[Claim], seat: Wind) -> Option<(Meld, u32)> {
     let (_, without) = thrown_after_calls(hand, taken);
     let mut of_seat: Vec<&Claim> = without
         .into_iter()
@@ -330,7 +339,7 @@ pub(super) fn unfollowed_set(hand: &Hand, taken: &[Claim], seat: Wind) -> Option
     }
     of_seat
         .first()
-        .map(|claim| hand.players[seat.index()].melds[claim.meld])
+        .map(|claim| (hand.players[seat.index()].melds[claim.meld], claim.order))
 }
 
 /// A meld as the replay names it: who called it, what kind, and the tile

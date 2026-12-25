@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { parse } from 'svelte/compiler';
-import { emptyPosition, firstTurnsLeft, withCount, withoutStaleDraw } from '../src/lib/physical-position.js';
+import { emptyPosition, firstTurnsLeft, nextOrder, withCount, withoutStaleDraw } from '../src/lib/physical-position.js';
 import { pressedMove } from '../src/lib/action-weights.js';
 import { heldPress, repeatedClick } from '../src/lib/ui.js';
 
@@ -90,7 +90,8 @@ test('selecting a draw replaces the old call context and clearing it stores null
 });
 
 test('changing the meld kind immediately applies the correct call direction', () => {
-  const state = editor();
+  const state = editor(), handler = find(physical.ast.instance.content, node => node.type === 'FunctionDeclaration' && node.id?.name === 'changeKind');
+  state.changeKind = vm.runInContext(`(${physical.source.slice(handler.start, handler.end)})`, vm.createContext({ edit: change => state.edit(change), nextOrder }));
   state.position.players[0].melds.push({ kind: 'pon', tile: '1m', from: 1 });
   change(physical, 'Set kind', state, 'concealed-kan');
   assert.equal(state.position.players[0].melds[0].from, 0);
@@ -334,7 +335,7 @@ test('physical play\'s editor leaves a riichi it moved no draw of the turn it le
   const declaration = find(physical.ast.instance.content, node => node.type === 'FunctionDeclaration' && node.id?.name === 'edit');
   assert.ok(declaration, 'the table is changed through edit');
   const state = { closed: false, loaded: true, saveConflict: false, unreadable: false, history: [], numericEdit: null, failure: '',
-    position: emptyPosition(), withCount, withoutStaleDraw, structuredClone, JSON };
+    position: emptyPosition(), withCount, withoutStaleDraw, structuredClone, JSON, holdStill() {}, pressed: null };
   state.snapshot = () => JSON.parse(JSON.stringify(state.position));
   const edit = vm.runInContext(`(${physical.source.slice(declaration.start, declaration.end)})`, vm.createContext(state));
   Object.assign(state.position.players[0], { riichi: 'riichi', drew_at_riichi: '1m', discards: [
@@ -443,6 +444,34 @@ test("a guided step hands focus on to the next prompt's heading, and a refused o
   assert.equal((markup.match(/\bstep\(/g) ?? []).length, (markup.match(/\}, press(?:, true)?\)/g) ?? []).length);
   assert.equal((guided.source.match(/<h3 tabindex="-1" bind:this=\{promptHeading\}>/g) ?? []).length,
     (guided.source.match(/<h3[ >]/g) ?? []).length, 'every prompt heading can take focus');
+});
+
+test('as Trained AI answers a correction anew the panel it was made in is held, and for Club, whose answer is back at once, nothing is', async () => {
+  const guided = component('../src/lib/GuidedPlay.svelte');
+  const written = name => {
+    const declaration = find(guided.ast.instance, node => node.type === 'FunctionDeclaration' && node.id?.name === name);
+    return guided.source.slice(declaration.start, declaration.end);
+  };
+  const answered = async (agent, last, focused = 'the palette') => {
+    const held = [], state = { blocked: false, closed: false, busy: false, failure: '', analysis: null, position: {}, state: { stage: 'decision', agent }, game: { log: ['East discarded', last] },
+      isTrained: agent => agent === 'full', promptHeading: 'the question', document: { querySelector: selector => selector, activeElement: focused }, holdStill: node => held.push([node, state.analysis]),
+      adviser: { ask: async (_table, _agent, { onanswer, ondone }) => { onanswer('the advice'); ondone(); } } };
+    await vm.runInContext(`${written('holdCorrected')}\n${written('analyze')}\nanalyze`, vm.createContext(state))('this table');
+    assert.deepEqual([state.analysis, state.busy], ['the advice', false]);
+    return held;
+  };
+  // Before the answer is drawn, and only for a correction that left the
+  // question as it was: focus goes on to a new one.
+  const corrected = 'Corrected your hand: 1 characters → 4 characters';
+  assert.deepEqual(await answered('full', corrected), [['.guided-play .correct', null]]);
+  assert.deepEqual(await answered('full', corrected, 'the question'), []);
+  assert.deepEqual(await answered('full', 'You drew the 4 characters'), []);
+  for (const agent of ['club', 'beginner']) assert.deepEqual(await answered(agent, corrected), []);
+  // So begins the line of every correction in the guide's history.
+  const lines = readFileSync(new URL('../src/lib/guided-game.js', import.meta.url), 'utf8').match(/(?:label = |return )`Corrected /g);
+  assert.equal(lines.length, 5);
+  // The palette itself is held for the same agent as the advice goes.
+  assert.match(guided.source, /still=\{isTrained\(state\.agent\)\} onadd=\{correct\}/);
 });
 
 test("the guide brings a refusal, and a settlement's answer, into view: each comes below what was pressed", async () => {

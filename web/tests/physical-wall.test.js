@@ -214,6 +214,22 @@ function shown(view) {
     turn: winds.indexOf(view.phase === 'call' ? view.pending_from : view.seats.find(seat => seat.turn).seat) });
 }
 
+test('the count stays where it is from a call to the caller\'s discard, and never says more than a wall holds', () => {
+  // As the page counts after each edit: East throws, West pons, West throws,
+  // North throws, East's tile is taken by South's open kan, which draws.
+  const counts = [], next = (p, change) => { const q = withCount(change(p)); counts.push(q.wall); return q; };
+  let p = next(emptyPosition(), q => recordDiscard(q, 0, '5z'));
+  p = next(p, q => called(q, 2, { kind: 'pon', tile: '5z', from: 2 }));
+  p = next(p, q => recordDiscard(q, 2, '9p'));
+  p = next(p, q => recordDiscard(q, 3, '1m'));
+  p = next(p, q => recordDiscard(q, 0, '9s'));
+  p = next(p, q => called(q, 1, { kind: 'kan', tile: '9s', from: 3 }));
+  p = next(p, q => recordDiscard(q, 1, '4p'));
+  p = next(p, q => called(q, 2, { kind: 'chii', tile: '4p', from: 3 }));
+  next(p, q => recordDiscard(q, 2, '8p'));
+  assert.deepEqual(counts, [69, 69, 69, 68, 67, 66, 66, 66, 66]);
+});
+
 test('the live wall counted from the sets and rivers is the engine\'s at every decision of whole games', () => {
   const seen = new Set();
   let decisions = 0;
@@ -259,6 +275,53 @@ test('a kan counts its replacement once it is drawn, robbed or not, and a half-e
   for (const kept of [{ wall_counted: false }, { wall_counted: undefined }, { phase: 'over' }]) assert.equal(withCount({ ...emptyPosition(), phase: 'call', wall: 12, ...kept }).wall, 12);
 });
 
+/** A table South joins in mid-hand, its hand and a wall count typed. */
+const joined = wall => edited(emptyPosition(), q => {
+  Object.assign(q, { seat: 1, turn: 1, wall, wall_counted: false }); q.players[1].hand = parseTiles('123m345456p79s99m');
+});
+
+test('a count typed while somebody holds the tile they drew is the table\'s to the last discard', () => {
+  // North holds its tile, and 9 are left; from then on everything is recorded.
+  let p = joined(9), left = 9;
+  const river = [[3, '1p'], [0, '2z'], [1, '3z'], [2, '4z'], [3, '5z'], [0, '6z'], [1, '2s'], [2, '3s'], [3, '8s'], [0, '1z']];
+  for (const [at, [seat, tile]] of river.entries()) {
+    if (at) left--;
+    if (seat === 1) p = recordDraw(p, 1, tile);
+    p = recordDiscard(p, seat, tile);
+    assert.equal(p.wall, left, `after discard ${at + 1}`);
+  }
+  assert.equal(left, 0);
+  assert.throws(() => recordDiscard(p, 2, '9p'), /The live wall is empty/, 'one more would need a draw');
+  // The very last discard, the wall typed as it lies.
+  const last = recordDiscard(joined(0), 3, '8s');
+  assert.deepEqual([last.wall, last.pending], [0, '8s']);
+  assert.throws(() => recordDiscard(last, 0, '9p'), /The live wall is empty/);
+});
+
+test('a count typed again after an opponent\'s kan is the table\'s once that player has thrown, and one too low before', () => {
+  // North draws, declares a concealed kan and holds its replacement: of 24
+  // tiles 22 are left. Its discard still takes one off.
+  const kan = edited(recordDiscard(joined(24), 2, '1p'), q => { q.players[3].melds.push({ kind: 'concealed-kan', tile: '9s', from: 0 }); });
+  const typed = p => edited(p, q => { Object.assign(q, { wall: 22, wall_counted: false }); });
+  assert.equal(recordDiscard(typed(kan), 3, '1z').wall, 21);
+  let p = typed(recordDiscard(kan, 3, '1z'));
+  const counts = [p = recordDiscard(p, 0, '1z'), p = recordDraw(p, 1, '2z'), p = recordDiscard(p, 1, '2z'), recordDiscard(p, 2, '1z')].map(({ wall }) => wall);
+  assert.deepEqual(counts, [21, 20, 20, 19], 'East draws, South, and West');
+});
+
+test('a count typed with a tile on offer, or in the player\'s own turn, still loses the next draw', () => {
+  const offered = edited(recordDiscard(joined(30), 3, '1p'), q => { q.wall = 20; q.wall_counted = false; });
+  assert.equal(recordDiscard(offered, 0, '9p').wall, 19, 'East has not drawn yet');
+  const own = edited(recordDraw(joined(30), 1, '1p'), q => { q.wall = 20; q.wall_counted = false; });
+  const thrown = recordDiscard(own, 1, '1p');
+  assert.deepEqual([thrown.wall, recordDiscard(thrown, 2, '9p').wall], [20, 19]);
+  // Only the first move after it: the Decision set back by hand says nothing
+  // of a count that moves were recorded after.
+  const later = edited(recordDiscard(offered, 0, '9p'), q => { Object.assign(q, { phase: 'act', turn: 1, pending: null }); });
+  assert.equal(recordDiscard(later, 2, '9p').wall, 18);
+  assert.ok(!('wall_counted' in recordDraw(joined(9), 1, '1p')));
+});
+
 test('empty or incomplete walls reject implicit draws without changing the draft', () => {
   for (const wall of [0, null, undefined]) {
     const p = emptyPosition();
@@ -267,6 +330,8 @@ test('empty or incomplete walls reject implicit draws without changing the draft
     assert.throws(() => recordDiscard(p, 1, '2p', true), /wall/i);
     assert.deepEqual(p, before, 'failed riichi must not charge points or add a discard');
   }
+  // An emptied field is no count read off the table.
+  assert.throws(() => recordDiscard(joined(null), 3, '8s'), /Enter the live wall count/);
 });
 
 test('a riichi waits for the points of a seat whose field is empty', () => {

@@ -1,10 +1,13 @@
+import { AGENT_IDS } from './agent-ids.js';
 import { TILE_TYPES, WINDS, runTiles, tileWords } from './tiles.js';
 import { sameMove } from './action-weights.js';
 
 export const PHYSICAL_KEY = 'riichi.physical.v1';
 
+/** The tiles of a line of notation. Capitals and the wide letters and digits
+ * of a Japanese keyboard mean the same tiles, one way each. */
 export function parseTiles(text) {
-  const compact = text.replace(/[\s,]+/g, '');
+  const compact = text.normalize('NFKC').toLowerCase().replace(/[\s,]+/g, '');
   if (!compact) return [];
   const groups = compact.match(/[1-9]+[mpsz]/g);
   if (!groups || groups.join('') !== compact) throw new Error('Use tile notation such as 123m456p789s11z');
@@ -14,7 +17,8 @@ export function parseTiles(text) {
 }
 
 /** A new table. The physical table's page counts its live wall for it from
- * then on (`wall_counted`, withCount), until the player types a count. It may
+ * then on (`wall_counted`, withCount), until the player types a count: false
+ * while that stands as typed, and gone once a move is recorded after it. It may
  * be one joined in mid-hand, so its first turns count as over until the player
  * says that the hand has just begun: a blessing taken for granted is a win
  * without a yaku. */
@@ -55,25 +59,37 @@ export function parsePhysical(text) {
   return null;
 }
 
+/** The agent the player picked for a saved table (`agent`, beside its
+ * position), or null: none was, or this version has it no longer. */
+export function pickedAgent(text) {
+  try {
+    const { agent } = JSON.parse(text);
+    return AGENT_IDS.includes(agent) ? agent : null;
+  } catch { return null; }
+}
+
 /** The first number a draft lacks or holds out of its range, as a sentence, or
  * null when every number is one the engine takes. A number field the person
- * has emptied is null in the draft, and a number field takes whatever is
- * typed into it, a negative count or one past its `max` too. The engine's own
- * answers to those are "invalid type: unit value" and "invalid value: integer
- * `-1`, expected u32". The ranges are the engine's (`Position::build`); the
- * live wall's also depends on the kans, which the engine says itself. */
-export function missingNumber(position) {
-  const fields = [['wall', 'live wall count', 0, 70], ['kyoku', 'hand number', 1, 4], ['counters', 'honba count', 0, 100],
+ * has emptied is null in the draft, and so is one that holds what the browser
+ * cannot read, 25,000 or E1, so the sentence says how to write it. A field
+ * takes whatever number is typed into it, a negative count or one past its
+ * `max` too. The engine's own answers to those are "invalid type: unit value"
+ * and "invalid value: integer `-1`, expected u32". The ranges are the engine's
+ * (`Position::build`); the live wall's also depends on the kans, which the
+ * engine says itself. Once the dealer has drawn it holds 69 at most, `wall`; a
+ * guided hand starts from 70. */
+export function missingNumber(position, wall = 69) {
+  const fields = [['wall', 'live wall count', 0, wall], ['kyoku', 'hand number', 1, 4], ['counters', 'honba count', 0, 100],
     ['riichi_sticks', 'riichi bets', 0, 100]];
   for (const [key, name, least, most] of fields) {
     const value = position?.[key];
-    if (!Number.isInteger(value)) return `Enter the ${name}`;
+    if (!Number.isInteger(value)) return `Enter the ${name} in digits, ${least} to ${most}`;
     if (value < least || value > most) return `The ${name} must be ${least} to ${most}`;
   }
   const within = (value, least, most) => Number.isInteger(value) && value >= least && value <= most;
   if (!within(position?.round, 0, 3)) return 'Choose the round wind';
   for (const [index, player] of (position?.players ?? []).entries()) {
-    if (!Number.isFinite(player?.score)) return `Enter ${WINDS[index]}'s points`;
+    if (!Number.isFinite(player?.score)) return `Enter ${WINDS[index]}'s points as digits alone, such as 25000`;
     // Every payment is rounded up to a hundred (EMA 4.1.2). A number field
     // reads 25.000 as 25, and in some languages 25,000 too.
     if (player.score % 100) return `${WINDS[index]}'s points must be whole hundreds, typed as 25000`;
@@ -237,9 +253,12 @@ export function firstTurnsLeft(position) {
 export function countedWall(p) {
   const sets = p.players.flatMap(player => player.melds), isKan = set => set.kind.includes('kan');
   const thrown = p.players.reduce((sum, player) => sum + player.discards.length, 0);
-  // A kan's own turn goes on while it can be robbed and until its draw.
+  // A kan's own turn goes on while it can be robbed and until its draw. The
+  // caller's turn begins with the call (EMA 3.1): the tile that was on offer
+  // is marked Claimed.
   const robbing = p.phase === 'call' && ['extended-kan', 'concealed-kan'].includes(p.pending_kind), waiting = p.phase === 'draw' && Boolean(p.after_quad);
-  const turns = thrown + Number(p.phase === 'act' || robbing || waiting) - sets.filter(set => set.kind !== 'concealed-kan').length;
+  const called = p.phase === 'call' && !robbing && Boolean(p.players[p.turn].discards.at(-1)?.claimed);
+  const turns = thrown + Number(p.phase === 'act' || robbing || waiting || called) - sets.filter(set => set.kind !== 'concealed-kan').length;
   const drawnFor = sets.filter(isKan).length - Number(waiting || (robbing && p.players[p.turn].melds.some(set => isKan(set) && set.tile === p.pending)));
   // The dealer's first draw is out of the wall, however little is entered yet.
   return Math.max(0, 70 - Math.max(1, turns) - drawnFor);
@@ -253,14 +272,20 @@ export const withCount = p => (p.wall_counted && p.phase !== 'over' ? { ...p, wa
  * guided game starts from 70, and counts it. */
 const dealersFirst = (p, seat) => seat === 0 && p.wall === 69 && nextOrder(p) === 0 && !p.players[0].melds.length;
 
+/** Every discard at the table in the order they were made, each with the seat
+ * it is `from`. */
+const riverOf = p => p.players.flatMap((player, from) => player.discards.map(entry => ({ ...entry, from }))).sort((a, b) => a.order - b.order);
+
+/** Whether a set of the seat, of one of `kinds`, took the discard `last`. */
+const tookLast = (p, seat, last, ...kinds) => p.players[seat].melds.some(set => kinds.includes(set.kind) && last?.from === (seat + set.from) % 4
+  && (set.kind === 'chii' ? runTiles(set.tile) : [set.tile]).includes(last.tile));
+
 /** Whether the seat's turn began with a pon or chii of the last discard, and
  * so without a draw. The discard's mark, Claimed, may be entered later: until
  * then the seat has more called sets than claimed discards it played after. */
 function beganWithCall(p, seat) {
-  const river = p.players.flatMap((player, from) => player.discards.map(entry => ({ ...entry, from }))).sort((a, b) => a.order - b.order);
-  const last = river.at(-1), called = p.players[seat].melds.filter(set => set.kind !== 'concealed-kan');
-  if (!called.some(set => ['pon', 'chii'].includes(set.kind) && last?.from === (seat + set.from) % 4
-    && (set.kind === 'chii' ? runTiles(set.tile) : [set.tile]).includes(last.tile))) return false;
+  const river = riverOf(p), last = river.at(-1), called = p.players[seat].melds.filter(set => set.kind !== 'concealed-kan');
+  if (!tookLast(p, seat, last, 'pon', 'chii')) return false;
   return last.claimed || called.length > river.filter((entry, at) => entry.claimed && river[at + 1]?.from === seat).length;
 }
 
@@ -330,23 +355,57 @@ export function letGo(position, choicesOf, acting = null) {
   return p;
 }
 
+/** Refuses a move of a hand that does not hold the `wanted` tiles it has
+ * `before` it, less three for each set: it may hold a set's own tiles still. */
+function holds({ hand, melds }, seat, wanted, before) {
+  const needed = wanted - 3 * melds.length;
+  if (hand.length !== needed) throw new Error(`${WINDS[seat]} needs ${needed} concealed tile${needed === 1 ? '' : 's'} before ${before}, and has ${hand.length}`);
+}
+
+/** Whether the live wall's count was read off the table while somebody held
+ * the tile they had drawn, and so is without it: as it stands typed with no
+ * tile on offer, drawn or claimed. Typed in the moment before that draw it is
+ * one too high instead, which is the rarer. */
+const readAfterDraw = p => p.wall_counted === false && Number.isInteger(p.wall) && p.phase === 'act' && !p.drawn && !p.just_claimed;
+
+/** Refuses a draw where the live wall has no tile for it, or no count. */
+function wallHolds({ wall }) {
+  if (!Number.isInteger(wall)) throw new Error('Enter the live wall count first');
+  if (wall <= 0) throw new Error('The live wall is empty');
+}
+
 export function recordDraw(position, seat, tile) {
   if (!TILE_TYPES.includes(tile)) throw new Error('Choose the tile drawn at the physical table');
-  if (position.wall <= 0) throw new Error('The live wall is empty');
+  wallHolds(position);
   const p = structuredClone(position);
   const player = p.players[seat];
-  if (player.hand.length !== 13 - 3 * player.melds.length) throw new Error('Enter the concealed hand before recording its draw');
+  if (!player.hand.length) throw new Error('This hand is unknown: record its discard, which counts its draw');
+  if (player.hand.length === 14 - 3 * player.melds.length) {
+    // The table may know how this turn began: then the tile pressed is the one
+    // thrown, with Move left at Draw.
+    const begun = p.turn === seat && p.phase === 'act' && (p.drawn ? 'drawn' : p.just_claimed ? 'called' : '');
+    throw new Error(begun ? `${WINDS[seat]} has ${begun} already: choose Discard as Move` : 'The drawn tile is already in this hand: choose it as Drawn tile');
+  }
+  holds(player, seat, 13, 'its draw');
   player.hand.push(tile);
   player.furiten = player.riichi !== 'none' && player.furiten;
-  p.after_quad = p.turn === seat && (p.after_quad
-    || (p.phase === 'call' && ['extended-kan', 'concealed-kan'].includes(p.pending_kind)));
+  // An open kan of the tile on offer, entered in the seat's own panel, says so
+  // too. One of an older discard does not, as at a table joined since, nor a
+  // kan of the seat's own turn: an ordinary draw may follow either.
+  const last = riverOf(p).at(-1), offered = p.phase === 'call' && p.pending_kind === 'discard' && last?.from === p.turn && last.tile === p.pending;
+  p.after_quad = (offered && tookLast(p, seat, last, 'kan')) || (p.turn === seat && (p.after_quad
+    || (p.phase === 'call' && ['extended-kan', 'concealed-kan'].includes(p.pending_kind))));
   // Ippatsu survives the kan's robbery window, then ends when the kan stands.
-  if (p.after_quad) p.players.forEach(player => { player.ippatsu = false; });
+  if (p.after_quad) endIppatsu(p);
   p.turn = seat; p.seat = seat; p.phase = 'act'; p.drawn = tile;
   p.pending = null; p.pending_kind = 'discard'; p.just_claimed = null;
   if (!dealersFirst(position, seat)) p.wall--;
+  if (p.wall_counted === false) delete p.wall_counted;
   return p;
 }
+
+/** Ends every seat's ippatsu, as any call or kan does (EMA 4.2.1). */
+export function endIppatsu(p) { p.players.forEach(player => { player.ippatsu = false; }); }
 
 export function recordDiscard(position, seat, tile, riichi = false) {
   if (!TILE_TYPES.includes(tile)) throw new Error('Choose the tile discarded at the physical table');
@@ -354,24 +413,31 @@ export function recordDiscard(position, seat, tile, riichi = false) {
   const player = p.players[seat];
   const known = player.hand.length > 0;
   if (known) {
-    if (player.hand.length !== 14 - 3 * player.melds.length) throw new Error('Record this player’s draw or call before discarding');
+    if (player.hand.length === 13 - 3 * player.melds.length) throw new Error('Record this player’s draw or call before discarding');
+    holds(player, seat, 14, 'this discard');
     remove(player.hand, tile);
   }
   if (riichi && player.riichi !== 'none') throw new Error('This player has already declared riichi');
   if (riichi && !Number.isFinite(player.score)) throw new Error(`Enter ${WINDS[seat]}’s points first`);
-  // An unknown hand's draw is counted with its discard, a replacement's too,
-  // unless the table shows it counted or that the turn had none.
+  // An unknown hand's draw is counted with its discard, and so is the
+  // replacement of its open kan, unless the table shows it counted or that the
+  // turn had none. Another kan's turn took a tile more, which a typed count is
+  // not told of: it is typed again after this discard, not before it.
   const begun = p.turn === seat && p.phase === 'act' && (p.drawn || p.just_claimed);
-  if (!known && !begun && !dealersFirst(p, seat) && !beganWithCall(p, seat)) {
-    if (!Number.isInteger(p.wall) || p.wall <= 0) throw new Error('The live wall is empty or its count is missing');
+  if (!known && !begun && !readAfterDraw(p) && !dealersFirst(p, seat) && !beganWithCall(p, seat)) {
+    wallHolds(p);
     p.wall--;
   }
+  if (p.wall_counted === false) delete p.wall_counted;
   const double = p.first_turns && firstTurnsLeft({ ...p, phase: 'act', turn: seat });
   // Nobody discards without having drawn or claimed, which ends the furiten of
   // a win let go but for a riichi hand (EMA 3.3.9), also where the draw was
   // typed into the hand and not recorded.
   if (player.riichi === 'none') player.furiten = false;
   const order = nextOrder(p);
+  // An added kan entered in the seat's panel this turn (`entered_turn`) stands
+  // now: until this discard it could be robbed, with ippatsu.
+  if (player.melds.some(set => set.kind === 'extended-kan' && set.entered_turn === order)) endIppatsu(p);
   // After a riichi every tile thrown is the one drawn, also where the hand is
   // not known.
   const drawn = (p.turn === seat && p.drawn === tile) || player.discards.some(entry => entry.riichi);
@@ -431,7 +497,7 @@ export function recordChoice(position, choice, choices) {
     remove(player.hand, choice.tile); meld.kind = choice.kind; meld.declared_turn = quadTurn(p);
   } else throw new Error('Unknown choice');
   p.first_turns = false;
-  if (['pon', 'chii', 'kan'].includes(choice.kind)) p.players.forEach(player => { player.ippatsu = false; });
+  if (['pon', 'chii', 'kan'].includes(choice.kind)) endIppatsu(p);
   p.turn = p.seat; p.drawn = null; p.pending = null;
   p.after_quad = choice.kind.includes('kan');
   p.phase = p.after_quad ? 'draw' : 'act';

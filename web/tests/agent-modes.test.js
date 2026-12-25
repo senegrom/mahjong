@@ -6,7 +6,7 @@ import { policyWeights } from '../src/lib/policy-weights.js';
 import { WatchSession } from '../src/lib/watch-session.js';
 import { MOVES, swapMoves } from '../src/lib/suits.js';
 import { renamingFault } from './fixtures/renamed-planes.js';
-import { emptyPosition, MAX_ORDER, missingNumber, nextOrder, parseTiles, quadTurn, recordChoice, recordDraw, recordDiscard, parsePhysical } from '../src/lib/physical-position.js';
+import { addPastDiscard, emptyPosition, MAX_ORDER, missingNumber, nextOrder, parseTiles, quadTurn, recordChoice, recordDraw, recordDiscard, parsePhysical } from '../src/lib/physical-position.js';
 
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
 
@@ -70,7 +70,9 @@ test('manually entered starting positions have exactly the same trained observat
           p.seat = winds.indexOf(view.seats[0].seat); p.turn = p.seat;
           p.round = winds.indexOf(view.round); p.kyoku = view.kyoku; p.wall = view.wall;
           p.counters = view.counters; p.riichi_sticks = view.riichi_sticks; p.indicators = view.dora_indicators;
-          p.drawn = view.seats[0].drawn; p.first_turns = false;
+          // Ticked, as the hand is entered from its deal: the engine lets it
+          // go with the first turns, by the discards and sets themselves.
+          p.drawn = view.seats[0].drawn; p.first_turns = true;
           const events = g.log().split('\n').map(line => JSON.parse(line));
           const discards = events.filter(e => e.type === 'dahai');
           for (const seat of view.seats) {
@@ -249,6 +251,36 @@ test('manual entry preserves unknown hands and refuses duplicate riichi and stal
     seat === 2 ? { ...player, hand: parseTiles('123m456p789s1123z') } : player) }, 2, '4z'), 2, '9p'), /^Error: This hand does not hold the 9 circles$/);
 });
 
+test('a draw or a discard that cannot be recorded says what is wrong with the hand or the wall', () => {
+  const p = basic(); p.drawn = null; // East's fourteen tiles, its draw among them.
+  const refused = (move, seat, tile, table = p) => { try { move(table, seat, tile); return null; } catch (error) { return error.message; } };
+  const holding = (hand, melds = []) => ({ ...p, players: p.players.map((player, seat) => (seat === 0 ? { ...player, hand: parseTiles(hand), melds } : player)) });
+  const pon = { kind: 'pon', tile: '7z', from: 1 };
+  assert.equal(refused(recordDraw, 2, '5z'), 'This hand is unknown: record its discard, which counts its draw');
+  assert.equal(refused(recordDraw, 0, '4z'), 'The drawn tile is already in this hand: choose it as Drawn tile');
+  assert.equal(refused(recordDraw, 0, '4z', holding('123m456p')), 'East needs 13 concealed tiles before its draw, and has 6');
+  // Move left at Draw as the tile is thrown, after a draw or a call the table
+  // knows of: chosen as Drawn tile, a claim went, and with it the swap call's rule.
+  const own = recordDraw(holding('123m456p789s1123z'), 0, '4z'), pons = [{ kind: 'pon' }];
+  assert.equal(refused(recordDraw, 0, '3z', own), 'East has drawn already: choose Discard as Move');
+  assert.equal(refused(recordDraw, 0, '1m', recordChoice(callPosition(), pons[0], pons)), 'East has called already: choose Discard as Move');
+  assert.equal(refused(recordDraw, 0, '3z', { ...own, turn: 1 }), 'The drawn tile is already in this hand: choose it as Drawn tile', 'another seat\'s turn');
+  // A set entered with its own tiles left in the hand, beside a draw and a
+  // discard; a hand that only lacks its draw is told so.
+  assert.equal(refused(recordDraw, 0, '4z', holding('123m456p789s11z', [pon])), 'The drawn tile is already in this hand: choose it as Drawn tile');
+  assert.equal(refused(recordDraw, 0, '4z', holding('123m456p789s1177z', [pon])), 'East needs 10 concealed tiles before its draw, and has 13');
+  assert.equal(refused(recordDiscard, 0, '1m', holding('123m456p789s1277z', [pon])), 'East needs 11 concealed tiles before this discard, and has 13');
+  assert.equal(refused(recordDiscard, 0, '1m', holding('11m', Array(4).fill(pon))), null);
+  assert.equal(refused(recordDraw, 0, '1m', holding('111m', Array(4).fill(pon))), 'East needs 1 concealed tile before its draw, and has 3');
+  assert.equal(refused(recordDiscard, 0, '1m', holding('123m456p789s1123z')), 'Record this player’s draw or call before discarding');
+  // The field is empty, not the wall.
+  const called = { ...p, phase: 'call', turn: 0, pending: '1m' };
+  for (const [wall, words] of [[null, 'Enter the live wall count first'], [0, 'The live wall is empty']]) {
+    assert.equal(refused(recordDraw, 0, '4z', { ...holding('123m456p789s1123z'), wall }), words);
+    assert.equal(refused(recordDiscard, 1, '9p', { ...called, wall }), words);
+  }
+});
+
 test('the next discard is numbered one past the last, for a recorded move, an earlier discard and a kan alike', () => {
   const p = emptyPosition();
   assert.equal(nextOrder(p), 0);
@@ -264,16 +296,20 @@ test('the next discard is numbered one past the last, for a recorded move, an ea
 test('a draft is asked for each number it lacks or holds out of range, in a sentence, before the engine is asked', () => {
   assert.equal(missingNumber(basic()), null);
   const said = change => { const p = basic(); change(p); return missingNumber(p); };
-  // A field the player emptied is null; a number field takes whatever is typed.
-  assert.equal(said(p => { p.counters = null; }), 'Enter the honba count');
-  assert.equal(said(p => { p.counters = 1.5; }), 'Enter the honba count');
+  // A field the player emptied is null, and so is one holding what the browser
+  // cannot read, 25,000 or E1; it takes whatever number is typed.
+  assert.equal(said(p => { p.counters = null; }), 'Enter the honba count in digits, 0 to 100');
+  assert.equal(said(p => { p.counters = 1.5; }), 'Enter the honba count in digits, 0 to 100');
+  assert.equal(said(p => { p.kyoku = null; }), 'Enter the hand number in digits, 1 to 4');
   assert.equal(said(p => { p.counters = -1; }), 'The honba count must be 0 to 100');
   assert.equal(said(p => { p.riichi_sticks = 101; }), 'The riichi bets must be 0 to 100');
   assert.equal(said(p => { p.kyoku = 0; }), 'The hand number must be 1 to 4');
-  assert.equal(said(p => { p.wall = -1; }), 'The live wall count must be 0 to 70');
-  assert.equal(said(p => { p.wall = null; }), 'Enter the live wall count');
+  // The dealer has drawn by any decision; a guided hand starts before that.
+  for (const wall of [-1, 70]) assert.equal(said(p => { p.wall = wall; }), 'The live wall count must be 0 to 69');
+  assert.equal(said(p => { p.wall = null; }), 'Enter the live wall count in digits, 0 to 69');
+  assert.equal(missingNumber({ ...basic(), wall: 70 }, 70), null);
   assert.equal(said(p => { p.round = 4; }), 'Choose the round wind');
-  assert.equal(said(p => { p.players[1].score = null; }), "Enter South's points");
+  assert.equal(said(p => { p.players[1].score = null; }), "Enter South's points as digits alone, such as 25000");
   assert.equal(said(p => { p.players[1].score = 200100; }), "South's points must be -100,000 to 200,000");
   assert.equal(said(p => { p.players[1].score = -500; }), null, 'a score below nought is a score');
   // 25.000 and 25.300 as a number field reads them, and 30 for 30,000.
@@ -316,6 +352,42 @@ test('a manually entered kan leads to a replacement win and ends ippatsu', () =>
   next.after_quad = false;
   inspect(next, a => assert.equal(a.agent_choices().some(choice => choice.kind === 'tsumo'), false,
     'the open hand needs the replacement-draw yaku to win'));
+});
+
+test('the draw after an open kan entered in its own panel is known as the replacement, and the next one is not', () => {
+  // South calls East's 9 characters without asking first, and enters the kan
+  // in its panel; its win on the replacement has no other yaku.
+  let p = emptyPosition();
+  p.seat = 1; p.indicators = ['9p', '8p']; p.players[1].hand = parseTiles('456789p77s23s');
+  p.players[2].riichi = 'riichi'; p.players[2].ippatsu = true;
+  p = recordDiscard(p, 0, '9m');
+  p.players[0].discards[0].claimed = true;
+  p.players[1].melds = [{ kind: 'kan', tile: '9m', from: 3 }];
+  p.players[2].riichi = 'none';
+  const drawn = recordDraw(p, 1, '4s');
+  assert.deepEqual([drawn.after_quad, drawn.players[2].ippatsu], [true, false]);
+  inspect(drawn, a => assert.ok(a.agent_choices().some(choice => choice.kind === 'tsumo')));
+  let next = recordDiscard(drawn, 1, '4s');
+  for (const seat of [2, 3, 0]) next = recordDiscard(next, seat, '1z');
+  assert.equal(recordDraw(next, 1, '4s').after_quad, false);
+  // Nor is a draw of the seat that threw the tile, nor one after a pon.
+  assert.equal(recordDraw({ ...p, players: p.players.map((player, seat) => (seat === 0 ? { ...player, hand: parseTiles('123m456p789s1123z') } : player)) }, 0, '4z').after_quad, false);
+  p.players[1].melds[0].kind = 'pon';
+  assert.equal(recordDraw(p, 1, '4s').after_quad, false);
+});
+
+test('at a table joined in mid-hand an ordinary draw is not taken for the replacement of a kan called long ago', () => {
+  // South's kan and the 9 characters it took are typed in, as Trained AI asks
+  // for them; what South has thrown since is left out. The hand has no yaku.
+  const p = emptyPosition();
+  Object.assign(p, { seat: 1, turn: 1, wall: 31, wall_counted: false, indicators: ['9p', '8p'] });
+  p.players[1].hand = parseTiles('456789p77s23s'); p.players[1].melds = [{ kind: 'kan', tile: '9m', from: 3 }];
+  addPastDiscard(p, 0, '9m'); p.players[0].discards[0].claimed = true;
+  const drawn = recordDraw(p, 1, '4s');
+  assert.equal(drawn.after_quad, false);
+  inspect(drawn, a => assert.ok(!a.agent_choices().some(choice => choice.kind === 'tsumo')));
+  // Nor while a tile is on offer that is not in its river yet.
+  assert.equal(recordDraw({ ...p, phase: 'call', turn: 3, pending: '1z' }, 1, '4s').after_quad, false);
 });
 
 test('watch uses the retained choice, asks the network for its trained seats, and finishes hands', async () => {

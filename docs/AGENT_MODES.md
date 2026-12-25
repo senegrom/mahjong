@@ -58,7 +58,8 @@ replaced with Club.
 Trained is the default wherever nothing has been chosen: the opponents of a
 first match, every Agent watch seat, the hand-review adviser and a new guided
 game's adviser. Physical agent play switches to Trained as soon as the network
-is available, unless another agent was already picked. When generation 810
+is available, unless another agent was already picked; the pick is kept with
+the table, over a reload and a look at another mode. When generation 810
 became the network, every saved choice of opponents and review adviser went
 back to Trained once, Club and Beginner included (settings record version 2):
 the record is written in full on a first visit, so a Club saved by an earlier
@@ -236,11 +237,16 @@ notes the riichi bets left on the table, as Play's do.
 Select the seat being analysed and enter its concealed hand, including any
 drawn tile. Keep unknown hands empty. Tile notation is `123m456p789s11z`:
 `m` means characters, `p` circles, `s` bamboo, and `1z` through `7z` mean
-East, South, West, North, White, Green, Red. Tap entered tiles to remove them.
+East, South, West, North, White, Green, Red. Capitals, and the wide letters of
+a Japanese keyboard, mean the same. Tap entered tiles to remove them.
 A palette draws nine tiles to a row where its panel leaves each 44 px wide,
 and five where it does not, as on a phone: each suit as 1 to 5 over 6 to 9,
-then the winds and the dragons. A panel or a palette stays open or folded as
-you leave it.
+then the winds and the dragons. It stays where it is on the screen as the
+tiles entered are drawn above it, so that two quick taps on one tile enter it
+twice; a guided game's palettes do the same, and that of **Correct a tile**
+stays there as the adviser answers anew. By keyboard a palette is one stop of
+Tab, and the arrow keys, Home and End go over its tiles. A panel or a palette
+stays open or folded as you leave it.
 
 Set the current round, scores, riichi bets, wall count, dora indicators, melds, and
 discards. Scores are after paid riichi declarations. Discard order starts at
@@ -251,32 +257,51 @@ what a double riichi and the blessings ask for. A new table has it unticked,
 since it may be joined in mid-hand: tick it at the deal. It ends with a set, with a
 discard that no first go-around has, and with under 65 tiles left: the box then
 shows unticked and cannot be ticked, and the engine takes the first turns as
-broken. A discard added as an earlier one unticks it too; it can be ticked again.
+broken, as does what Trained AI is shown. A discard added as an earlier one
+unticks it too; it can be ticked again.
 
 **Live wall remaining** is counted from the table: its discards, its sets and
 kans, and the turn under way, in whatever order they were entered. Type a count
 and it stands, as for a table joined in mid-hand without every discard: only
 the moves recorded after it then change it, an unknown hand's draw with its
-discard. A table saved before the page counted keeps its count in the same way.
+discard. A count typed while no tile is on offer, drawn or claimed is taken as
+read while somebody holds the tile they drew, so the first discard after it
+takes none off, and the last discard of a hand is taken with a count of 0;
+typed in the short moment before that draw, it is one too high. A draw typed
+into the hand and an opponent's kan entered in its panel are no recorded moves:
+type the count again after such a draw, and after a kan once that player has
+thrown, since the discard still takes a tile off. A table saved before the page
+counted keeps its count in the same way.
 
 For a draw decision identify the tile already included in hand. After a set
 call identify the tile just claimed, its set entered last. For a response
 identify the discarding seat and pending tile; kan-robbery windows have
 separate kinds. **Show agent weights** validates the table and analyses it. A
-number left empty or typed out of its range is asked for by name first ("The
-honba count must be 0 to 100"), since a number field takes whatever is typed, and
-so are points that are not whole hundreds, since it reads 25.000 as 25.
+number typed out of its range is asked for by name first ("The honba count must
+be 0 to 100"), since a number field takes whatever is typed; one left empty, or
+holding what the browser cannot read, as 25,000 or E1, with how to write it
+("Enter the hand number in digits, 1 to 4"); and points that are not whole
+hundreds, since a field reads 25.000 as 25.
 While Trained is asked, a line says that the agent is thinking and, during the
 network's first download, how far that has got, as Watch and a guided game say
-it. Editing cancels stale advice. Record the move actually played, even when it
-differs from the suggestion.
+it. Editing cancels stale advice, and what was pressed below it stays where it
+is on the screen as the advice goes. Record the move actually played, even when
+it differs from the suggestion; a double tap records that move alone. What was
+recorded is said at the head of **Record the next physical move**, which opens
+for it, is brought into view and takes focus on that line: the weights go with
+the button that was pressed. The line goes with the next edit, and what was
+pressed for that stays in its place too. A win ends the hand, and the line says
+so.
 
 **Record the next physical move** adds a known hand's actual draw or records
-a discard. A discard that would need a draw from an empty wall is refused and
+a discard, once for a double click or a double tap.
+A discard that would need a draw from an empty wall is refused and
 changes nothing. A refused move is said under the palette it was pressed in, not
-in the line under the toolbar, which is a screen above it on a phone. A riichi
-is recorded as it was declared, under 1,000 points too: the player borrows the
-bet and goes below zero (EMA 4.1.4), though no agent advises it.
+in the line under the toolbar, which is a screen above it on a phone; the page
+moves by as little as shows it, and it goes with another move or seat and with
+any change of the table. A riichi is recorded as it was declared, under 1,000
+points too: the player borrows the bet and goes below zero (EMA 4.1.4), though
+no agent advises it.
 **Add an earlier discard** edits visible history without advancing play.
 
 Calls consume only held tiles and retain the claimed discard. Newly recorded
@@ -288,6 +313,7 @@ explains whichever discard needs it, and no set explains two claims. Trained
 advice also needs every called set to have its claimed discard: it replays the
 hand and tells each set at the discard it took, so it names a set whose
 discard is not marked Claimed rather than advise on a table without that set.
+An open kan is named so to every agent, since its discard would be a fifth copy.
 Each called set of the seat asked about needs the tile that seat threw after it
 too, but for the one just called, and is named where that is missing.
 A riichi or a kan recorded as a move also keeps what that replay reads, as a
@@ -298,19 +324,25 @@ for the table it was recorded at: a riichi moved to another discard keeps no
 draw, and a turn the engine or its replay will not take is left out, so the
 table is advised on as it was before these were kept.
 Beginner and Club read the sets as entered. After kan, enter the real
-replacement tile and newly exposed indicator. No random wall or unknown hand
-is manufactured. Passed wins record furiten, and so does the next recorded
-move after a tile that completes an entered hand, a hand without a yaku too:
-nobody won on it, whether or not the agent was asked. Kan robbery preserves ippatsu
-until the kan stands and its replacement is recorded.
+replacement tile and newly exposed indicator. The draw recorded next after an
+open kan of the tile on offer, entered in its player's own panel, is known as
+the replacement; after any other kan entered there, tick **Replacement draw
+after kan**. No random wall or unknown hand is manufactured. Passed wins record
+furiten, and so does the next recorded move after a tile that completes an
+entered hand, a hand without a yaku too: nobody won on it, whether or not the
+agent was asked. Any call or kan ends ippatsu (EMA 4.2.1), one entered in
+another player's panel too; of an older set typed in late the box can be ticked
+again. Kan robbery preserves it until the kan stands: until its replacement is
+recorded, or, for a pon made an added kan in a panel, its player's next discard.
 
 **Undo edit / move** reverses tile edits, recorded moves, selectors, checkboxes,
 and numeric fields. Consecutive typing in one focused numeric field forms one
 undo step; changing fields or leaving the field ends that step. Clear table is
 undoable for a readable draft. Undo history is window-local; the latest draft
 is persisted separately from normal Play. Conflicting edits in another window
-pause this editor and offer **Reload saved table**. Unreadable saves are
-preserved until explicitly cleared. Storage warnings mean persistence failed.
+pause this editor and offer **Reload saved table**; an agent picked there does
+not. Unreadable saves are preserved until explicitly cleared. Storage warnings
+mean persistence failed.
 
 ## Guided physical game
 

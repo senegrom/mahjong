@@ -74,6 +74,10 @@
   // with them as it is read back.
   const fuWords = reason => reason.replace(/\b[1-9][mpsz]$/, code => tileWords(code));
   $effect(() => { inputKey; preview = null; failure = ''; });
+  // The preview comes under the button: a screen reader hears whose hand it
+  // is, and for how much, from a line that was there before it.
+  let said = $derived(!preview ? '' : `Settlement preview: ${draw ? `tenpai ${preview.tenpai.map(i => WINDS[i]).join(', ') || 'none'}`
+    : preview.winners.map(winner => `${WINDS[winner.seat]}, ${winner.limit ?? `${winner.han} han, ${winner.fu} minipoints`}`).join('; ')}.`);
   // The settlement or the refusal comes under the button, which may be the
   // last thing on the screen: the page moves by as little as shows which.
   let answer = $state(null);
@@ -98,6 +102,7 @@
 </script>
 
 <section class="guided-result" aria-label="Guided hand settlement">
+  <p class="visually-hidden" role="status">{said}</p>
   {#if !gameState.settlement}
     <h4>{draw ? 'Confirm revealed tenpai hands' : 'Confirm the winning hand'} </h4>
     <p>Enter only tiles revealed at the table; called sets are already recorded.</p>

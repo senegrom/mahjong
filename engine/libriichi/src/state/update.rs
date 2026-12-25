@@ -662,6 +662,12 @@ impl PlayerState {
         Ok(())
     }
 
+    /// Ends the first turns without an event that does, for a hand told from
+    /// a table taken up in its middle.
+    pub const fn end_first_turns(&mut self) {
+        self.can_w_riichi = false;
+    }
+
     const fn reach(&mut self, actor: u8) {
         let actor_rel = self.rel(actor);
         self.riichi_declared[actor_rel] = true;

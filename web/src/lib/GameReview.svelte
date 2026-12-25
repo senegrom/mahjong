@@ -1,6 +1,7 @@
 <script>
   import { onMount, tick, untrack } from 'svelte';
   import DecisionReplay from './DecisionReplay.svelte';
+  import { holdStill } from './hold-still.js';
   import ReviewIndex from './ReviewIndex.svelte';
   import ReviewStepBar from './ReviewStepBar.svelte';
   import ReviewTrend from './ReviewTrend.svelte';
@@ -349,6 +350,9 @@
   // has got. The filter's own line says the same as it is pressed, and
   // before every hand is reviewed that there is none yet (noneSaid).
   let empty = $derived(counts[filter] || !status.complete ? '' : noneSaid(filter, status));
+  // As the last hand is reviewed the progress goes from above the decision,
+  // which stays where it is being read (holdStill).
+  $effect.pre(() => { if (status.complete) untrack(() => { void holdStill(root?.querySelector('[data-stage]')); }); });
 </script>
 
 <svelte:window onkeydown={press} />

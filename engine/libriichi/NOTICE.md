@@ -93,6 +93,9 @@ Local changes, all under the same licence:
   `draw_without_tegawari_slow` in `src/algo/sp/calc.rs` sums its draw
   probabilities with the turns swapped, each sum still taking the same
   terms in the same order.
+- `src/state/update.rs` has `end_first_turns`, which ends a player's chance of
+  a double riichi without an event that does: the site tells the state a hand
+  from a table typed in, which may have been joined in its middle.
 - The river's decay from a table. `src/state/obs_repr.rs` reads exp(-0.2 k)
   for k below 64 from `RIVER_DECAY`, its correctly rounded float32 values,
   instead of calling `exp`: the same values the native libms give, so no

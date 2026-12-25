@@ -163,6 +163,7 @@ between hands.
   shut after every tile; and Agent watch's setup was open by whether a game
   was on, so it shut at every move. Now a saved table opens on the analysed
   seat's panel, a seat's panel opens as that seat becomes the analysed one,
+  **Record the next physical move** opens as a choice is recorded, to say so,
   and Watch's setup folds as a game starts; nothing else opens or folds them.
 - The review's list keeps the line of the decision on show in view by setting
   the scroll of its own box, the column it is on a wide screen or its box of
@@ -226,7 +227,13 @@ between hands.
   - the line that says which decisions the game's review now steps through,
     under the filter at the top of its list, which comes into the page with
     the filter's buttons, speaks only when one is pressed, and goes quiet
-    again when focus leaves the buttons or the counts it gave change.
+    again when focus leaves the buttons or the counts it gave change;
+  - a line each of a guided game and physical agent play, that the adviser is
+    thinking and then the move it advises, which in the guide also says the
+    question an **Undo last step** goes back to; one of Agent watch, that move
+    alone, while Auto play is off; and one in a guided hand's result, whose
+    hand the settlement previewed is and for how much. The weights are not
+    said, nor how far a download has got.
 
   Two lines still do not speak where the player pressed. The trained network
   picker's refusal, on the notice line, lies behind the settings' dialog on a

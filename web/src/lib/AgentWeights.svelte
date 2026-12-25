@@ -70,7 +70,10 @@
         {#if selected}<span class="selected-label" aria-hidden={onchoose ? 'true' : undefined}>Agent choice</span>{/if}
       </div>
     {/snippet}
-    <div class="weight-list">
+    <!-- The box scrolls. Where its rows are no buttons it takes focus itself,
+         for the arrow keys to scroll it: Safari gives such a box none. -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div class="weight-list" tabindex={onchoose ? undefined : 0} role={onchoose ? undefined : 'group'} aria-label={onchoose ? undefined : 'Every move and its weight'}>
       {#each rows as row, index (index)}
         {#if row.choice}{@render choiceRow(row.choice)}
         {:else}
