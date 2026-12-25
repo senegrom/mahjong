@@ -93,7 +93,9 @@ async function strongResults(page) {
     const preferred = choices[index].find(c => c.index === chosen);
     assert.ok(preferred);
     assert.equal(actual[index].played, notes[index].played);
-    assert.equal(actual[index].advised, actual[index].agreed ? notes[index].played : preferred.label);
+    // Beside another discard the advised one is named without the verb.
+    const advised = notes[index].played_kind === 'discard' && preferred.kind === 'discard' ? preferred.label.replace('discards ', '') : preferred.label;
+    assert.equal(actual[index].advised, actual[index].agreed ? notes[index].played : advised);
     // Independently sum the real worker's aliases for this historical move.
     const weight = afterReach ? answer.weights[37]
       : answer.weights.reduce((sum, value, action) => sum
