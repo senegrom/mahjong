@@ -523,13 +523,19 @@ export class MatchReview {
    * group whose decisions Trained AI hesitated over, asked twice, is not
    * held against it. */
   get slow() { return this.positionMs != null && this.positionMs > SLOW_MS; }
+  /** Whether the player chose the first hand queued already: asked for every
+   * hand, or named that one. */
+  get chosen() { return this.patient || this.named.has(this.queue[0]); }
   /** Whether the review holds before it goes on to the first hand queued, for
-   * the player to choose: on a slow device, unless they asked for every hand
-   * or named that one. */
-  get holds() { return this.slow && !this.patient && !this.named.has(this.queue[0]); }
+   * the player to choose: on a slow device, unless they chose it already. */
+  get holds() { return this.slow && !this.chosen; }
   /** The hand that follows the one under review with no further word from the
-   * player, or null. */
-  get upNext() { return this.busy && !this.holds ? this.queue[0] ?? null : null; }
+   * player, or null. None is known to until the device is measured: it may
+   * turn out slow, and the review then holds before that hand. */
+  get upNext() {
+    const goesOn = this.chosen || (this.positionMs != null && !this.slow);
+    return this.busy && goesOn ? this.queue[0] ?? null : null;
+  }
   /** What the trend keeps of a finished review, and that its judge averaged
    * over the suits (review-trend.js). */
   get summary() {

@@ -1314,8 +1314,9 @@ offers **Review next hand** or **Review the rest**; any hand can also be
 reviewed alone by **Review** in its header in the list, which opens by itself
 at the first hold, where it has hands to offer. Pressed while another hand is
 under review, it has its hand reviewed next, before any hold, and gives way to
-the word: "12 decisions, next", as the hand that follows by itself says too. A
-hold is made for a device measured
+the word: "12 decisions, next". The hand that follows by itself says so too,
+but only once the device is measured and is not slow, since the review may hold
+before it until then. A hold is made for a device measured
 slow, so it is lifted where the review's batches move to the graphics card
 meanwhile, or back from it, as on the passes of a search pressed during the
 hold: the time measured says nothing of where they run now, the review has no

@@ -864,7 +864,7 @@ test('a hand named while another is under review is next, on a slow device too, 
   try {
     assert.equal(review.upNext, null, 'nothing is under review');
     review.review();
-    assert.equal(review.upNext, 0, 'not known to be slow yet, it goes on to the first hand queued');
+    assert.equal(review.upNext, null, 'nor known to go on, the device not measured yet');
     await settled(review);
     // Slow, it would have held: nothing was next until a hand was named, and
     // both named are reviewed, the last pressed first, before it holds.
@@ -880,6 +880,27 @@ test('a hand named while another is under review is next, on a slow device too, 
     await settled(stopped);
     assert.deepEqual([order, stopped.held, stopped.queue], [[3, 2], true, [1]]);
   } finally { stopped.dispose(); }
+});
+
+test('the hand that follows by itself is next once the device is measured and is not slow, and none is next before which the review then holds', async () => {
+  let clock = 0;
+  const saved = savedAfter(game, scanMatch(Game, game)[3].end);
+  // What was said to be next while each hand was under review, and whether the
+  // review then held.
+  for (const [each, patient, expected] of [
+    [SLOW_MS - 100, false, [[[3, [null, 0]], [0, [1]], [1, [2]], [2, [null]]], false]],
+    [SLOW_MS + 100, false, [[[3, [null]]], true]],
+    [SLOW_MS + 100, true, [[[3, [0]], [0, [1]], [1, [2]], [2, [null]]], false]],
+  ]) {
+    const said = new Map(), review = new MatchReview(Game, saved, { now: () => clock,
+      analyzeBatch: async (positions, signal) => { clock += positions.length * each; return network()(positions, signal); },
+      onChange: ({ current, upNext }) => { if (current !== null) said.set(current, (said.get(current) ?? new Set()).add(upNext)); } });
+    try {
+      review.review(undefined, { patient });
+      await settled(review);
+      assert.deepEqual([[...said].map(([hand, next]) => [hand, [...next]]), review.held], expected, `${each} ms a position${patient ? ', the rest asked for' : ''}`);
+    } finally { review.dispose(); }
+  }
 });
 
 test('the time left is what the rest then takes, batch by batch within a hand as well as between hands, and a hand stopped counts whole again', async () => {
