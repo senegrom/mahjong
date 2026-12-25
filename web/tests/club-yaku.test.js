@@ -80,6 +80,11 @@ test('a wait that cannot win is left for a hand that may, but not late in the ha
   assert.deepEqual(answers(west(23)), ['discard 3m'], 'a waiting hand is paid at a draw');
 });
 
+test('the last tile it can win on is kept, not a dora that completes nothing', () => {
+  // Three left of the 3 bamboo, or a wait on a fifth 7 bamboo.
+  assert.deepEqual(answers(table('789m3s', { sets: ['pon 5z', 'pon 4s', 'pon 7s'], drawn: '7s', indicator: '6s' })), ['discard 7s']);
+});
+
 test('with its yaku on the table, or held as a triplet, a hand calls what brings it closer', () => {
   const chii = p => club(throws(p, 0, '4p'));
   assert.equal(chii(south('23p66m345s79s4z', { set: '7z' })), 'chii 2p');
@@ -97,6 +102,11 @@ test('a call that leaves a wait it wins on is taken, whatever the yaku', () => {
   assert.equal(club(table('22p34p678p78p3s', { sets: ['chii 4p'], thrown: '9p' })), 'chii 7p');
   // The same shape in two suits has no yaku.
   assert.equal(club(table('22p34p678s78p3s', { sets: ['chii 4p'], thrown: '9p' })), 'pass');
+});
+
+test('the tile a ready hand is complete on but cannot win with is not called', () => {
+  // The 4 bamboo wins, All Simples; the 1 bamboo only completes the hand.
+  assert.equal(club(table('22567p23678s', { seat: 3, sets: ['pon 4m'], thrown: '1s' })), 'pass');
 });
 
 /** A match against three Club players, the player throwing what it drew, or

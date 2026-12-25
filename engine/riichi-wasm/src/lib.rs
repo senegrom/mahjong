@@ -2821,6 +2821,63 @@ mod ui_review_tests {
         }
     }
 
+    /// Of two calls of one tile a number is named only where it tells them
+    /// apart: a call that leaves the hand as near is just the other one. And
+    /// where one of the two passes, that is all that is known.
+    #[test]
+    fn a_call_is_told_from_the_advisers_by_what_sets_them_apart() {
+        // East throws the 6 bamboo, which South may take in three sequences.
+        let mut hand = shared_window(false).hand;
+        let six: Tile = "6s".parse().unwrap();
+        hand.pending_discard = Some((Wind::East, six));
+        hand.players[0].discards.last_mut().unwrap().tile = six;
+        let told = |held: &str, played: Call| {
+            let mut hand = hand.clone();
+            hand.players[Wind::South.index()].hand = held.parse().unwrap();
+            let mut club = Bot::with_style(1, Style::club());
+            let note = describe_call_review(&hand, Wind::South, played, &mut club);
+            (note.agreed, note.reason)
+        };
+        let chii = |low: &str| Call::Chii(low.parse().unwrap());
+        for (held, played, agreed, reason) in [
+            // The 6-7-8 it takes leaves the hand one from waiting, and so
+            // does the 4-5-6; the 5-6-7 brings it no nearer.
+            (
+                "566m22777p4578s6z",
+                chii("6s"),
+                true,
+                "the call the adviser would have made",
+            ),
+            (
+                "566m22777p4578s6z",
+                chii("4s"),
+                false,
+                "the adviser would make the other call",
+            ),
+            (
+                "566m22777p4578s6z",
+                chii("5s"),
+                false,
+                "the advised call leaves the hand closer to complete",
+            ),
+            (
+                "566m22777p4578s6z",
+                Call::Pass,
+                false,
+                "the adviser would call here",
+            ),
+            // A pair of dragons in the way of All Simples.
+            (
+                "566m2277p4578s66z",
+                chii("4s"),
+                false,
+                "the adviser would not call here",
+            ),
+        ] {
+            assert_eq!(told(held, played), (agreed, reason.to_string()), "{held}");
+        }
+    }
+
     /// A self-draw passed up is said in the words of a ron passed up, and a
     /// riichi not declared as just that. Neither has numbers beside it, and
     /// `review_measure` gives the move's own all the same.

@@ -549,10 +549,88 @@ mod tests {
         dealt
     }
 
+    /// South in riichi, having thrown these tiles and no others.
+    fn south_in_riichi(hand: &mut Hand, thrown: &[&str]) {
+        let south = &mut hand.players[Wind::South.index()];
+        south.riichi = crate::score::Riichi::Declared;
+        south.riichi_order = Some(thrown.len() as u32 - 1);
+        south.discards = thrown
+            .iter()
+            .enumerate()
+            .map(|(order, name)| crate::game::Discard {
+                tile: tile(name),
+                order: order as u32,
+                drawn: false,
+                riichi: order + 1 == thrown.len(),
+                claimed: false,
+            })
+            .collect();
+    }
+
     /// Club's note on throwing `thrown`, as the page asks for it.
     fn noted(hand: &Hand, thrown: &str) -> Note {
         let mut club = Bot::with_style(1, Style::club());
         judge(hand, Action::Discard(tile(thrown)), &mut club)
+    }
+
+    /// Two tiles that may both deal in, and leave the hand alike: the one the
+    /// riichi is less likely to wait for is advised, and the other is not
+    /// called as good. A 1 is safer once a 4 of its suit has been thrown.
+    #[test]
+    fn of_two_live_tiles_the_safer_one_is_named_as_that() {
+        let mut hand = east_beside(&[], "123456789m19p5s55z", "5s");
+        south_in_riichi(&mut hand, &["4p"]);
+        let note = noted(&hand, "9p");
+        assert_eq!(note.advised, Action::Discard(tile("1p")), "{note:?}");
+        assert_eq!(
+            (note.danger_played, note.danger_advised),
+            (Danger::Live, Danger::Live)
+        );
+        assert_eq!(
+            (note.shanten_played, note.acceptance_played),
+            (note.shanten_advised, note.acceptance_advised)
+        );
+        assert_eq!(note.reason, Reason::Safer);
+        assert!(!note.agreed());
+    }
+
+    /// Folding, the adviser looks for safety and does not count what improves
+    /// the hand, so of two safe tiles either is as good, however many tiles
+    /// each leaves, and gives nothing up.
+    #[test]
+    fn while_folding_a_tile_as_safe_is_as_good() {
+        let mut hand = east_beside(&[], "2356m459p229s4567z", "7z");
+        south_in_riichi(&mut hand, &["9p", "4z"]);
+        let notes = ["9p", "4z"].map(|thrown| noted(&hand, thrown));
+        assert_ne!(notes[0].acceptance_played, notes[1].acceptance_played);
+        for note in &notes {
+            assert!(note.agreed(), "{note:?}");
+            assert_eq!(note.cost(), 0, "{note:?}");
+        }
+        let even = notes.iter().filter(|note| note.reason == Reason::Even);
+        assert_eq!(even.count(), 1);
+    }
+
+    /// The same tile thrown or declared a quad leaves the same hand, so the
+    /// note names the quad, and which way, over no table.
+    #[test]
+    fn a_quad_that_changes_nothing_else_is_named_as_that() {
+        let hand = east_beside(&[], "1678m2479p1111s56z", "1s");
+        let note = noted(&hand, "1s");
+        assert_eq!(note.advised, Action::ConcealedKan(tile("1s")), "{note:?}");
+        assert_eq!(note.reason, Reason::Quad);
+        assert!(!note.reason.compares());
+
+        let hand = east_beside(
+            &[Meld::pon(tile("5z"), ClaimedFrom::Left)],
+            "234567m78p99s5z",
+            "5z",
+        );
+        let mut club = Bot::with_style(1, Style::club());
+        let note = judge(&hand, Action::ExtendedKan(tile("5z")), &mut club);
+        assert_eq!(note.advised, Action::Discard(tile("5z")), "{note:?}");
+        assert_eq!(note.reason, Reason::NoQuad);
+        assert!(!note.reason.compares());
     }
 
     /// Where an open hand lacks a yaku and that is what decides, the note says
@@ -690,7 +768,10 @@ mod tests {
             Reason::Shape,
             Reason::Yaku,
             Reason::Acceptance,
+            Reason::Quad,
+            Reason::NoQuad,
             Reason::Defence,
+            Reason::Safer,
             Reason::Value,
             Reason::Judgement,
         ] {
