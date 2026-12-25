@@ -569,7 +569,12 @@ mod tests {
 
     /// Club's note on throwing `thrown`, as the page asks for it.
     fn noted(hand: &Hand, thrown: &str) -> Note {
-        let mut club = Bot::with_style(1, Style::club());
+        noted_by(1, hand, thrown)
+    }
+
+    /// The same by a Club that draws other lots.
+    fn noted_by(lots: u64, hand: &Hand, thrown: &str) -> Note {
+        let mut club = Bot::with_style(lots, Style::club());
         judge(hand, Action::Discard(tile(thrown)), &mut club)
     }
 
@@ -601,14 +606,18 @@ mod tests {
     fn while_folding_a_tile_as_safe_is_as_good() {
         let mut hand = east_beside(&[], "2356m459p229s4567z", "7z");
         south_in_riichi(&mut hand, &["9p", "4z"]);
-        let notes = ["9p", "4z"].map(|thrown| noted(&hand, thrown));
-        assert_ne!(notes[0].acceptance_played, notes[1].acceptance_played);
-        for note in &notes {
-            assert!(note.agreed(), "{note:?}");
-            assert_eq!(note.cost(), 0, "{note:?}");
+        let mut left_fewer = 0;
+        for lots in 0..8 {
+            let notes = ["9p", "4z"].map(|thrown| noted_by(lots, &hand, thrown));
+            for note in &notes {
+                assert!(note.agreed(), "{note:?}");
+                assert_eq!(note.cost(), 0, "{note:?}");
+                left_fewer += usize::from(note.acceptance_played < note.acceptance_advised);
+            }
+            let even = notes.iter().filter(|note| note.reason == Reason::Even);
+            assert_eq!(even.count(), 1);
         }
-        let even = notes.iter().filter(|note| note.reason == Reason::Even);
-        assert_eq!(even.count(), 1);
+        assert!(left_fewer > 0, "a tile that leaves fewer is as good too");
     }
 
     /// The same tile thrown or declared a quad leaves the same hand, so the
