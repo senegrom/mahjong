@@ -53,6 +53,8 @@ export class PhysicalStore {
     this.opened = false;
     this.closing = false;
     this.conflicted = false;
+    /** Whether the editor went on from a draft this window could not save. */
+    this.continued = false;
     this.unreadable = false;
     this.disabled = !storage || !locks?.request;
   }
@@ -67,8 +69,9 @@ export class PhysicalStore {
     try {
       this.expected = this.storage?.getItem(this.format.key) ?? null;
       const draft = this.draft(), text = draft ?? this.expected, position = this.format.parse(text);
-      // Another window has saved since, and this one goes on from there.
+      // It was saved after all, or another window has saved since.
       if (!draft) unsaved.delete(this.format.key);
+      this.continued = Boolean(draft);
       this.unreadable = this.expected !== null && !position;
       this.agent = (position && this.format.agent?.(text)) ?? null;
       // A draft is not in the record yet: the editor's next save tries again.
@@ -87,10 +90,10 @@ export class PhysicalStore {
 
   /** The draft this window could not save, as it would be stored, or null:
    * only where the record is the one it started from still, never over what
-   * another window has saved. */
+   * another window has saved, and not where the record holds the same. */
   draft() {
     const kept = unsaved.get(this.format.key), text = newest.get(this.format.key);
-    return kept?.storage === this.storage && (kept.from === this.expected || this.pickedElsewhere(kept.from)) && this.format.parse(text) ? text : null;
+    return kept?.storage === this.storage && (kept.from === this.expected || this.pickedElsewhere(kept.from)) && text !== kept.from && this.format.parse(text) ? text : null;
   }
 
   /** Waits for this window's queued saves, for as long as is reasonable.
@@ -104,7 +107,9 @@ export class PhysicalStore {
 
   assertCurrent() {
     const record = this.storage.getItem(this.format.key);
-    if (record === this.expected || this.pickedElsewhere(record)) return true;
+    // Older drafts of this window that are saved late are no other window's
+    // change: the draft this editor went on from holds them.
+    if (record === this.expected || this.pickedElsewhere(record) || (this.continued && record === unsaved.get(this.format.key)?.from)) return true;
     this.conflicted = true;
     if (!this.closing) this.onConflict(this.conflict);
     return false;
@@ -155,10 +160,9 @@ export class PhysicalStore {
           if (this.conflicted || !this.assertCurrent()) return false;
           this.storage.setItem(this.format.key, text);
           this.expected = text;
-          // An older draft that is saved after all is what the newest follows.
+          // Whichever draft it was, it is what the newest follows now.
           const kept = unsaved.get(this.format.key);
-          if (kept && text !== newest.get(this.format.key)) kept.from = text;
-          else unsaved.delete(this.format.key);
+          if (kept) kept.from = text;
           this.unreadable = false;
           if (!this.closing) this.onWarning('');
           return true;
