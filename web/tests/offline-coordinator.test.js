@@ -545,6 +545,14 @@ test('Update asks first, and says of each mode what the new version keeps and wh
   }
   // A browser that saves no match keeps nothing of what it plays.
   assert.equal(updateQuestion('play', { unsaved: true, reviewed: true }), 'Load the new version now? This browser cannot save your game: it ends.');
+  // What was left unsaved for another mode is named beside what becomes of the game on the screen, and never twice.
+  const TABLE = ' Your physical table could not be saved: it ends.', GUIDED = ' Your guided game could not be saved: it ends.', left = ['physical table', 'guided game'];
+  assert.equal(updateQuestion('play', { left, reviewed: true }), `Load the new version now? Your match is kept. Trained AI's review of your match starts afresh.${TABLE}${GUIDED}`);
+  assert.equal(updateQuestion('guided', { left: ['physical table'] }), `Load the new version now? The guided game is kept.${TABLE}`);
+  assert.equal(updateQuestion('physical', { unsaved: true, left }), `Load the new version now? This browser cannot save your game: it ends.${GUIDED}`);
+  assert.equal(networkQuestion('0.1.2610', 'watch', { left: ['physical table'], online: false }),
+    `Switch to Trained 0.1.2610? The page reloads to load it, and the watched game ends.${TABLE} Offline, it plays only if it was saved on this device.`);
+  assert.equal(networkQuestion('0.1.2610', 'guided', { unsaved: true, left }), `Switch to Trained 0.1.2610? The page reloads to load it. This browser cannot save your game: it ends.${TABLE}`);
   // What Trained AI loses is said whatever is played.
   assert.equal(updateQuestion('guided', { downloading: true }), "Load the new version now? The guided game is kept. Trained AI's download starts afresh.");
   assert.equal(updateQuestion('play', { offline: true }), 'Load the new version now? Your match is kept. Offline, Trained AI plays only if the new version has saved it.');
@@ -556,7 +564,7 @@ test('the page asks before an update by what it holds, and says a refusal over w
   const found = parse(source, { modern: true }).instance.content.body.find(node => node.type === 'FunctionDeclaration' && node.id.name === 'takeNewVersion');
   const asked = async (page, answer = false, refused = 'Close the other Mahjong windows first.') => {
     const said = [], taken = [];
-    const state = { mode: 'play', updating: false, storageWarning: '', modeWarning: null, matchReview: null, workerNote: '', workerHolds: false, loadAgain: null,
+    const state = { mode: 'play', updating: false, storageWarning: '', modeWarning: null, leftUnsaved: () => [], matchReview: null, workerNote: '', workerHolds: false, loadAgain: null,
       offline: { network: 'ready', aiReady: true }, navigator: { onLine: true }, updateQuestion, waitIsDownload, Boolean,
       confirm: question => { said.push(question.replace('Load the new version now? ', '')); return answer; }, alert: words => { said.push(words); },
       takeUpdate: async () => { taken.push(1); return refused; }, ...page };
@@ -572,6 +580,8 @@ test('the page asks before an update by what it holds, and says a refusal over w
   assert.deepEqual(await question({ mode: 'physical', ...warned }), ['This browser cannot save your game: it ends.']);
   assert.deepEqual(await question({ mode: 'guided', ...warned }), ['The guided game is kept.']);
   assert.deepEqual(await question({ mode: 'physical', modeWarning: { mode: 'physical', message: '' } }), ['The table is kept, and its undo history starts afresh.']);
+  // One that could not be saved and was left for another mode goes with the page as well, though the match is kept.
+  assert.deepEqual(await question({ leftUnsaved: () => ['physical table'] }), ['Your match is kept. Your physical table could not be saved: it ends.']);
   for (const downloading of [{ offline: { network: 'downloading' } }, { workerNote: 'downloading the trained network (59 MB) 12%' }]) {
     assert.deepEqual(await question(downloading), ["Your match is kept. Trained AI's download starts afresh."], JSON.stringify(downloading));
   }
@@ -583,6 +593,22 @@ test('the page asks before an update by what it holds, and says a refusal over w
   assert.deepEqual(await asked({}, true), { said: ['Your match is kept.', 'Close the other Mahjong windows first.'], taken: 1, updating: false });
   assert.deepEqual(await asked({}, true, ''), { said: ['Your match is kept.'], taken: 1, updating: true });
   assert.deepEqual(await asked({ updating: true }, true), { said: [], taken: 0, updating: true });
+});
+
+test('the page asks before another network by what it holds, as before an update', () => {
+  const source = readFileSync(new URL('../src/App.svelte', import.meta.url), 'utf8');
+  const found = parse(source, { modern: true }).instance.content.body.find(node => node.type === 'FunctionDeclaration' && node.id.name === 'changeNetwork');
+  const question = page => {
+    const said = [], state = { mode: 'play', storageWarning: '', modeWarning: null, leftUnsaved: () => [], matchReview: null, network: { version: '0.1.3000' },
+      navigator: { onLine: true }, networkQuestion, Boolean, confirm: words => { said.push(words); return false; }, ...page };
+    assert.equal(vm.runInContext(`(${source.slice(found.start, found.end)})`, vm.createContext(state))('0.1.2610'), false, 'refused, the picker goes back');
+    return said.join();
+  };
+  assert.equal(question({}), 'Switch to Trained 0.1.2610? The page reloads to load it.');
+  for (const page of [{ storageWarning: 'unsaved' }, { mode: 'physical', modeWarning: { mode: 'physical', message: 'The table cannot be saved.' } }]) {
+    assert.equal(question(page), 'Switch to Trained 0.1.2610? The page reloads to load it. This browser cannot save your game: it ends.');
+  }
+  assert.equal(question({ leftUnsaved: () => ['guided game'] }), 'Switch to Trained 0.1.2610? The page reloads to load it. Your guided game could not be saved: it ends.');
 });
 
 test('a page a hard reload loaded past its worker says to reload, not that storage is unavailable', async () => {
@@ -1029,7 +1055,7 @@ test('persistent storage is asked for once a trained AI has been saved, and only
 
 // Where the network itself stands (OfflineState.network), which the table's
 // note reads, apart from the whole save's phase.
-const { updateQuestion, waitIsDownload, waitingNote } = await import('../src/lib/ui.js');
+const { networkQuestion, updateQuestion, waitIsDownload, waitingNote } = await import('../src/lib/ui.js');
 
 test('the network is downloading while its bytes arrive and ready once stored, while the save waits for its runtime', async () => {
   // A first visit: the install still runs, so the runtime waits for it.

@@ -103,6 +103,49 @@ try {
     assert.equal(await page.evaluate(key => localStorage.getItem(key), SAVE_KEY), before);
     assert.deepEqual(errors, []);
   });
+  await check('a table the browser has no room to save is there again after a look at another mode, and is saved once there is room', async context => {
+    const { page, errors } = await open(context, { mode: 'physical' });
+    // The site shares its storage with the other pages of its address: one of them takes all that is left.
+    await page.evaluate(() => {
+      for (let size = 2 ** 22, held = ''; size >= 1;) {
+        try { localStorage.setItem('of another page', held + 'x'.repeat(size)); held += 'x'.repeat(size); } catch { size = Math.floor(size / 2); }
+      }
+    });
+    const east = '.physical-seat:first-child', hand = () => page.$eval(`${east} > summary`, el => el.textContent.replace(/\s+/g, ' ').trim());
+    const warned = () => page.$$eval('.physical-play > [role="status"]', lines => lines.some(line => /could not save the physical table\. Keep this window open/.test(line.textContent)));
+    const lookAway = async () => { await mode(page, 'Agent watch'); await page.waitForSelector('.agent-watch'); await mode(page, 'Physical agent play'); await page.waitForSelector('.physical-editor:not(:disabled)'); };
+    await page.$eval(`${east} .tile-entry details`, details => { details.open = true; });
+    await page.type(`${east} .notation input`, '123m456p');
+    await page.click(`${east} .notation button`);
+    await page.waitForFunction(selector => /6 concealed tiles/.test(document.querySelector(selector).textContent), {}, `${east} > summary`);
+    const typed = await hand();
+    assert.ok(await warned(), 'the page says to keep the window open');
+    // From any mode the page asks before it loads again, which would lose the table. The pick is refused each time.
+    const asked = async () => {
+      const said = new Promise(done => page.once('dialog', async dialog => { const words = dialog.message(); await dialog.dismiss(); done(words); }));
+      await page.evaluate(() => {
+        const picker = document.querySelector('select[aria-label="Version of the trained network"]');
+        picker.value = [...picker.options].find(option => !option.selected).value;
+        setTimeout(() => picker.dispatchEvent(new Event('change', { bubbles: true })));
+      });
+      return said;
+    };
+    await lookAway();
+    assert.equal(await hand(), typed);
+    assert.ok(await warned());
+    await mode(page, 'Agent watch');
+    await page.waitForSelector('.agent-watch');
+    assert.match(await asked(), /and the watched game ends\. Your physical table could not be saved: it ends\.$/);
+    await page.evaluate(() => localStorage.removeItem('of another page'));
+    await lookAway();
+    assert.equal(await hand(), typed);
+    await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.position.players[0].hand.length === 6, {}, PHYSICAL_KEY);
+    assert.equal(await warned(), false);
+    await mode(page, 'Agent watch');
+    await page.waitForSelector('.agent-watch');
+    assert.match(await asked(), /and the watched game ends\.$/, 'saved, it is kept');
+    assert.deepEqual(errors, []);
+  });
   await check('moves leave unchanged preferences alone, including another tab\'s change', async context => {
     const { page, errors } = await open(context, { countSettings: true });
     const before = await page.evaluate(() => window.settingsWrites);

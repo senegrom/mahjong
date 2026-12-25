@@ -3,6 +3,20 @@ import { PHYSICAL_KEY, emptyPosition, parsePhysical, pickedAgent } from './physi
 // Finish this window's pending saves before reopening the editor. Each write
 // also holds a cross-window lock and compares the exact record it started from.
 let pending = Promise.resolve();
+// The newest draft of each kind handed in here, by its format's key, and once
+// a save has failed, `{ storage, from, noun }`: `from` is the record that the
+// draft follows. The save that failed can be an older draft's, or an editor's
+// before this one, with others still waiting behind it. An editor and its
+// store go as the player looks at another mode, and then only these have what
+// the player was told an open window keeps.
+const newest = new Map(), unsaved = new Map();
+/** What this window alone has typed in, by its format's `noun`: a page that
+ * loads again has lost it. Nothing is lost where the record holds the same, as
+ * after an edit undone again, or where another window has written it since:
+ * read() does not hand that draft back. */
+export const leftUnsaved = () => [...unsaved].filter(([key, { storage, from }]) => {
+  try { return newest.get(key) !== from && (storage?.getItem(key) ?? null) === from; } catch { return true; }
+}).map(([, { noun }]) => noun);
 const LOCK = 'riichi.physical-table.writer';
 // What the store's messages call what it keeps: its format's `noun`. The
 // guided game shares the store, and used to rewrite these sentences as it
@@ -46,14 +60,19 @@ export class PhysicalStore {
   async read() {
     const stalled = await this.settled();
     if (this.closing) return this.format.empty();
+    // Read again after a conflict, the record is what was asked for.
+    if (this.conflicted) unsaved.delete(this.format.key);
     this.conflicted = false;
     this.disabled = !this.storage || !this.locks?.request;
     try {
       this.expected = this.storage?.getItem(this.format.key) ?? null;
-      const position = this.format.parse(this.expected);
+      const draft = this.draft(), text = draft ?? this.expected, position = this.format.parse(text);
+      // Another window has saved since, and this one goes on from there.
+      if (!draft) unsaved.delete(this.format.key);
       this.unreadable = this.expected !== null && !position;
-      this.agent = (position && this.format.agent?.(this.expected)) ?? null;
-      this.queuedKey = this.format.encode(position ?? this.format.empty(), this.agent);
+      this.agent = (position && this.format.agent?.(text)) ?? null;
+      // A draft is not in the record yet: the editor's next save tries again.
+      this.queuedKey = draft ? null : this.format.encode(position ?? this.format.empty(), this.agent);
       this.lastSave = Promise.resolve(true);
       this.opened = true;
       this.onWarning(this.disabled ? this.warning : stalled ? STALLED : '');
@@ -62,8 +81,16 @@ export class PhysicalStore {
       this.disabled = true;
       this.opened = true;
       this.onWarning(this.warning);
-      return this.format.empty();
+      return this.format.parse(this.draft()) ?? this.format.empty();
     }
+  }
+
+  /** The draft this window could not save, as it would be stored, or null:
+   * only where the record is the one it started from still, never over what
+   * another window has saved. */
+  draft() {
+    const kept = unsaved.get(this.format.key), text = newest.get(this.format.key);
+    return kept?.storage === this.storage && (kept.from === this.expected || this.pickedElsewhere(kept.from)) && this.format.parse(text) ? text : null;
   }
 
   /** Waits for this window's queued saves, for as long as is reasonable.
@@ -106,6 +133,10 @@ export class PhysicalStore {
    * save is refused afresh, with its warning. */
   submit(text, retry = false) {
     let stalled = false;
+    newest.set(this.format.key, text);
+    const keep = () => {
+      if (unsaved.get(this.format.key)?.storage !== this.storage) unsaved.set(this.format.key, { storage: this.storage, from: this.expected, noun: this.format.noun ?? NOUN });
+    };
     const write = async () => {
       if (retry) {
         // A moment for the window holding the lock; a newer draft replaces this one.
@@ -113,7 +144,7 @@ export class PhysicalStore {
         if (this.queuedKey !== text || this.closing) return false;
       }
       if (this.conflicted) return false;
-      if (this.disabled) { if (!this.closing) this.onWarning(this.warning); return false; }
+      if (this.disabled) { keep(); if (!this.closing) this.onWarning(this.warning); return false; }
       // The wait for the lock is bounded too: a window that never gives it
       // back should cost a warning here, not a save that never returns.
       const options = { mode: 'exclusive' };
@@ -124,11 +155,16 @@ export class PhysicalStore {
           if (this.conflicted || !this.assertCurrent()) return false;
           this.storage.setItem(this.format.key, text);
           this.expected = text;
+          // An older draft that is saved after all is what the newest follows.
+          const kept = unsaved.get(this.format.key);
+          if (kept && text !== newest.get(this.format.key)) kept.from = text;
+          else unsaved.delete(this.format.key);
           this.unreadable = false;
           if (!this.closing) this.onWarning('');
           return true;
         });
       } catch (error) {
+        keep();
         // A lock that did not come free in time is a stall, not a browser
         // that cannot save: this snapshot is tried again.
         if (error?.name === 'AbortError' || error?.name === 'TimeoutError') {

@@ -390,6 +390,55 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
   assert.ok(foot.chipHeight>=44);
   assert.deepEqual(over.errors,[]);
  });
+ await check('on a phone Done stays in reach to the end of the settings, and Close to the end of all discards',async()=>{
+  // The last is the smallest phone held sideways, under Safari's bars.
+  for(const [width,height] of [[390,664],[320,568],[667,375],[568,232]]){
+   const p=await open(riichi,width,height);
+   // Whether a dialog's own button can be pressed with its list at the end.
+   const atEnd=(dialog,words)=>p.$eval(dialog,async(el,words)=>{
+    el.scrollTop=el.scrollHeight;await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+    const button=[...el.querySelectorAll('button')].find(one=>one.textContent.trim()===words),box=button.getBoundingClientRect(),at=[box.left+box.width/2,box.top+box.height/2];
+    return {at,scrolled:el.scrollTop,inReach:document.elementFromPoint(...at)===button,sideways:el.scrollWidth-el.clientWidth};
+   },words);
+   await p.click('.settings-trigger');await p.waitForSelector('.settings-dialog[open]');
+   await openPanel(p,'.settings-dialog .guide > summary');
+   const done=await atEnd('.settings-dialog','Done');
+   assert.ok(done.scrolled>300&&done.inReach&&done.sideways===0,`the settings at ${width}x${height}: ${JSON.stringify(done)}`);
+   // Going back up by the keyboard, nothing stops behind the heading.
+   await p.focus('.settings-dialog [data-offline-status]');
+   const behind=[];
+   for(let n=0;n<12;n++){
+    await p.keyboard.down('Shift');await p.keyboard.press('Tab');await p.keyboard.up('Shift');
+    const hid=await p.evaluate(()=>{const el=document.activeElement,head=document.querySelector('.mobile-preferences-head');return !head.contains(el)&&el.getBoundingClientRect().top<head.getBoundingClientRect().bottom-1?(el.getAttribute('aria-label')||el.textContent).trim().slice(0,30):null;});
+    if(hid)behind.push(hid);
+   }
+   assert.deepEqual(behind,[],`${width}x${height}`);
+   const again=await atEnd('.settings-dialog','Done');
+   await p.mouse.click(...again.at);await p.waitForFunction(()=>!document.querySelector('.settings-dialog[open]'));
+   await p.click('.inspect');await p.waitForSelector('.table-dialog[open]');
+   const close=await atEnd('.table-dialog','Close');
+   assert.ok(close.scrolled>60&&close.inReach&&close.sideways===0,`all discards at ${width}x${height}: ${JSON.stringify(close)}`);
+   await p.mouse.click(...close.at);await p.waitForFunction(()=>!document.querySelector('.table-dialog[open]'));
+   assert.deepEqual(p.errors,[]);
+  }
+ });
+ await check('at a laptop\'s 400 per cent zoom the headings of the settings and of all discards go with their lists',async()=>{
+  for(const [width,height] of [[341,162],[320,180],[480,235]]){
+   const p=await open(riichi,width,height);
+   // How much of a dialog its heading covers once the list is scrolled.
+   const covered=(dialog,heading)=>p.$eval(dialog,async(el,heading)=>{
+    el.scrollTop=100;await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+    return {scrolled:el.scrollTop,covered:Math.max(0,Math.round(el.querySelector(heading).getBoundingClientRect().bottom-el.getBoundingClientRect().top))};
+   },heading);
+   await p.click('.settings-trigger');await p.waitForSelector('.settings-dialog[open]');
+   await openPanel(p,'.settings-dialog .guide > summary');
+   assert.deepEqual(await covered('.settings-dialog','.mobile-preferences-head'),{scrolled:100,covered:0},`the settings at ${width}x${height}`);
+   await p.keyboard.press('Escape');await p.waitForFunction(()=>!document.querySelector('.settings-dialog[open]'));
+   await p.$eval('.inspect',button=>button.click());await p.waitForSelector('.table-dialog[open]');
+   assert.deepEqual(await covered('.table-dialog','header'),{scrolled:100,covered:0},`all discards at ${width}x${height}`);
+   assert.deepEqual(p.errors,[]);
+  }
+ });
  const site=()=>`http://127.0.0.1:${server.address().port}/mahjong/`;
  const MODES={play:'.hand',watch:'.agent-watch',physical:'.physical-play',guided:'.guided-play'};
  // A screen of one of the modes, its folded parts open.

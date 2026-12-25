@@ -81,7 +81,9 @@ body {
   background-attachment: fixed;
   color: var(--ivory);
   font-family: 'Segoe UI', system-ui, -apple-system, Helvetica, Arial, sans-serif;
-  font-size: 15px;
+  /* 15 pixels at the browser's ordinary font size: most buttons take it from
+     here, and grow with a larger one set there as all the rest does. */
+  font-size: .9375rem;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
@@ -127,11 +129,12 @@ select {
   select, textarea, input:not([type='checkbox'], [type='radio']) { font-size: max(16px, 1em) !important; }
 }
 
-/* Where the game's bar stays at the top of the screen (AppSettings), a
-   control that focus brings into view from above stops below the bar, not
-   behind it. A screen's own distance, where it sets one, stands. */
+/* Where the game's bar stays at the top of the screen, and the settings'
+   heading at the top of their dialog (AppSettings), a control that focus
+   brings into view from above stops below it, not behind it. A screen's own
+   distance, where it sets one, stands. */
 @media (max-width: 760.98px), (min-width: 640px) and (max-height: 500.98px) and (orientation: landscape) {
-  :where(main) :where(button, select, input, textarea, summary, [tabindex]) { scroll-margin-top: 64px; }
+  :where(main) :where(button, select, input, textarea, summary, a[href], [tabindex]) { scroll-margin-top: 64px; }
 }
 
 /* The same at the foot of a phone's screen while the result's chip lies over

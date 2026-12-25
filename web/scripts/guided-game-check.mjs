@@ -185,7 +185,7 @@ try {
     const first = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)).game.state.position.players[0].discards[0].tile, GUIDED_KEY);
     await page.click('.remembered .correct > summary');
     await page.select('[aria-label="Where the tile to correct is"]', '0');
-    await page.select('[aria-label="The tile to correct"]', '0');
+    await page.select('[aria-label="Which tile to correct"]', '0');
     await page.click('.correct .tile-entry summary');
     // A correction that is refused is said under the palette it was pressed in.
     await page.click('.correct .palette button[data-tile="9m"]');
@@ -304,7 +304,7 @@ try {
     // A correction refused below is said under its palette, and the prompt's line stays.
     await page.click('.remembered .correct > summary');
     await page.select('[aria-label="Where the tile to correct is"]', 'hand');
-    await page.select('[aria-label="The tile to correct"]', '1m');
+    await page.select('[aria-label="Which tile to correct"]', '1m');
     await page.click('.correct .tile-entry summary');
     await page.click('.correct .palette button[data-tile="1m"]');
     await page.waitForFunction(() => document.querySelector('.correct [role="alert"]')?.textContent === 'It is already that tile');
@@ -312,7 +312,7 @@ try {
     // Undone back past East's only discard, Where is the hand again, not a
     // blank seat that has no discards left, and Which is chosen afresh. The
     // refusal goes with another choice, and so does the next with an Undo.
-    const where = '[aria-label="Where the tile to correct is"]', which = '[aria-label="The tile to correct"]';
+    const where = '[aria-label="Where the tile to correct is"]', which = '[aria-label="Which tile to correct"]';
     await page.select(where, '0'); await page.select(which, '0');
     await page.waitForFunction(() => !document.querySelector('.correct [role="alert"]'));
     await page.click('.correct .palette button[data-tile="9m"]');
@@ -336,7 +336,7 @@ try {
     for (const event of [{ type: 'hand' }, { type: 'indicator', tile: '7z' }, { type: 'discard', tile: '4m' },
       { type: 'choice', choice: { kind: 'pass' }, choices: [{ kind: 'pass' }] }, { type: 'call', seat: 1, kind: 'chii', tile: '4m' }, { type: 'continue' }]) game = guidedEvent(game, event);
     await openSaved(page, game);
-    const where = '[aria-label="Where the tile to correct is"]', which = '[aria-label="The tile to correct"]';
+    const where = '[aria-label="Where the tile to correct is"]', which = '[aria-label="Which tile to correct"]';
     const options = selector => page.$$eval(`${selector} option`, options => options.map(option => option.textContent.trim()));
     const press = tile => page.click(`.correct .palette button[data-tile="${tile}"]`);
     const corrected = line => page.waitForFunction((key, line) => JSON.parse(localStorage.getItem(key)).game.log.at(-1) === line, {}, GUIDED_KEY, line);
@@ -439,7 +439,7 @@ try {
     await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' });
     await tile(page, '2z'); await stage(page, 'responses');
     await page.click('.remembered .correct > summary'); await page.click('.correct .tile-entry summary');
-    await page.select('[aria-label="The tile to correct"]', '3z');
+    await page.select('[aria-label="Which tile to correct"]', '3z');
     await page.click('.correct .palette button[data-tile="2z"]');
     await choice(page); await inSight(page, '.guide-prompt h3', '.record-best', '.recommendation');
     assert.equal(await onHeading(page), true, 'focus goes on to the question too');

@@ -16,15 +16,17 @@
   <div class="option-fields">
     <p data-core-status data-core-ready={offline.coreReady} role="status"><strong>Game and all tile graphics — automatic.</strong>
       {offline.coreWarning || (offline.coreReady
-        ? 'Fully saved on this device. Beginner and Club already work offline; no download button is needed.'
+        ? 'Fully saved on this device. Beginner and Club already work offline.'
         : offline.supported === false ? 'Offline storage is unavailable here. The selected tile graphics are loaded for this session.'
         : 'Play can start with the selected tiles while the complete game and every tile graphic save automatically. Stay connected until this status says ready.')}</p>
-    <p data-ai-status data-runtime={runtime} role="status"><strong>Trained AI{network ? ` ${network}` : ''}{runtime === 'webgpu' ? ' · GPU' : ''} — optional.</strong>
+    <!-- How far a save has got stands beside its line, which a screen reader
+         would else read out at every percent. -->
+    <p data-ai-status data-runtime={runtime}><span role="status"><strong>Trained AI{network ? ` ${network}` : ''}{runtime === 'webgpu' ? ' · GPU' : ''} — optional.</strong>
       {(offline.phase === 'incomplete' && offline.warning) || (offline.aiReady
         ? 'The network and its runtime are saved too.'
         : offline.phase === 'ai' ? (offline.network === 'waiting' ? 'Waiting for another window to download the trained network…'
-          : `Saving the trained network and runtime… ${offline.progress}%`)
-        : 'Only the trained network and its runtime need this extra download. Trained opponents and advisers, the default, start it automatically; Beginner and Club never need it.')}</p>
+          : 'Saving the trained network and runtime…')
+        : 'Only the trained network and its runtime need this extra download. Trained opponents and advisers, the default, start it automatically; Beginner and Club never need it.')}</span>{#if offline.phase === 'ai' && !offline.aiReady && offline.network !== 'waiting'}{' '}<span data-figure>{offline.progress}%</span>{/if}</p>
     <!-- The worker says what its build has once it is installed; a save that
          failed before that can be tried again all the same. -->
     {#if (offline.hasModel || offline.phase === 'incomplete') && !offline.aiReady}
@@ -38,7 +40,7 @@
 <style>
   .offline-settings { font-size: .85rem; min-width: 0; }
   summary { cursor: pointer; min-height: 36px; padding: 6px 0; }
-  .option-fields { display: flex; gap: 4px 20px; flex-wrap: wrap; background: #0003; padding: 10px; border-radius: 8px; }
+  .option-fields { display: flex; align-items: flex-start; gap: 4px 20px; flex-wrap: wrap; background: #0003; padding: 10px; border-radius: 8px; }
   .option-fields p { flex-basis: 100%; margin: 4px 0; max-width: 70ch; }
   @media (max-width: 760.98px) { .offline-settings { font-size: .8rem; } }
   @media (pointer: coarse) { summary { min-height: 44px; padding: 10px 0; } }

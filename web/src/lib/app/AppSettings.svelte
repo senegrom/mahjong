@@ -48,10 +48,11 @@
   // Why the tile face picked could not load (faceWarning) is said by the
   // page, in an alert under the settings. While the settings are a dialog
   // and open, that alert lies behind it, unheard and dimmed, with the select
-  // that snapped back in front of it: so the dialog says it instead, in a
-  // line under the select, and App shows it on the page once the dialog is
-  // closed (both go by settingsOpen, so never both), saying it there only if
-  // the dialog has not.
+  // that snapped back in front of it: so the dialog says it instead, to a
+  // screen reader whole and to the eye in a word beside the select, since a
+  // line of its own moved the boxes under a finger. App shows it on the page
+  // once the dialog is closed (both go by settingsOpen, so never both),
+  // saying it there only if the dialog has not.
   let faceNote = $derived(settingsOpen ? faceWarning : '');
 
   // Export game says why the game could not be saved in a line after its
@@ -119,7 +120,7 @@
     <!-- While Club stands in for Trained (Play Club meanwhile), the select
          says so in an entry of its own, so that Club is not read as the
          player's choice; picking Club or Trained there is a pick (App). -->
-    <select class="app-control" value={standIn ? 'meanwhile' : difficulty} onchange={changeOpponents} disabled={!ready || Boolean(saveConflict)} aria-label="opponent strength">
+    <select class="app-control" value={standIn ? 'meanwhile' : difficulty} onchange={changeOpponents} disabled={!ready || Boolean(saveConflict)} aria-label="Opponents">
       {#if standIn}<option value="meanwhile">Club meanwhile</option>{/if}
       <option value="beginner">Beginner</option>
       <option value="club">Club</option>
@@ -156,18 +157,21 @@
 <details class="options" bind:open={optionsOpen}>
   <summary>Options</summary>
   <div class="option-fields">
-    <label>Tile face
+    <!-- The word beside the menu has its place kept while there is none, so
+         that no box moves under a finger as it comes and goes, and it waits
+         there empty, as the line after it does. -->
+    <label class="face">Tile face
       <select class="app-control" value={pendingTileFace ?? tileFace} aria-label="Tile face" disabled={!ready} aria-busy={pendingTileFace !== null}
         onchange={event => onfacechange(event.currentTarget.value as TileFace)}>
         {#each TILE_FACE_OPTIONS as face}
           <option value={face.value}>{face.label}</option>
         {/each}
       </select>
+      <span role="status" data-face-progress={pendingTileFace ? '' : undefined}>{pendingTileFace ? 'Loading…' : ''}{#if faceNote}<span aria-hidden="true">Failed</span>{/if}</span>
     </label>
-    {#if pendingTileFace}<p role="status" data-face-progress>Loading selected tile graphics… Your current tiles remain available.</p>{/if}
     <!-- A screen reader hears a status line only once it knows it, so this
-         one waits here, empty and out of sight, before its words arrive. -->
-    <p class:visually-hidden={!faceNote} data-face-failure role="status">{faceNote}</p>
+         one waits here, empty, before its words arrive. -->
+    <p class="visually-hidden" data-face-failure role="status">{faceNote}</p>
     <label><input type="checkbox" bind:checked={hints} /> Hints and markings</label>
     <label><input type="checkbox" bind:checked={confirmDiscards} onchange={onconfirmationchange} /> Select before discarding</label>
     <label><input type="checkbox" bind:checked={shortcuts} onchange={onshortcutschange} /> Keyboard shortcuts in your hand</label>
@@ -175,21 +179,21 @@
          place find the same ones. -->
     <label><input type="checkbox" bind:checked={reviewHideMove} data-hide-move /> Hide Trained AI's move in reviews</label>
     <label><input type="checkbox" bind:checked={reviewHideTiles} data-hide-tiles /> Hide other players' tiles in reviews</label>
-    <p>With confirmation on, tap a tile to select it, then tap it again or press Discard. Your match and preferences are saved on this device.</p>
+    <p>With Select before discarding on, tap a tile to select it, then tap it again or press Discard. Your match and preferences are saved on this device.</p>
   </div>
 </details>
 <details class="network-choice" bind:open={networkOpen}>
   <summary data-trained-network>Trained network {network}</summary>
   <div class="option-fields">
     <label>Version
-      <select class="app-control" value={network} aria-label="Trained network" disabled={!ready || !onnetworkchange}
+      <select class="app-control" value={network} aria-label="Version of the trained network" disabled={!ready || !onnetworkchange}
         onchange={event => pickNetwork(event.currentTarget)}>
         {#each NETWORKS as listed (listed.version)}
           <option value={listed.version}>{listed.version}{listed === MANIFEST ? ' (default)' : ''}</option>
         {/each}
       </select>
     </label>
-    <p>Trained opponents and advisers play this network in every mode. The default moves to each newer network as it is published; another version stays until you change it. Changing it reloads the page: a saved match is kept, and a watched game ends.</p>
+    <p>Trained opponents and advisers play this network in every mode, until a newer one is published. Changing it reloads the page: a saved match is kept, and a watched game ends.</p>
   </div>
 </details>
 {#if mode === 'play' && onsavegame}
@@ -299,8 +303,8 @@
       <dt>Rules</dt>
       <dd>
         The European Mahjong Association's Riichi Competition Rules, 2025
-        edition, in force since 1 January 2026. Unlike there, riichi needs
-        1,000 points in hand.
+        edition, in force since 1 January 2026. Unlike there, riichi in Play
+        and Watch needs 1,000 points in hand.
       </dd>
 
       <!-- In a tab of their own: leaving the page would end a watched game. -->
@@ -356,9 +360,14 @@
   summary { cursor: pointer; min-height: 36px; padding: 6px 0; }
   /* A finger needs more of a line to press than a pointer. */
   @media (pointer: coarse) { summary { min-height: 44px; padding: 10px 0; } }
-  .option-fields { display: flex; gap: 4px 20px; flex-wrap: wrap; background: #0003; padding: 10px; border-radius: 8px; }
+  /* A button beside a paragraph keeps its own height (OfflineStatus the same). */
+  .option-fields { display: flex; align-items: flex-start; gap: 4px 20px; flex-wrap: wrap; background: #0003; padding: 10px; border-radius: 8px; }
   .option-fields label { min-height: 44px; display: flex; gap: 8px; align-items: center; }
   .option-fields p { flex-basis: 100%; margin: 4px 0; max-width: 70ch; }
+  /* On a narrow phone, or in large letters, the word's place gives way: the
+     row stays one line, and in its panel. */
+  .face { white-space: nowrap; min-width: 0; }
+  .face > span { width: 5em; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--gold); }
   .guide-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 8px 28px; padding: 10px 14px; border-radius: 10px; background: #0003; }
   .guide dl { margin: 0; min-width: 0; }
@@ -453,21 +462,32 @@
        names (above). In the dialog they stand one under the other, where
        that sent the section just pressed to the foot of the list. */
     .preferences.mobile-open :global(details[open]) { order: 0; }
+    /* It stays at the top as the list scrolls under it, over the dialog's
+       padding: Done is an iPhone's only way out of the settings. */
     .mobile-preferences-head {
+      position: sticky;
+      top: 0;
+      z-index: 1;
       display: flex;
-      flex-basis: 100%;
+      flex-basis: calc(100% + 28px);
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      margin-bottom: 4px;
+      margin-inline: -14px;
+      padding: 14px 14px 6px;
+      background: var(--felt-deep);
       font-size: 1rem;
     }
+    /* On a screen this low, a laptop's at 400 per cent zoom, it would cover
+       half of the dialog and goes with the list. A phone held sideways is
+       wider, and keeps Done in view. */
+    @media (max-width: 500px) and (max-height: 300px) { .mobile-preferences-head { position: static; } }
     .mobile-preferences-head button { min-height: 44px; padding: 5px 11px; }
     .mobile-new-game { display: block; flex-basis: 100%; margin-bottom: 5px; }
     .preferences :global(.option-fields) { background: rgba(0,0,0,.24); }
   }
 
-  .settings-dialog { width: calc(100% - 16px); max-width: 680px; max-height: min(82dvh, 680px); margin: auto auto max(8px, env(safe-area-inset-bottom)); padding: 14px; border: 1px solid rgba(216,161,42,.45); border-radius: 20px; color: var(--ivory); background: color-mix(in srgb, var(--felt-deep) 96%, black 4%); box-shadow: 0 22px 70px rgba(0,0,0,.48); overflow: auto; }
+  .settings-dialog { width: calc(100% - 16px); max-width: 680px; max-height: min(82dvh, 680px); margin: auto auto max(8px, env(safe-area-inset-bottom)); padding: 0 14px 14px; border: 1px solid rgba(216,161,42,.45); border-radius: 20px; color: var(--ivory); background: var(--felt-deep); box-shadow: 0 22px 70px rgba(0,0,0,.48); overflow: auto; }
   .settings-dialog::backdrop { background: rgba(0,0,0,.58); }
   .preferences.mobile-open { align-items: stretch; align-content: flex-start; gap: 2px 12px; }
 </style>

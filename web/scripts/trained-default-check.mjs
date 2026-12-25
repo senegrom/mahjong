@@ -88,9 +88,11 @@ if(released)answer(d);else{held.push(d);self.postMessage({id:d.id,progress:'down
  * MutationObserver there before the page's first line runs. `standIn` gives
  * the page no service worker, so that the opponents' worker fetches the
  * network itself, and puts STAND_IN in that worker's place, released by the
- * page `standIn` milliseconds after the prompt first names its download. */
-async function open({ mode = 'play', reachable = true, saved = {}, hold = false, record = false, standIn = 0 } = {}) {
-  const page = await (await cases.openContext(browser)).newPage();
+ * page `standIn` milliseconds after the prompt first names its download.
+ * `beside` is a page whose browser this one is another window of, and `link`
+ * an address of the site's own, such as '?opponents=beginner'. */
+async function open({ mode = 'play', link = mode === 'play' ? '' : `?mode=${mode}`, reachable = true, saved = {}, hold = false, record = false, standIn = 0, beside = null } = {}) {
+  const page = await (beside?.browserContext() ?? await cases.openContext(browser)).newPage();
   page.problems = [];
   page.on('pageerror', error => page.problems.push(error.message));
   await page.setViewport({ width: 1100, height: 900 });
@@ -139,7 +141,7 @@ async function open({ mode = 'play', reachable = true, saved = {}, hold = false,
       return hold ? new Promise((_, reject) => window.heldDownloads.push(() => reject(failed))) : Promise.reject(failed);
     };
   }, { url: networkUrl, reachable, saved, hold });
-  await page.goto(`http://127.0.0.1:${server.address().port}/mahjong/${mode === 'play' ? '' : `?mode=${mode}`}`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`http://127.0.0.1:${server.address().port}/mahjong/${link}`, { waitUntil: 'domcontentloaded' });
   return page;
 }
 const settings = page => page.evaluate(key => JSON.parse(localStorage.getItem(key)), SETTINGS_KEY);
@@ -184,7 +186,7 @@ try {
     holdingFaces = true;
     const page = await open({ hold: true });
     await page.waitForSelector('.board');
-    assert.equal(await page.$eval('select[aria-label="opponent strength"]', el => el.value), 'neural');
+    assert.equal(await page.$eval('select[aria-label="Opponents"]', el => el.value), 'neural');
     await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.opponents?.length === 3, {}, SAVE_KEY);
     assert.deepEqual((await match(page)).opponents, ['neural', 'neural', 'neural']);
     assert.deepEqual(await settings(page), { version: 6, difficulty: 'neural', opponents: ['neural', 'neural', 'neural'],
@@ -228,7 +230,7 @@ try {
     assert.ok((await match(page)).commands.some(command => command.type === 'club'));
     await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).difficulty === 'club', {}, SETTINGS_KEY);
     assert.deepEqual((await settings(page)).opponents, ['club', 'club', 'club'], 'the player\'s fallback is the table they now have');
-    assert.equal(await page.$eval('select[aria-label="opponent strength"]', el => el.value), 'club');
+    assert.equal(await page.$eval('select[aria-label="Opponents"]', el => el.value), 'club');
     assert.deepEqual(page.problems, []);
   });
 
@@ -270,7 +272,7 @@ try {
     assert.equal((await match(page)).commands.filter(command => command.type === 'club').length, 1);
     // The select says Club stands in, in an entry of its own, rather than
     // showing Club as if it were the player's choice.
-    assert.deepEqual(await page.$eval('select[aria-label="opponent strength"]', el => [el.value, el.selectedOptions[0].textContent.trim()]), ['meanwhile', 'Club meanwhile']);
+    assert.deepEqual(await page.$eval('select[aria-label="Opponents"]', el => [el.value, el.selectedOptions[0].textContent.trim()]), ['meanwhile', 'Club meanwhile']);
     assert.deepEqual(await page.$$eval('.place .opponent-type', badges => badges.map(badge => badge.dataset.controller)), ['club', 'club', 'club']);
     // The button went as it was pressed: the hand has focus, not the page.
     assert.ok(await page.evaluate(() => document.querySelector('.hand').contains(document.activeElement)), 'focus goes on to the hand');
@@ -285,7 +287,7 @@ try {
     // the stored choice Trained, and the page keeps both as they are.
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector(`${playable}, .screen`, { timeout: 60000 });
-    assert.equal(await page.$eval('select[aria-label="opponent strength"]', el => el.value), 'meanwhile');
+    assert.equal(await page.$eval('select[aria-label="Opponents"]', el => el.value), 'meanwhile');
     assert.deepEqual(await settings(page), chosen);
     // A new game while the network is still not saved keeps the stand-in.
     page.on('dialog', dialog => void dialog.accept());
@@ -295,16 +297,16 @@ try {
     assert.deepEqual((await match(page)).opponents, ['club', 'club', 'club']);
     assert.deepEqual(await settings(page), chosen);
     assert.equal(await page.$('.failure'), null);
-    assert.equal(await page.$eval('select[aria-label="opponent strength"]', el => el.value), 'meanwhile');
+    assert.equal(await page.$eval('select[aria-label="Opponents"]', el => el.value), 'meanwhile');
     // The player's own pick of Club, the table the match already plays,
     // makes Club their choice as the match stands: it is stored, the stand-in
     // ends, nothing is dealt for it, and it sticks through a new game.
     const picked = await match(page);
-    await page.select('select[aria-label="opponent strength"]', 'club');
+    await page.select('select[aria-label="Opponents"]', 'club');
     await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).difficulty === 'club', {}, SETTINGS_KEY);
     assert.deepEqual((await settings(page)).opponents, ['club', 'club', 'club']);
-    await page.waitForFunction(() => document.querySelector('select[aria-label="opponent strength"]').value === 'club');
-    assert.equal(await page.$('select[aria-label="opponent strength"] option[value="meanwhile"]'), null, 'no stand-in is said any more');
+    await page.waitForFunction(() => document.querySelector('select[aria-label="Opponents"]').value === 'club');
+    assert.equal(await page.$('select[aria-label="Opponents"] option[value="meanwhile"]'), null, 'no stand-in is said any more');
     assert.equal((await match(page)).commands.length, picked.commands.length, 'nothing was played or dealt by the pick');
     // The next move is this same match's: had the pick dealt a game, what
     // is saved by now would be that game, of another seed.
@@ -318,7 +320,7 @@ try {
     await page.waitForFunction((key, seed) => JSON.parse(localStorage.getItem(key)).seed !== seed, {}, SAVE_KEY, clubSeed);
     assert.deepEqual((await match(page)).opponents, ['club', 'club', 'club']);
     assert.deepEqual((await settings(page)).opponents, ['club', 'club', 'club']);
-    assert.equal(await page.$eval('select[aria-label="opponent strength"]', el => el.value), 'club');
+    assert.equal(await page.$eval('select[aria-label="Opponents"]', el => el.value), 'club');
     assert.deepEqual(page.problems, []);
   });
 
@@ -410,10 +412,63 @@ try {
     }
   });
 
+  // Trained at every seat, chosen in this build.
+  const chosenTrained = { ...chosenClub, difficulty: 'neural', opponents: ['neural', 'neural', 'neural'] };
+  const menu = page => page.$eval('select[aria-label="Opponents"]', el => el.value);
+
+  await check('a table chosen in another window counts where Play is opened later than the page', async () => {
+    const page = await open({ mode: 'watch', hold: true, saved: { [SETTINGS_KEY]: JSON.stringify(chosenTrained) } });
+    await page.waitForSelector('.agent-watch');
+    const other = await open({ beside: page, hold: true });
+    other.on('dialog', dialog => void dialog.accept());
+    await other.waitForSelector('.board');
+    await other.select('select[aria-label="Opponents"]', 'club');
+    await other.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.opponents[0] === 'club', { timeout: 45000 }, SAVE_KEY);
+    await page.bringToFront();
+    await page.click('.game-modes button:first-child');
+    await page.waitForSelector('.board');
+    assert.equal(await menu(page), 'club', 'Club is the player\'s table, and stands in for none');
+    assert.equal(await page.evaluate(() => window.networkDownloads), 0, 'so no network is asked for');
+    const { seed } = await match(page);
+    page.on('dialog', dialog => void dialog.accept());
+    await page.click('.restart');
+    await page.waitForFunction((key, seed) => JSON.parse(localStorage.getItem(key)).seed !== seed, { timeout: 45000 }, SAVE_KEY, seed);
+    assert.deepEqual([(await match(page)).opponents, (await settings(page)).opponents], [['club', 'club', 'club'], ['club', 'club', 'club']]);
+    assert.deepEqual([...page.problems, ...other.problems], []);
+  });
+
+  await check('a link that names a table is played as it says, and leaves the player\'s own table stored until they pick one there', async () => {
+    const usual = page => page.goto(`http://127.0.0.1:${server.address().port}/mahjong/`, { waitUntil: 'domcontentloaded' });
+    const trained = ['neural', 'neural', 'neural'], own = { [SETTINGS_KEY]: JSON.stringify(chosenTrained) };
+    // A Watch link met on a first visit: the first game after it is Trained's.
+    const page = await open({ link: '?mode=watch&opponents=beginner', hold: true });
+    await page.waitForSelector('.agent-watch');
+    assert.deepEqual((await settings(page)).opponents, trained);
+    await usual(page); await page.waitForSelector('.board');
+    assert.deepEqual([await menu(page), (await match(page)).opponents], ['neural', trained]);
+    // Club stands in for Trained in the match that is saved: a link to Play
+    // shows the match, and the usual address says so again afterwards.
+    const standIn = await open({ link: '?opponents=beginner', hold: true, saved: { ...own, [SAVE_KEY]: JSON.stringify(finished) } });
+    await standIn.waitForSelector('.board');
+    assert.deepEqual((await settings(standIn)).opponents, trained);
+    await usual(standIn); await standIn.waitForSelector('.board');
+    assert.equal(await menu(standIn), 'meanwhile');
+    // With no match saved the link deals its own table, and stores nothing;
+    // what the player picks there is stored as any pick is.
+    const dealt = await open({ link: '?opponents=beginner', hold: true, saved: own });
+    dealt.on('dialog', dialog => void dialog.accept());
+    await dealt.waitForSelector('.board');
+    assert.deepEqual([await menu(dealt), (await match(dealt)).opponents, (await settings(dealt)).opponents], ['beginner', ['beginner', 'beginner', 'beginner'], trained]);
+    await dealt.select('select[aria-label="Opponents"]', 'club');
+    await dealt.waitForFunction(key => JSON.parse(localStorage.getItem(key)).difficulty === 'club', { timeout: 45000 }, SETTINGS_KEY);
+    assert.deepEqual((await settings(dealt)).opponents, ['club', 'club', 'club']);
+    assert.deepEqual([...page.problems, ...standIn.problems, ...dealt.problems], []);
+  });
+
   await check('settings saved before generation 810 meet Trained once and keep everything else', async () => {
     const page = await open({ saved: { [SETTINGS_KEY]: JSON.stringify({ ...previousDefaults, hints: false, tileFace: 'van-gogh' }) } });
     await page.waitForSelector('.board');
-    assert.equal(await page.$eval('select[aria-label="opponent strength"]', el => el.value), 'neural');
+    assert.equal(await page.$eval('select[aria-label="Opponents"]', el => el.value), 'neural');
     await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.version === 6, {}, SETTINGS_KEY);
     assert.deepEqual(await settings(page), { version: 6, difficulty: 'neural', opponents: ['neural', 'neural', 'neural'],
       hints: false, confirmDiscards: false, shortcuts: true, tileFace: 'van-gogh', reviewAdviser: 'strong', reviewHideMove: false, reviewHideTiles: false,
@@ -424,7 +479,7 @@ try {
   await check('Club chosen in this build is kept, and nothing downloads the network', async () => {
     const page = await open({ saved: { [SETTINGS_KEY]: JSON.stringify(chosenClub) } });
     await page.waitForSelector('.hand');
-    assert.equal(await page.$eval('select[aria-label="opponent strength"]', el => el.value), 'club');
+    assert.equal(await page.$eval('select[aria-label="Opponents"]', el => el.value), 'club');
     await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.opponents?.length === 3, {}, SAVE_KEY);
     assert.deepEqual((await match(page)).opponents, ['club', 'club', 'club']);
     for (let move = 0; move < 3; move++) {

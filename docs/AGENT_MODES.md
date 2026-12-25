@@ -35,7 +35,8 @@ in a page, so its opponents, advisers and offline status never mix two.
 A player who has never picked plays the default, and the next network
 published becomes theirs too. Picking the default's version is no pick: it
 clears an earlier one, so that player also moves on with the default. Any
-other version is kept until it is changed, and a version the site no longer
+other version is kept until it is changed or another network becomes the
+default, and a version the site no longer
 lists plays the default. The pick is the settings record's `trainedNetwork`,
 written only when a player picks a version other than the default. When
 generation 1110 became the default, every pick saved until then was dropped
@@ -44,7 +45,7 @@ whatever they had picked (settings record version 3). The releases that
 made 1410, 2610 and 3000 the default followed that example (versions 4, 5
 and 6).
 Everything else in the record was kept, and so was a saved match, which goes
-on against the new default. A pick made since is kept until it is changed.
+on against the new default.
 
 On a phone, a Trained seat's badge says Trained alone: with the version it
 took a narrow seat's last header line to itself (the dealer's header ran to

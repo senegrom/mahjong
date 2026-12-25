@@ -61,7 +61,10 @@ How the table is laid out follows the window, its height as well as its width.
   last line can be scrolled clear of the chip: the result tells the page
   that the chip shows, in play and in Agent watch. In the settings' dialog an
   opened section stays where it was pressed, rather than going to the foot of
-  the list.
+  the list, and the heading with **Done** stays at the top as the list scrolls,
+  as **Close** does over all discards: the tile guide's end was up to five
+  screens below them, and an iPhone has no other way out. In a laptop's window
+  at 400 per cent zoom, of which they would cover half, both go with the list.
 
 A browser that translates the page may translate the tile guide alone. It puts
 nodes of its own in the place of the words, and what changes there later is
@@ -385,7 +388,9 @@ as on every later move. An only move, as the tile an opponent in riichi draws
 nearly always is, is played at once, without asking the network. Nothing is said of a first visit's install, which the network does
 not wait for, nor of the save's runtime, held at 99 while the opponents
 already play. Only the words are in the prompt's live region. How far the download has got stands beside them, outside it, so
-a screen reader hears the download once and not at every percent.
+a screen reader hears the download once and not at every percent. The start's
+line keeps its count of graphics outside too, and the offline panel its
+percentage.
 
 Once that wait has been the download for two seconds without a break, the
 page's or the worker's, or a turn behind another window's, and never while
@@ -427,7 +432,16 @@ player's own record holds, seat by seat, as every page now writes it; a record
 that holds none (one from before 810, which is read as Trained once) is no
 choice to stand in for, and a saved Club match there stays the player's table,
 as before. Club taken after a failure is not a stand-in either: it becomes the
-stored table, as before.
+stored table, as before. The stored table is read as Play is opened, so that one
+chosen meanwhile in another window counts.
+
+A link that names a table (`?opponents=beginner`) deals it where no match is
+saved, and is no choice of the player's: the table stored before stays stored,
+also while **Play Club meanwhile** stands in for it, until the player picks
+opponents on that page. The match it dealt is the player's like any other, and
+its table theirs, once the site is opened at its own address, but for Club
+where Trained is stored: there it stands in for Trained, as after **Play Club
+meanwhile**, and the next game is the stored table's.
 
 ### The hand's review
 

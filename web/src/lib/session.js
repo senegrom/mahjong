@@ -14,7 +14,8 @@ const VERSION = 1;
 // 3 since it played generation 1110, 4 since it played generation 1410, 5
 // since it played generation 2610 and 6 since it played generation 3000, see
 // readSettings. Saved matches keep VERSION, so a match saved before any of
-// them still resumes.
+// them still resumes. A number is never given again, not even after a release
+// was taken back: the records it wrote are kept (writeSettings).
 const SETTINGS_VERSION = 6;
 const MAX_COMMANDS = 20000;
 const MAX_SAVE_BYTES = 2_000_000;
@@ -60,13 +61,17 @@ const REVIEW_FILTERS = ['flagged', 'differed', 'every'];
  * reviewFilter is which decisions the game's review steps through, the
  * flagged ones unless the player chose another filter, which is kept as they
  * left it; a record without one, or with one the review does not offer,
- * reads the flagged ones, so it needs no new version either. */
+ * reads the flagged ones, so it needs no new version either.
+ *
+ * A newer version's record is read as this one's, each preference checked by
+ * itself: an older version meets it where a release was taken back, or where
+ * the new one ran once past the service worker, which then loads its own. */
 export function readSettings(storage, touch = false) {
   const defaults = { difficulty: DEFAULT_OPPONENT, hints: true, confirmDiscards: touch, shortcuts: true, tileFace: 'classic', reviewAdviser: DEFAULT_REVIEW_ADVISER,
     reviewHideMove: false, reviewHideTiles: false, reviewFilter: 'flagged' };
   try {
     const value = JSON.parse(storage?.getItem(SETTINGS_KEY));
-    if (![1, 2, 3, 4, 5, SETTINGS_VERSION].includes(value?.version)) return defaults;
+    if (!Number.isInteger(value?.version) || value.version < 1) return defaults;
     defaults.tileFace = normalizeTileFace(value.tileFace);
     for (const key of ['hints', 'confirmDiscards', 'shortcuts', 'reviewHideMove', 'reviewHideTiles']) {
       if (typeof value[key] === 'boolean') defaults[key] = value[key];
@@ -74,7 +79,7 @@ export function readSettings(storage, touch = false) {
     if (REVIEW_FILTERS.includes(value.reviewFilter)) defaults.reviewFilter = value.reviewFilter;
     if (value.version === 1) return defaults;
     if (['club', 'strong'].includes(value.reviewAdviser)) defaults.reviewAdviser = value.reviewAdviser;
-    if (value.version === SETTINGS_VERSION && NETWORKS.some(network => network.version === value.trainedNetwork)) {
+    if (value.version >= SETTINGS_VERSION && NETWORKS.some(network => network.version === value.trainedNetwork)) {
       defaults.trainedNetwork = value.trainedNetwork;
     }
     if (OPPONENT_TYPES.includes(value.difficulty)) defaults.difficulty = value.difficulty;
@@ -92,12 +97,13 @@ export function readSettings(storage, touch = false) {
  * the table's name and its three seats. */
 const WRITTEN_TOGETHER = [['difficulty', 'opponents']];
 
-/** The record in storage as it stands, where this build's pages wrote it,
- * and otherwise null: none, one that cannot be read, or another version's. */
+/** The record in storage as it stands, where this build's pages wrote it or
+ * a newer version's, and otherwise null: none, one that cannot be read, or an
+ * older version's. */
 function storedSettings(storage) {
   try {
     const value = JSON.parse(storage?.getItem?.(SETTINGS_KEY));
-    return value && typeof value === 'object' && !Array.isArray(value) && value.version === SETTINGS_VERSION ? value : null;
+    return Number.isInteger(value?.version) && value.version >= SETTINGS_VERSION ? value : null;
   } catch { return null; }
 }
 
@@ -109,17 +115,22 @@ function storedSettings(storage) {
  * written each time the effect reruns would do the same at every move. A
  * preference set back to nothing, as a pick of the default network is, is
  * taken out of the record. A page's first write (no `last`), and a write
- * over a record this build's pages did not write, is the whole of this
- * window's preferences. Returns this window's preferences as it last wrote
- * them, for the next call; what storage holds may say more. */
+ * over an older version's record, is the whole of this window's preferences.
+ * What a newer version wrote is kept, its number, its pick of a network, and
+ * any preference or opponent this build does not know: there the first write
+ * too holds only what differs from what the page made of the record. Returns
+ * this window's preferences as it last wrote them, for the next call; what
+ * storage holds may say more. */
 export function writeSettings(storage, settings, last = null) {
   const mine = { version: SETTINGS_VERSION, ...settings };
   const text = JSON.stringify(mine);
   if (text === last) return last;
   let record = mine;
-  const stored = last === null ? null : storedSettings(storage);
-  if (stored) {
-    const before = JSON.parse(last);
+  const stored = storedSettings(storage);
+  if (stored && (last !== null || stored.version > SETTINGS_VERSION)) {
+    const read = last === null ? readSettings(storage) : null;
+    // A table that cannot be read here is the one its name says, as App has it.
+    const before = read ? { version: SETTINGS_VERSION, ...read, opponents: read.opponents ?? normalizeOpponents(read.difficulty) } : JSON.parse(last);
     const changed = new Set(Object.keys({ ...before, ...mine }).filter(key => JSON.stringify(before[key]) !== JSON.stringify(mine[key])));
     for (const keys of WRITTEN_TOGETHER) if (keys.some(key => changed.has(key))) keys.forEach(key => changed.add(key));
     record = { ...stored };

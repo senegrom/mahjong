@@ -40,6 +40,8 @@ fallback and foil images. Other sets are saved by the service worker.
 An unavailable unused set therefore does not prevent play, but the offline panel
 correctly remains incomplete until every required core file has been verified.
 A failed selected-set load stops startup rather than showing missing artwork.
+A rules engine that has not come a minute after the graphics is said to be on
+its way still, with **Reload to retry**, until it comes after all.
 
 The service worker begins to save the game only once the page is ready, or has
 failed to start, or a minute after the graphics where the engine still has not
@@ -262,8 +264,10 @@ does not: a match, a guided game and a physical table come back as they were; a
 watched game ends, and the physical table's undo history starts afresh, as do
 Trained AI's review of the match, whose answers the page alone holds, and a
 download of its network still under way. Where the browser saves nothing, in
-Play or in the mode on the screen, it says that instead, and to an offline
-player who has Trained AI that it plays only if the new version has saved it.
+Play or in the mode on the screen, it says that instead. A table or guided game
+that could not be saved and was left for another mode it names beside that, as
+ending, and an offline player who has Trained AI is told that it plays only if
+the new version has saved it.
 Then the waiting version takes over, the button reads **Updating…**, and the
 page loads again in the mode it was in. The files of the version it replaces go
 with that version's worker, so the waiting version counts the site's windows

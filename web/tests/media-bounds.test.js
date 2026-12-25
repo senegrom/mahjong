@@ -21,6 +21,15 @@ async function sources(dir) {
   return found;
 }
 
+test('no words are sized in pixels, which would leave them small under a larger font size set in the browser', async () => {
+  const sized = [];
+  for (const file of await sources(src)) {
+    // A floor in pixels grows with the words it holds up: max(16px, 1em).
+    for (const [size] of (await readFile(file, 'utf8')).matchAll(/\bfont(?:-size)?:[^;}]*\dpx[^;}]*/g)) if (!/max\([\d.]+px, 1em\)/.test(size)) sized.push(`${relative(src, file)}: ${size}`);
+  }
+  assert.deepEqual(sized, []);
+});
+
 test('no width or height falls between a max- bound and the min- bound of the next whole pixel', async () => {
   const bounds = [];
   for (const file of await sources(src)) {

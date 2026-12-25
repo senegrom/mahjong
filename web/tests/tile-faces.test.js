@@ -228,10 +228,10 @@ test('tile face survives preference restoration and retired or invalid settings 
   for (const tileFace of [undefined, null, '', false, {}, 'other', '../other']) {
     assert.equal(read({ version: 1, tileFace }).tileFace, 'classic');
   }
-  // No settings reset touched the tile face; a record of a version this
-  // build does not know is not read.
-  for (const version of [2, 3, 4, 5, 6]) assert.equal(read({ version, tileFace: 'matisse' }).tileFace, 'matisse');
-  assert.equal(read({ version: 7, tileFace: 'matisse' }).tileFace, 'classic');
+  // No settings reset touched the tile face, and a newer version's record is
+  // read as this one's; what is no version of any is not read.
+  for (const version of [2, 3, 4, 5, 6, 7]) assert.equal(read({ version, tileFace: 'matisse' }).tileFace, 'matisse');
+  for (const version of [0, '6', undefined]) assert.equal(read({ version, tileFace: 'matisse' }).tileFace, 'classic');
 });
 
 test('the real Tile component respects the selected face and hidden state', async () => {

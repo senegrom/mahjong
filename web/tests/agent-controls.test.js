@@ -723,7 +723,10 @@ async function restoring(calls, saved, values = {}) {
     downloadAi() { calls.push('download'); }, session: null, notice: '', failure: '',
     // What a restored match is read against, and where a finished one lands
     // on a phone: no table of the player's own in the record, and no phone.
+    // `record` is the table the record holds as Play is opened, the one it
+    // held as the page was loaded (`storedTable`) unless a test says so.
     standInFor, storedTable: null, returnTable: undefined, matchMedia: () => ({ matches: false }), RESULT_SHEET: '(max-width: 760px)',
+    storage: null, touch: false, record: values.storedTable, readSettings: () => ({ opponents: state.record }),
     tick: () => Promise.resolve(), land(...args) { calls.push(['land', ...args]); }, standingsHeading: 'the heading',
     // Svelte's untrack, which the effect uses to keep its dependencies to readiness and the mode.
     untrack: task => task(), ...values,
@@ -765,6 +768,13 @@ test('a restored match is a stand-in only against a table the record itself hold
   ({ state, run } = await restoring([], 'saved-match', { mode: 'play', storedTable: trained }));
   run();
   assert.equal(state.returnTable, null);
+  // The table another window has stored since the page was loaded counts, and
+  // the page's own where the record is gone.
+  for (const [loaded, record, standsInFor] of [[trained, club, null], [club, trained, trained], [trained, undefined, trained]]) {
+    ({ state, run } = await restoring([], 'saved-match', { mode: 'play', storedTable: loaded, record, restored: { opponents: club, over: false } }));
+    run();
+    assert.deepEqual(state.returnTable, standsInFor, `${loaded[0]} as the page was loaded, ${record?.[0]} now`);
+  }
   // A finished match where the result is a sheet over the standings opens
   // on them, but the restore does not move focus: the result, drawn with its
   // sheet stepped aside, hands it to the standings itself (ScoreScreen's

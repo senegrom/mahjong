@@ -28,7 +28,8 @@ never receive it. Component-specific rules remain scoped.
 Interactive startup waits for the engine and the selected face set (including its
 back, fallback and foil images), and its line says which it still waits for: the
 graphics as they come in, and "Loading the game engine…" once they are all in
-and the engine is not. Full artwork/core caching begins once the page is ready,
+and the engine is not; a minute after that App says that the engine has not
+arrived yet, and offers Reload. Full artwork/core caching begins once the page is ready,
 or has failed to start, and goes on independently
 through the service worker. A playable page does **not** imply the complete offline
 package is ready. `OfflineStatus` remains the authority for that separate claim.

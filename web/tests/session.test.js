@@ -579,7 +579,7 @@ test('a first visit meets Trained opponents and is reviewed by Trained AI', () =
     assert.equal(DEFAULT_REVIEW_ADVISER, 'strong');
   }
   // A record this build cannot read is no choice at all.
-  for (const version of [0, 7, '6', undefined]) {
+  for (const version of [0, 6.5, '7', undefined]) {
     assert.deepEqual(table(readSettings({ getItem: () => JSON.stringify({ version, difficulty: 'club' }) })), ['neural', 'neural', 'neural']);
   }
 });
@@ -813,16 +813,18 @@ test('ordinary thinking, with the network in hand and the save still at 99, show
 });
 
 test('the start-up line says which of the two it still waits for: the tile graphics, or the engine once they are in', () => {
-  assert.equal(startupWords(null, false, false), 'Loading the game and selected tile graphics…');
-  assert.equal(startupWords({ done: 12, total: 37 }, false, false), 'Loading selected tile graphics… 12/37');
+  // The count is a part of its own, which the page shows outside its live region.
+  const pictures = done => ({ words: 'Loading selected tile graphics…', figure: `${done}/37` }), both = { words: 'Loading the game and selected tile graphics…', figure: '' };
+  assert.deepEqual(startupWords(null, false, false), both);
+  assert.deepEqual(startupWords({ done: 12, total: 37 }, false, false), pictures(12));
   // The engine in first changes nothing: the graphics are what is waited for.
-  assert.equal(startupWords({ done: 12, total: 37 }, false, true), 'Loading selected tile graphics… 12/37');
-  assert.equal(startupWords(null, false, true), 'Loading the game and selected tile graphics…');
+  assert.deepEqual(startupWords({ done: 12, total: 37 }, false, true), pictures(12));
+  assert.deepEqual(startupWords(null, false, true), both);
   // The last graphic counted is not yet all of them in; once they are, and
   // the engine is not, the line no longer reads 37/37.
-  assert.equal(startupWords({ done: 37, total: 37 }, false, false), 'Loading selected tile graphics… 37/37');
-  assert.equal(startupWords({ done: 37, total: 37 }, true, false), 'Loading the game engine…');
-  assert.equal(startupWords(null, true, false), 'Loading the game engine…', 'a face with nothing to fetch');
+  assert.deepEqual(startupWords({ done: 37, total: 37 }, false, false), pictures(37));
+  assert.deepEqual(startupWords({ done: 37, total: 37 }, true, false), { words: 'Loading the game engine…', figure: '' });
+  assert.deepEqual(startupWords(null, true, false), { words: 'Loading the game engine…', figure: '' }, 'a face with nothing to fetch');
 });
 
 test('preferences are written when they change, not each time the effect reruns', () => {
@@ -884,10 +886,56 @@ test('a change writes only what this window changed, over the record as another 
   assert.equal(writes.get(SETTINGS_KEY), other);
 });
 
-test('over a record this build did not write, a change writes the whole of the window\'s preferences', () => {
+test("a newer version's record is read as far as this build knows it, and only what is changed here is written into it", () => {
+  const writes = new Map(), storage = { setItem: (key, value) => writes.set(key, value), getItem: key => writes.get(key) ?? null };
+  const stored = () => JSON.parse(writes.get(SETTINGS_KEY));
+  const known = { difficulty: 'club', hints: false, confirmDiscards: true, shortcuts: false, tileFace: 'matisse', reviewAdviser: 'club',
+    reviewHideMove: true, reviewHideTiles: false, reviewFilter: 'every', opponents: ['club', 'club', 'club'] };
+  // It plays a network this build does not list, and holds a preference this build does not know.
+  const newer = { version: 7, ...known, trainedNetwork: '0.1.99999', later: ['kept'] }, text = JSON.stringify(newer);
+  writes.set(SETTINGS_KEY, text);
+  assert.deepEqual(readSettings(storage), known);
+  // As App has it: a page writes what it has just read as it starts, a pick
+  // it has none of among it, and that changes nothing in the record.
+  const page = { ...known, trainedNetwork: undefined };
+  const last = writeSettings(storage, page);
+  assert.equal(writes.get(SETTINGS_KEY), text);
+  writeSettings(storage, { ...page, hints: true }, last);
+  assert.deepEqual(stored(), { ...newer, hints: true });
+  // A page whose first write differs from what it read there writes that alone.
+  writes.set(SETTINGS_KEY, text);
+  const trained = { difficulty: 'neural', opponents: ['neural', 'neural', 'neural'] };
+  writeSettings(storage, { ...page, ...trained });
+  assert.deepEqual(stored(), { ...newer, ...trained });
+  // An opponent this build does not know is kept as well: the page seats Trained, and writes a table only as the player picks one.
+  for (const table of [{ difficulty: 'expert', opponents: ['expert', 'expert', 'expert'] }, { difficulty: 'custom', opponents: ['club', 'expert', 'club'] }, { difficulty: 'expert', opponents: undefined }]) {
+    const unknown = JSON.parse(JSON.stringify({ ...newer, ...table })), read = readSettings({ getItem: () => JSON.stringify(unknown) });
+    assert.deepEqual(normalizeOpponents(read.opponents ?? read.difficulty), trained.opponents);
+    writes.set(SETTINGS_KEY, JSON.stringify(unknown));
+    const first = writeSettings(storage, { ...page, ...trained });
+    assert.deepEqual(stored(), unknown);
+    const second = writeSettings(storage, { ...page, ...trained, hints: true }, first);
+    assert.deepEqual(stored(), { ...unknown, hints: true });
+    const beginner = { difficulty: 'beginner', opponents: ['beginner', 'beginner', 'beginner'] };
+    writeSettings(storage, { ...page, ...beginner, hints: true }, second);
+    assert.deepEqual(stored(), { ...unknown, ...beginner, hints: true });
+  }
+  // A pick this build lists is its own to play, change and take back.
+  writes.set(SETTINGS_KEY, JSON.stringify({ ...newer, trainedNetwork: OLDER[0] }));
+  assert.equal(readSettings(storage).trainedNetwork, OLDER[0]);
+  const picked = { ...known, trainedNetwork: OLDER[0] };
+  writeSettings(storage, page, writeSettings(storage, picked));
+  assert.deepEqual(stored(), { version: 7, ...known, later: ['kept'] });
+  // Over this version's own record a page's first write is still all it has.
+  writes.set(SETTINGS_KEY, JSON.stringify({ version: 6, hints: true, retired: true }));
+  writeSettings(storage, page);
+  assert.deepEqual(stored(), { version: 6, ...known });
+});
+
+test('over a record no build of today or later wrote, a change writes the whole of the window\'s preferences', () => {
   const start = { difficulty: 'club', opponents: ['club', 'club', 'club'], hints: true, shortcuts: true };
-  // A record of another version, one that is no record, and none at all.
-  for (const held of [JSON.stringify({ version: 5, hints: false, trainedNetwork: OLDER[0] }), JSON.stringify({ version: 7, hints: false }),
+  // A record of an older version, one that is no record, and none at all.
+  for (const held of [JSON.stringify({ version: 5, hints: false, trainedNetwork: OLDER[0] }), JSON.stringify({ version: '7', hints: false }),
     '{broken', '[]', 'null', null]) {
     const writes = new Map();
     const storage = { setItem: (key, value) => writes.set(key, value), getItem: key => writes.get(key) ?? null };
