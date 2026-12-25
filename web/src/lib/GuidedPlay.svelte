@@ -8,7 +8,7 @@
   import { PhysicalStore } from './physical-store.js';
   import { borrowedRiichi, emptyGuided, endsGame, guidedEvent, editGuided, ownFuriten, undoGuided, GUIDED_FORMAT, parseGuided, visibleCounts, doraTiles, viewMelds } from './guided-game.js';
   import { TILE_TYPES, WINDS, sequenceWords, tileWords } from './tiles.js';
-  import { land, points, repeatedClick, waitingNote, wheelMovesPage } from './ui.js';
+  import { heldPress, land, points, repeatedClick, waitingNote, wheelMovesPage } from './ui.js';
   import TileEntry from './TileEntry.svelte';
   import Tile from './Tile.svelte';
   import HandTile from './HandTile.svelte';
@@ -240,6 +240,13 @@
       if (state.stage !== asked) void arrive();
     } catch (error) { void refuseFix(error, 'tile'); }
   }
+  // Nor does an Enter held down on the palette's tile, which keeps focus: its
+  // repeats asked for the next correction under the one just taken.
+  function pressedOnce(node) {
+    const held = event => { if (heldPress(event)) event.preventDefault(); };
+    node.addEventListener('keydown', held);
+    return { destroy: () => node.removeEventListener('keydown', held) };
+  }
   // A step or Undo can take away what Where and Which have chosen: a seat's
   // last discard, or the draw. Where goes back to the hand and Which to
   // nothing, rather than showing a blank choice that still stands.
@@ -384,7 +391,7 @@
              few go-arounds back and no further. Not while a call waits for its
              answer or once the hand is over, where Undo comes first. -->
         {#if !['claim-response', 'over', 'finished'].includes(state.stage)}
-          <details class="correct"><summary>Correct a tile</summary>
+          <details class="correct" use:pressedOnce><summary>Correct a tile</summary>
             <div class="fields">
               <label class="wide">Where<select aria-label="Where the tile to correct is" bind:value={fixPlace} onchange={() => fixWhich = ''}>
                 <option value="hand">Your hand</option><option value="dora">Dora indicators</option>

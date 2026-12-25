@@ -340,8 +340,12 @@ try {
     assert.deepEqual(await options(where), ['Your hand', 'Dora indicators', 'East discards', 'South chii']);
     await page.select(where, 'dora');
     assert.deepEqual(await options(which), ['Choose tile', '1 · red dragon']);
-    await page.select(which, '0'); await press('6z');
+    // By keyboard, with Enter held down too long: one correction, and no word about another.
+    await page.select(which, '0'); await page.focus('.correct .palette button[data-tile="6z"]');
+    for (let down = 0; down < 4; down++) await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
     await corrected('Corrected a dora indicator: red dragon → green dragon');
+    assert.equal(await page.$('.correct [role="alert"]'), null);
     assert.equal(await page.$eval('.indicators .tile', el => el.getAttribute('aria-label')), 'green dragon');
     await page.select(where, 'chii-1');
     assert.deepEqual(await options(which), ['Choose tile', '4–5–6 characters']);

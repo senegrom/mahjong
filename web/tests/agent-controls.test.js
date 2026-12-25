@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { parse } from 'svelte/compiler';
 import { emptyPosition, firstTurnsLeft, withCount, withoutStaleDraw } from '../src/lib/physical-position.js';
 import { pressedMove } from '../src/lib/action-weights.js';
-import { repeatedClick } from '../src/lib/ui.js';
+import { heldPress, repeatedClick } from '../src/lib/ui.js';
 
 function component(path) {
   const source = readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -436,6 +436,12 @@ test('a refused correction is said by the guide, and goes with a step, an Undo o
   // The second press of a double click asks for nothing under a correction just taken.
   Object.assign(state, { fixRefusal: null, fixWhich: '' }); correct('9p', { detail: 2 }); await settled();
   assert.equal(said(), null); state.fixWhich = '0'; correct('9p', { detail: 1 }); await settled();
+  // Nor do the repeats of an Enter held down: the browser would press the tile again at each.
+  assert.match(source, /<details class="correct" use:pressedOnce>/);
+  const keys = [], tile = { closest: selector => (selector.startsWith('button') ? tile : null) }, stopped = [];
+  vm.runInContext(`(${written('pressedOnce')})`, vm.createContext({ heldPress }))({ addEventListener: (type, listener) => keys.push([type, listener]) });
+  for (const repeat of [false, true, true]) keys[0][1]({ key: 'Enter', repeat, target: tile, preventDefault: () => stopped.push(repeat) });
+  assert.deepEqual([keys.map(([type]) => type), stopped], [['keydown'], [true, true]]);
   // What it hangs on: the steps taken, Where and Which.
   const key = find(ast.instance, node => node.type === 'VariableDeclarator' && node.id.name === 'fixKey').init.arguments[0];
   const now = () => vm.runInContext(at(key), context), first = now();
