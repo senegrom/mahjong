@@ -13,12 +13,17 @@ import { LEGACY_SAVE_KEY } from '../src/lib/save-store.js';
 import { tileWords } from '../src/lib/tiles.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-let denyUnusedArt = false;
+let denyUnusedArt = false, holdVanGogh = false, denyVanGogh = false;
+const heldArt = [];
+const releaseArt = () => { holdVanGogh = false; for (const answer of heldArt.splice(0)) answer(); };
 const serve = createFixtureHandler({ root: resolve(root, 'dist'), publicRoot: resolve(root, 'dist') });
 const server = createServer((request, response) => {
   if (denyUnusedArt && request.url.includes('/tiles/matisse/')) {
     response.writeHead(503, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
     response.end('Artwork temporarily unavailable');
+  } else if (request.url.includes('/tiles/van-gogh/')) {
+    const answer = () => { if (denyVanGogh) { response.writeHead(503, { 'Cache-Control': 'no-store' }); response.end(); } else serve(request, response); };
+    if (holdVanGogh) heldArt.push(answer); else answer();
   } else serve(request, response);
 });
 const cases = browserChecks();
@@ -173,7 +178,7 @@ try {
     assert.equal(await page.$$eval('.inspection-grid > section', seats => seats.length), 4);
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('.table-dialog[open]'));
-    await page.select('select[aria-label="opponent strength"]', 'custom');
+    await page.select('select[aria-label="Opponents"]', 'custom');
     await page.waitForSelector('.custom-dialog[open]');
     await page.select('.opponent-fields label:first-child select', 'beginner');
     // The note that Trained is unavailable leaves this dialog when the model
@@ -181,9 +186,9 @@ try {
     // pointer click then lands where Cancel was. A DOM click cannot miss.
     await page.$eval('.custom-actions button:first-child', button => button.click());
     await page.waitForFunction(() => !document.querySelector('.custom-dialog[open]'));
-    assert.equal(await page.$eval('select[aria-label="opponent strength"]', select => select.value), 'club');
+    assert.equal(await page.$eval('select[aria-label="Opponents"]', select => select.value), 'club');
     assert.equal(await savedMatch(page), saved);
-    await page.select('select[aria-label="opponent strength"]', 'custom');
+    await page.select('select[aria-label="Opponents"]', 'custom');
     await page.waitForSelector('.custom-dialog[open]');
     assert.deepEqual(await page.$$eval('.opponent-fields select', selects => selects.map(select => select.value)), ['club', 'club', 'club']);
     await page.select('.opponent-fields label:first-child select', 'beginner');
@@ -191,7 +196,7 @@ try {
     page.on('dialog', dialog => void dialog.accept());
     await page.$eval('.custom-actions button:last-child', button => button.click());
     await page.waitForFunction(() => !document.querySelector('.custom-dialog[open]')
-      && document.querySelector('select[aria-label="opponent strength"]').value === 'custom');
+      && document.querySelector('select[aria-label="Opponents"]').value === 'custom');
     await page.waitForFunction(key => {
       const settings = JSON.parse(localStorage.getItem(key));
       return JSON.stringify(settings.opponents) === JSON.stringify(['beginner', 'club', 'beginner']);
@@ -216,7 +221,7 @@ try {
       assert.equal(await savedMatch(page), saved);
       // On a phone the select is in the settings' dialog, and the page's
       // alert lies behind it while it is open: the dialog says the failure
-      // under the select instead, and the page again once it is closed.
+      // instead, and the page again once it is closed.
       await page.setViewport({ width: 390, height: 844 });
       await page.waitForSelector('.settings-trigger', { visible: true });
       await page.click('.settings-trigger');
@@ -264,6 +269,48 @@ try {
       assert.equal(await savedMatch(page), saved);
       assert.deepEqual(problems, []);
     } finally { denyUnusedArt = false; }
+  });
+  // At 430 pixels the first box has just room beside the menu, and at 280 the menu fills its row, in wide letters above all.
+  for (const width of [1100, 768, 430, 280]) await check(`no box of Options moves while a tile face loads beside them at ${width}px`, async context => {
+    holdVanGogh = true; // Before the service worker saves it, too.
+    try {
+      const { page, problems } = await pageAt(context);
+      await page.setViewport({ width, height: 900 });
+      if (width === 280) await page.evaluate(() => { document.body.style.fontFamily = 'Verdana, sans-serif'; });
+      if (width < 761) {
+        await page.waitForFunction(() => document.querySelector('.options')?.closest('dialog'));
+        await page.click('.settings-trigger');
+        await page.waitForSelector('.settings-dialog[open]');
+      }
+      await openPanel(page, '.options > summary');
+      // How high Options is, and where each box stands in it: above it, on a wide page, Offline's name changes as the game is saved, and can take the row of names to two.
+      const boxes = () => page.evaluate(async () => {
+        while (document.getAnimations().some(animation => animation instanceof CSSTransition)) await new Promise(done => requestAnimationFrame(done));
+        const options = document.querySelector('.options').getBoundingClientRect();
+        return [[options.height], ...[...document.querySelectorAll('.options input[type=checkbox]')].map(box => { const { left, top } = box.getBoundingClientRect(); return [left, top - options.top]; })].map(place => place.map(Math.round));
+      });
+      const beyond = () => page.$eval('.options .option-fields', panel => [...panel.children].map(row => Math.round(row.getBoundingClientRect().right - panel.getBoundingClientRect().right)).filter(past => past > 0));
+      const rest = await boxes();
+      assert.deepEqual(await beyond(), [], 'every row ends in its panel');
+      await page.select('select[aria-label="Tile face"]', 'van-gogh');
+      await page.waitForSelector('[data-face-progress]');
+      assert.deepEqual(await boxes(), rest, 'as it loads');
+      assert.deepEqual(await beyond(), [], 'as it loads, too');
+      assert.equal(await page.$eval('[data-face-progress]', word => word.textContent), 'Loading…');
+      // First it fails to load, where the settings are a dialog, which says so.
+      if (width < 761) {
+        denyVanGogh = true;
+        releaseArt();
+        await page.waitForFunction(() => /could not load/.test(document.querySelector('.settings-dialog [data-face-failure]').textContent), { timeout: 60000 });
+        assert.deepEqual(await boxes(), rest, 'as it fails');
+        assert.equal(await page.$eval('select[aria-label="Tile face"] + span', word => word.textContent), 'Failed');
+        denyVanGogh = false;
+        await page.select('select[aria-label="Tile face"]', 'van-gogh');
+      } else releaseArt();
+      await page.waitForFunction(() => !document.querySelector('[data-face-progress]') && document.querySelector('.hand .tile.van-gogh'), { timeout: 60000 });
+      assert.deepEqual(await boxes(), rest, 'and once it is there');
+      assert.deepEqual(problems, []);
+    } finally { denyVanGogh = false; releaseArt(); }
   });
   await check('a match saved between 5 and 10 September 2026 says why it cannot be resumed, and stays saved until New game', async context => {
     // As those builds wrote them: one without a format under the first key,

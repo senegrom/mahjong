@@ -243,6 +243,7 @@ try {
     // not share the line with them, and begins only once the page is ready,
     // also where the player leaves meanwhile and comes back, or reconnects.
     await p.waitForFunction(count => document.querySelector('.loading')?.textContent.includes(`${count - 1}/${count}`), { timeout: 60000 }, selectedImages.length);
+    assert.equal(await p.$eval('.loading [role=status]', el => el.textContent), 'Loading selected tile graphics…', 'the count is shown, not read out at every picture');
     await p.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('online')); });
     await new Promise(done => setTimeout(done, 1000));
     assert.equal(count.get('sw.js') ?? 0, 0, 'the service worker is not there yet');
@@ -360,7 +361,7 @@ try {
   await check('cached Trained remains selectable offline without an online availability check', async () => {
     const b=await launch(await profile()),p=await page(b);await hand(p);await ready(p);
     unavailable=true; refused.length=0;await p.setOfflineMode(true);await p.reload({waitUntil:'domcontentloaded'});
-    await hand(p);await ready(p);await p.select('select[aria-label="opponent strength"]','custom');
+    await hand(p);await ready(p);await p.select('select[aria-label="Opponents"]','custom');
     await p.waitForSelector('.custom-dialog[open]');
     for(const position of ['Left','Opposite','Right'])assert.equal(await p.$eval(`select[aria-label="${position} opponent"] option[value=neural]`,el=>el.disabled),false);
     assert.deepEqual(refused.filter(name=>name!=='sw.js'),[]);

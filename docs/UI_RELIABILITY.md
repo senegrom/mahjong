@@ -19,7 +19,11 @@ which its start-up line says. They used to be disabled for as long as the
 match was busy, which on a first visit is the whole of the network's download,
 with nothing to say why. That guard kept nothing safe: it only kept the few
 moves of a turn already asked ahead of another mode's questions at the one
-worker, where they now take turns.
+worker, where they now take turns. A physical table or a guided game that the
+browser cannot save stays with the open window as its warning says, through a
+look at another mode too (`physical-store.js`): it is there again as it was
+left, and is saved as it is opened again, if there is room by then, unless
+another window has saved one meanwhile.
 
 Two things follow from sharing that worker with a match left busy behind
 another mode. A request of the other mode's that runs past its own deadline
@@ -122,7 +126,11 @@ preferences this window changed, into the record as it then stands, so two
 windows do not undo each other's changes: a trained network picked in one is
 not lost to a checkbox ticked in the other (the table's name and its three
 seats are one choice, and are written together). A page's first write, and one
-over a record this build's pages did not write, is still its whole record. What
+over an older version's record, is still its whole record. A newer version's
+record is met where a release was taken back, or where the new version ran once
+past the service worker, which then loads its own older one: it is read as far
+as this version knows it, and kept, its number, its network and any opponent or
+preference unknown here with it, but for what the player changes. What
 the player revealed in a
 review is kept for the match only, never saved. Cancelling an opponent change
 leaves both the displayed selection and active game unchanged. New game
@@ -212,12 +220,16 @@ between hands.
     accessibility tree ignores all that lies outside it (`activeModalDialog`),
     so a line behind it would be heard only once the dialog closed. This one
     is inside it;
-  - the settings' line under the **Tile face** select, which says why the face
+  - the settings' word beside the **Tile face** select while the face picked
+    loads, whose place is kept so that no box beside it moves as it comes;
+  - the settings' line after the **Tile face** select, which says why the face
     picked could not load, for the same reason: the page says it in an alert
     under the settings, which lies behind the dialog while that is open, so
-    the dialog says it under the select instead, and the page shows it once
+    the dialog says it instead, and the page shows it once
     the dialog is closed, without its alert's role when the dialog has said
-    it already, so that it is not heard twice;
+    it already, so that it is not heard twice. In the dialog it stays out of
+    sight, where on the screen it moved the boxes under a finger, and the word
+    **Failed** beside the select, in the place kept there, is for the eye;
   - the hand review's two lines, that Trained AI is reviewing and that Club
     reviews in its place, which wait in the review until it has been drawn,
     and a tenth of a second more;
@@ -243,8 +255,7 @@ between hands.
   result's or the standings'.
 
   Other status lines still come into the page with their words: the line that
-  says the game is loading, the settings' line that new tile graphics are
-  loading, a yaku's explanation on a hand's result, the game review's
+  says the game is loading, a yaku's explanation on a hand's result, the game review's
   headline and its step bar's line, which says the step, the table and both
   moves in one line as the step changes, or that Trained AI's move is hidden,
   and again as the player reveals it, both with the review, Agent watch's

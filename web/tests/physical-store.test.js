@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
+import { GUIDED_FORMAT } from '../src/lib/guided-game.js';
+import { updateQuestion } from '../src/lib/ui.js';
 import { PhysicalStore } from '../src/lib/physical-store.js';
 import { emptyPosition, parsePhysical, PHYSICAL_KEY } from '../src/lib/physical-position.js';
 
@@ -289,6 +291,168 @@ test('a failed write turns saving off until the record is read again, and a late
   assert.equal(await store.save(structuredClone(position)), true);
   assert.equal(stored(env).wall, 42);
   store.close();
+});
+
+test('a draft that could not be saved is there for the next editor in this window, and is saved once there is room', async () => {
+  const table = wall => ({ ...emptyPosition(), wall });
+  // As the page has it: an editor saves again as it opens, and after each edit.
+  const visit = async (env, ...walls) => {
+    const warnings = [], store = make(env, { patience: 20, onWarning: message => warnings.push(message) });
+    const found = await store.read();
+    await store.save(structuredClone(found));
+    for (const wall of walls) await store.save(table(wall));
+    store.close();
+    return { wall: found.wall, warned: warnings.at(-1) };
+  };
+  const cannot = /could not save the physical table/;
+  // No storage, one that cannot even be read, no locks, and locks this page is refused: from the first word on.
+  const denied = () => { throw new Error('Denied'); };
+  for (const env of [{ storage: null, locks: environment().locks }, { storage: { getItem: denied, setItem: denied }, locks: environment().locks },
+    { ...environment(), locks: null }, { ...environment(), locks: { request: async () => denied() } }]) {
+    assert.match((await visit(env, 60, 59)).warned, cannot);
+    const back = await visit(env, 58);
+    assert.equal(back.wall, 59, 'the newest draft');
+    assert.match(back.warned, cannot, 'and still not saved');
+    assert.equal((await visit(env)).wall, 58);
+  }
+  // Storage that fills up after a save, and has room again later.
+  const env = environment(), { setItem } = env.storage;
+  let full = false;
+  env.storage.setItem = (key, value) => { if (full) throw new Error('Full'); setItem(key, value); };
+  assert.equal((await visit(env, 60)).warned, '');
+  full = true;
+  assert.match((await visit(env, 59)).warned, cannot);
+  assert.equal(stored(env).wall, 60);
+  full = false;
+  assert.deepEqual(await visit(env), { wall: 59, warned: '' });
+  assert.equal(stored(env).wall, 59, 'saved as the editor opened');
+  // Saved, it is kept no longer: the table it was made from, put back by the player, stays.
+  await visit(env, 60);
+  assert.equal((await visit(env)).wall, 60);
+});
+
+test('a draft that could not be saved never takes the place of what another window has saved, or of a record read again', async () => {
+  const table = wall => ({ ...emptyPosition(), wall }), env = environment(encoded(table(60))), { setItem } = env.storage;
+  let full = true;
+  env.storage.setItem = (key, value) => { if (full) throw new Error('Full'); setItem(key, value); };
+  const first = make(env);
+  await first.read();
+  assert.equal(await first.save(table(59)), false);
+  first.close();
+  env.values.set(PHYSICAL_KEY, encoded(table(30)));
+  const second = make(env);
+  assert.equal((await second.read()).wall, 30);
+  // A conflict, and Reload saved table: also where the record is by then the one the draft started from.
+  env.values.set(PHYSICAL_KEY, encoded(table(60)));
+  second.changed({ key: PHYSICAL_KEY, storageArea: env.storage });
+  assert.equal(second.conflicted, true);
+  full = false;
+  assert.equal((await second.read()).wall, 60);
+  // A draft that does not read back leaves the record as it is, and readable.
+  full = true;
+  assert.equal(await second.save({ ...table(59), players: [] }), false);
+  second.close();
+  const after = make(env);
+  assert.equal((await after.read()).wall, 60);
+  assert.equal(after.unreadable, false);
+  after.close();
+  // Nor does one format's draft come back as another's.
+  full = true;
+  const third = make(env);
+  await third.read(); await third.save(table(59)); third.close();
+  const game = make({ ...env, storage: { ...env.storage, getItem: () => null } }, { format: { key: 'riichi.other', lock: 'riichi.physical-table.writer', noun: 'guided game', empty: emptyPosition, parse: () => null, encode: encoded } });
+  assert.equal((await game.read()).wall, 69);
+  game.close();
+});
+
+test('what is typed in on top of another window\'s save, and cannot be saved, comes back as well', async () => {
+  const table = wall => ({ ...emptyPosition(), wall }), env = environment(encoded(table(60)));
+  env.storage.setItem = () => { throw new Error('Full'); };
+  const visit = async wall => { const store = make(env), found = await store.read(); await store.save(table(wall)); store.close(); return found.wall; };
+  await visit(59);
+  env.values.set(PHYSICAL_KEY, encoded(table(30)));
+  assert.equal(await visit(29), 30);
+  assert.equal(await visit(28), 29);
+});
+
+test('the newest draft comes back while others of this window still wait for the lock, whichever of them are saved', async () => {
+  // A module of its own, as each page has: its saves wait in one queue.
+  const { PhysicalStore } = await import('../src/lib/physical-store.js?queue');
+  const table = wall => ({ ...emptyPosition(), wall }), env = environment(encoded(table(69))), waiting = [], { request } = env.locks;
+  // Other windows hold the lock: each request waits until it runs out of time, or its turn comes.
+  let held = true;
+  env.locks.request = (...args) => (held ? new Promise((resolve, reject) => {
+    waiting.push({ expire: () => reject(new DOMException('Timed out', 'TimeoutError')), pass: () => resolve(request(...args)) });
+  }) : request(...args));
+  const next = async how => { await until(() => waiting.length); waiting.shift()[how](); };
+  const open = () => new PhysicalStore(env.storage, env.locks, { patience: 30 });
+  const edit = (store, ...walls) => { for (const wall of walls) void store.save(table(wall)); store.close(); };
+  const first = open();
+  await first.read();
+  edit(first, 68, 67, 66);
+  const second = open(), back = second.read();
+  await next('expire');
+  assert.equal((await back).wall, 66, 'not the one whose save has failed');
+  // Typed on, away again and back, and an older one is saved after all.
+  edit(second, 66, 65);
+  const third = open(), again = third.read();
+  await next('pass');
+  assert.equal((await again).wall, 65);
+  assert.equal(stored(env).wall, 67);
+  third.close();
+  // The second editor started from the record before that one: its own saves come to nothing, in time or not.
+  await next('expire'); await next('expire');
+  await until(() => waiting.length);
+  held = false;
+  waiting.shift().pass();
+  const last = open();
+  assert.equal((await last.read()).wall, 65);
+  assert.equal(stored(env).wall, 67);
+  assert.equal(await last.save(table(65)), true);
+  assert.equal(stored(env).wall, 65);
+  last.close();
+});
+
+test('the store knows of a draft that goes with the page, for as long as only this window has it', async () => {
+  // A module of its own, as each page has: the other cases leave drafts behind.
+  const { PhysicalStore, leftUnsaved } = await import('../src/lib/physical-store.js?alone');
+  const table = wall => ({ ...emptyPosition(), wall }), env = environment(encoded(table(60))), { setItem, getItem } = env.storage;
+  let full = true;
+  env.storage.setItem = (key, value) => { if (full) throw new Error('Full'); setItem(key, value); };
+  const visit = async (from, ...walls) => {
+    const store = new PhysicalStore(from.storage, from.locks, from.format && { format: from.format });
+    await store.read();
+    for (const wall of walls) await store.save(table(wall));
+    store.close();
+  };
+  await visit(env);
+  assert.deepEqual(leftUnsaved(), [], 'nothing was typed in');
+  await visit(env, 59);
+  assert.deepEqual(leftUnsaved(), ['physical table']);
+  // An edit undone again leaves what the record holds.
+  await visit(env, 58, 60);
+  assert.deepEqual(leftUnsaved(), []);
+  await visit(env, 59);
+  assert.deepEqual(leftUnsaved(), ['physical table']);
+  // What another window has saved since is what comes back here, so nothing of this one's is left to lose.
+  env.values.set(PHYSICAL_KEY, encoded(table(30)));
+  assert.deepEqual(leftUnsaved(), []);
+  env.values.set(PHYSICAL_KEY, encoded(table(60)));
+  assert.deepEqual(leftUnsaved(), ['physical table']);
+  // Storage that can no longer be read has not saved it either.
+  env.storage.getItem = () => { throw new Error('Denied'); };
+  assert.deepEqual(leftUnsaved(), ['physical table']);
+  env.storage.getItem = getItem;
+  full = false;
+  await visit(env, 58);
+  assert.deepEqual(leftUnsaved(), [], 'saved');
+  // Without any storage it is this window's from the first edit. Each kind has the name by which the page's questions know its mode (TYPED_IN, ui.js).
+  await visit({ storage: null, locks: env.locks }, 57);
+  await visit({ storage: null, locks: env.locks, format: GUIDED_FORMAT }, 57);
+  assert.deepEqual(leftUnsaved(), ['physical table', 'guided game']);
+  for (const [mode, other] of [['physical', 'guided game'], ['guided', 'physical table']]) {
+    assert.equal(updateQuestion(mode, { unsaved: true, left: leftUnsaved() }), `Load the new version now? This browser cannot save your game: it ends. Your ${other} could not be saved: it ends.`);
+  }
 });
 
 test("the store's sentences name what it keeps: the physical table, or what its format calls itself", async () => {

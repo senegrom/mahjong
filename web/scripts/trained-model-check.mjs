@@ -43,7 +43,7 @@ async function open(context, base, storedModel) {
   await page.goto(`${base}?opponents=neural`, { waitUntil: 'networkidle0' });
   await page.waitForSelector('.hand');
   await page.waitForFunction(() => {
-    const option = document.querySelector('select[aria-label="opponent strength"] option[value="neural"]');
+    const option = document.querySelector('select[aria-label="Opponents"] option[value="neural"]');
     return option && !option.disabled;
   });
   return page;
@@ -88,7 +88,7 @@ try {
     assert.equal(await page.$('select[aria-label="Trained opponent"]'), null,
       'The retired network selector must not come back');
     // A retired preference is no pick of a network: the default plays.
-    assert.equal(await page.$eval('select[aria-label="Trained network"]', el => el.value), MANIFEST.version);
+    assert.equal(await page.$eval('select[aria-label="Version of the trained network"]', el => el.value), MANIFEST.version);
     await play(page, 12);
     await stopObserving();
     assert.deepEqual(remote, [networkUrl], 'The actual model must be fetched exactly once');

@@ -151,11 +151,26 @@ try {
     await page.click('.settings-dialog .game-export [data-save-game]');
     assert.deepEqual((await state(page)).callbacks, ['save-game:2', 'save-game:2']);
   });
+  await check('a button beside a paragraph in the settings is as high as a button, not as the paragraph', desktop, async page => {
+    await openPanel(page, '.offline-settings > summary');
+    await openPanel(page, '.game-export > summary');
+    for (const button of ['[data-download-ai]', '.game-export [data-save-game]']) {
+      const seen = await page.$eval(button, el => {
+        // Whichever paragraph the letters put it beside is one of many lines.
+        const others = [...el.parentElement.children].filter(other => other.matches('p:not(.visually-hidden)'));
+        for (const other of others) other.style.minHeight = '120px';
+        const box = el.getBoundingClientRect(), beside = others.map(other => other.getBoundingClientRect()).filter(its => its.top < box.bottom && its.bottom > box.top);
+        return { height: box.height, beside: beside.length };
+      });
+      assert.ok(seen.beside > 0, `${button} stands beside a paragraph`);
+      assert.ok(Math.abs(seen.height - 44) <= 1, `${button} is ${seen.height} pixels high`);
+    }
+  });
   await check('the trained network picker shows the network that plays and asks the parent for another', desktop, async page => {
     // The fixture plays the default, and declines every pick.
     assert.equal(await page.$eval('[data-trained-network]', el => el.textContent.trim()), `Trained network ${MANIFEST.version}`);
     await page.click('.network-choice > summary');
-    const picker = 'select[aria-label="Trained network"]';
+    const picker = 'select[aria-label="Version of the trained network"]';
     assert.deepEqual(await page.$$eval(`${picker} option`, options => options.map(option => [option.value, option.textContent.trim()])),
       NETWORKS.map(network => [network.version, network === MANIFEST ? `${network.version} (default)` : network.version]));
     assert.match(await page.$eval('.network-choice', el => el.textContent), /Changing it reloads the page/);

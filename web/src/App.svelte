@@ -29,6 +29,7 @@
   import { HELD_ELSEWHERE, MEANWHILE_AFTER_MS, RELOAD_TO_CONTINUE, RESULT_SHEET, acceptsHandKey, handKeyActs, heldPress, digitOf, endsGame, land, letterOf, moveHandFocus, networkQuestion, openHands, overtaken, pressedByKeyboard, repeatedClick, showMarked, startupWords,
     updateQuestion, waitIsDownload, waitingNote } from './lib/ui.js';
   import { MatchStore, PLAYING_ELSEWHERE } from './lib/save-store.js';
+  import { leftUnsaved } from './lib/physical-store.js';
   import { gameFileName, matchLabels, playerNames, saveLogFile } from './lib/game-log.js';
   import { TILE_FACE_CONTEXT, normalizeTileFace } from './lib/tile-faces.js';
   import { DEFAULT_OPPONENT, normalizeOpponents, opponentPreset, OPPONENT_TYPES, sameOpponents, standInFor, tableAfterStandIn,
@@ -53,6 +54,10 @@
   // reset read as Trained, or a page whose address asks for a table, which
   // is no stored choice. A stand-in is known by it after a reload (below).
   const storedTable = !OPPONENT_TYPES.includes(requested) && Array.isArray(preferences.opponents) ? preferences.opponents : null;
+  // On a page whose address asks for a table, the one the settings held: it
+  // stays the stored one, whatever is played there, until the player picks
+  // opponents on that page. Null on any other page.
+  let ownTable = $state.raw(OPPONENT_TYPES.includes(requested) ? normalizeOpponents(preferences.opponents ?? preferences.difficulty) : null);
   // The table as the settings name it: the one type when all three opponents
   // match, otherwise 'custom'. It follows the opponents, so the two agree.
   let difficulty = $derived(opponentPreset(opponents));
@@ -228,7 +233,7 @@
   const currentSettings = () => {
     // While a stand-in holds, the preference is the table it stands in for,
     // not the Club this one match plays.
-    const table = returnTable ?? opponents;
+    const table = ownTable ?? returnTable ?? opponents;
     return { difficulty: opponentPreset(table), opponents: [...table], hints, confirmDiscards, shortcuts, tileFace, reviewAdviser, reviewHideMove,
       reviewHideTiles, reviewFilter, trainedNetwork };
   };
@@ -386,7 +391,9 @@
     thinking = false;
     recovery = false;
     pendingOpponent = null;
-    loggedHands = 0;
+    // What failed here is the other window's now, and its ways on with it. The
+    // finished hands stay finished, though Export game cannot be pressed.
+    failure = '';
     customDialog?.close();
     selected = null;
     picked = null;
@@ -432,8 +439,10 @@
           // the network they wait for is asked for again where it can be
           // saved (where it cannot, nothing fetches it until a Trained move
           // asks, and the next new game is their table: opponents.js). A record that
-          // holds no table of its own is written over, as it always was.
-          returnTable = standInFor(storedTable, session.opponents);
+          // holds no table of its own is written over, as it always was. The
+          // table is the one stored by now: another window may have changed
+          // it since this page was loaded in another mode.
+          returnTable = standInFor(storedTable && (readSettings(storage, touch).opponents ?? storedTable), session.opponents);
           update(session);
           if (session.opponents.includes('neural') || returnTable) downloadAi();
           void session.run();
@@ -477,7 +486,8 @@
     // (started): beside the page's own start it shared a slow line with it. It
     // has its own honest status. An engine that never comes does not hold it
     // back for good: a minute after the graphics it goes ahead, and a page
-    // loaded again finds the engine among what is saved.
+    // loaded again finds the engine among what is saved. So the page then says
+    // that it still waits, with Reload, until the engine comes after all.
     let saving = false, late = null;
     const save = () => {
       clearInterval(late);
@@ -486,13 +496,22 @@
       ended();
       void startOffline();
     };
-    Promise.all([init().then(() => { engine = true; show(); }), preloadTiles((done, total) => {
+    const notLoaded = why => `The game could not finish loading: ${why}. Reconnect and reload to retry.`;
+    // What the browser says of an engine that did not come, or of a web page
+    // that came in its place, tells a player nothing.
+    const engineStart = init().catch(() => { throw new Error('its rules engine could not be fetched from the site'); });
+    const overdue = () => {
+      if (mounted && !startup.signal.aborted) failure = notLoaded('its rules engine has not arrived yet');
+      save();
+    };
+    Promise.all([engineStart.then(() => { engine = true; show(); }), preloadTiles((done, total) => {
       tiles = { done, total };
       show();
-    }, { face: tileFace, signal: startup.signal }).then(() => { drawn = true; show(); if (!engine) late = deadline(60000, save); })]).then(() => {
-      if (mounted && !startup.signal.aborted) ready = true;
+    }, { face: tileFace, signal: startup.signal }).then(() => { drawn = true; show(); if (!engine && !saving) late = deadline(60000, overdue); })]).then(() => {
+      if (mounted && !startup.signal.aborted) { failure = ''; ready = true; }
     }).catch((error) => {
-      if (mounted && !startup.signal.aborted) failure = `The game could not finish loading: ${error.message ?? error}. Reconnect and reload to retry.`;
+      if (!mounted || startup.signal.aborted) return;
+      failure = globalThis.WebAssembly ? notLoaded(error.message ?? error) : 'This browser has WebAssembly switched off, and the game needs it. Lockdown Mode does that.';
     }).finally(save);
     // Completed actions are already saved inside their writer transaction.
     // Never write an old snapshot during pagehide. A cached page must restore
@@ -567,10 +586,11 @@
     // Offline, a network that was never saved here cannot be loaded, and
     // Trained then waits for a connection. The one playing now stays saved
     // if it was, so picking it again brings it back.
-    if (!confirm(networkQuestion(version, mode, { unsaved: Boolean(storageWarning || (modeWarning?.mode === mode && modeWarning.message)),
+    if (!confirm(networkQuestion(version, mode, { unsaved: Boolean(storageWarning || (modeWarning?.mode === mode && modeWarning.message)), left: leftUnsaved(),
       reviewed: Boolean(matchReview?.decisions.length), online: navigator.onLine }))) return false;
     // Picking the default is no pick, so the page moves on with the default
-    // when a newer network is published; another version stays picked.
+    // when a newer network is published, with which any other pick goes too
+    // (readSettings).
     trainedNetwork = version === MANIFEST.version ? undefined : version;
     storedSettings = writeSettings(storage, currentSettings(), storedSettings);
     // A pick that is not kept would be lost as the page reloads.
@@ -585,7 +605,8 @@
   }
 
   // Why the mode on the screen cannot save what is played in it, `{ mode,
-  // message }`: Physical and Guided play keep saves of their own.
+  // message }`: Physical and Guided play keep saves of their own. What was
+  // left unsaved for another mode, their store knows (leftUnsaved).
   let modeWarning = $state.raw(null);
 
   // A new version is taken at the player's word alone, asked for as another
@@ -594,7 +615,7 @@
   // the page's notice line may have been scrolled away.
   let updating = $state(false);
   async function takeNewVersion() {
-    if (updating || !confirm(updateQuestion(mode, { unsaved: Boolean(storageWarning || (modeWarning?.mode === mode && modeWarning.message)),
+    if (updating || !confirm(updateQuestion(mode, { unsaved: Boolean(storageWarning || (modeWarning?.mode === mode && modeWarning.message)), left: leftUnsaved(),
       reviewed: Boolean(matchReview?.decisions.length), downloading: waitIsDownload(workerNote, offline, { held: workerHolds }),
       offline: !navigator.onLine && Boolean(offline.aiReady) }))) return;
     updating = true;
@@ -622,7 +643,7 @@
   function start(strength = null) {
     if (saveConflict) return;
     let table = strength ?? opponents;
-    if (strength) returnTable = null;
+    if (strength) { returnTable = null; ownTable = null; }
     else if (returnTable) {
       table = tableAfterStandIn(returnTable, {
         atHand: trainedAtHand({ network: offline.network, workerLoaded: networkInWorker() }),
@@ -686,7 +707,7 @@
     event.currentTarget.value = returnTable ? 'meanwhile' : difficulty;
     if (strength === 'meanwhile') return;
     if (strength === 'custom') configureTable();
-    else if (returnTable && strength === difficulty) returnTable = null;
+    else if (returnTable && strength === difficulty) { returnTable = null; ownTable = null; }
     else if (strength !== difficulty || returnTable) startFresh(strength);
   }
 
@@ -1206,7 +1227,8 @@
   <p class={storageWarning ? 'notice' : 'visually-hidden'} data-storage-warning role="status">{storageWarning}</p>
 
   {#if !ready && !failure}
-    <p class="loading" role="status">{startupNote}</p>
+    <!-- Only the words are read out, not the count at every picture. -->
+    <p class="loading"><span role="status">{startupNote.words}</span>{#if startupNote.figure}{' '}<span data-figure>{startupNote.figure}</span>{/if}</p>
   {:else if ready && mode === 'watch'}
     <AgentWatch bind:this={watchScreen} {trainedAvailable} {hints} {offline} {workerNote} held={workerHolds} onchip={shown => { resultChip = shown; }} />
   {:else if ready && mode === 'guided'}

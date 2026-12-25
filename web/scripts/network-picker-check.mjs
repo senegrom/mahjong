@@ -124,8 +124,8 @@ async function askedFor(page, asked, network) {
  * menu and each Trained seat's badge. */
 const named = page => page.evaluate(() => ({
   summary: document.querySelector('[data-trained-network]').textContent.trim(),
-  picker: document.querySelector('select[aria-label="Trained network"]').value,
-  menu: document.querySelector('select[aria-label="opponent strength"] option[value="neural"]')?.textContent.trim() ?? null,
+  picker: document.querySelector('select[aria-label="Version of the trained network"]').value,
+  menu: document.querySelector('select[aria-label="Opponents"] option[value="neural"]')?.textContent.trim() ?? null,
   badges: [...document.querySelectorAll('.opponent-type[data-controller="neural"]')]
     .map(badge => `${badge.textContent.trim()} | ${badge.getAttribute('aria-label')}`),
 }));
@@ -145,7 +145,7 @@ async function pick(page, version, accept = true) {
   // The change is sent after this evaluation returns: an accepted pick
   // navigates away from the document it ran in.
   await page.evaluate(version => {
-    const picker = document.querySelector('select[aria-label="Trained network"]');
+    const picker = document.querySelector('select[aria-label="Version of the trained network"]');
     picker.value = version;
     setTimeout(() => picker.dispatchEvent(new Event('change', { bubbles: true })));
   }, version);
@@ -187,12 +187,12 @@ try {
     assert.deepEqual(await named(page), playing(MANIFEST));
     assert.equal(Object.hasOwn(await settings(page), 'trainedNetwork'), false, 'no pick is written before one is made');
     // The picker offers every listed network, the default first and marked.
-    assert.deepEqual(await page.$$eval('select[aria-label="Trained network"] option', options => options.map(option => [option.value, option.textContent.trim()])),
+    assert.deepEqual(await page.$$eval('select[aria-label="Version of the trained network"] option', options => options.map(option => [option.value, option.textContent.trim()])),
       NETWORKS.map(network => [network.version, network === MANIFEST ? `${network.version} (default)` : network.version]));
 
     // A pick that is not confirmed changes nothing.
     assert.equal(await pick(page, others[0].version, false), `Switch to Trained ${others[0].version}? The page reloads to load it.`);
-    assert.equal(await page.$eval('select[aria-label="Trained network"]', el => el.value), MANIFEST.version);
+    assert.equal(await page.$eval('select[aria-label="Version of the trained network"]', el => el.value), MANIFEST.version);
     assert.equal(Object.hasOwn(await settings(page), 'trainedNetwork'), false);
 
     for (const older of others) {
@@ -254,7 +254,7 @@ try {
       // choice as it was, and no pick.
       await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.version === 6, {}, SETTINGS_KEY);
       assert.deepEqual(await settings(page), { version: 6, ...chosen });
-      assert.equal(await page.$eval('select[aria-label="opponent strength"]', el => el.value), 'custom');
+      assert.equal(await page.$eval('select[aria-label="Opponents"]', el => el.value), 'custom');
       if (resumes) {
         // The match goes on where it was saved, its Trained seats now played by the default.
         const { commands, seed, opponents } = await stored(page);
@@ -307,7 +307,7 @@ try {
       // The menu's text, laid out in its own font, against the room its
       // padding leaves: a select cuts its text off where the right padding,
       // which holds the chevron, begins.
-      menus[width] = await page.$eval('select[aria-label="opponent strength"]', select => {
+      menus[width] = await page.$eval('select[aria-label="Opponents"]', select => {
         const style = getComputedStyle(select), shown = select.selectedOptions[0].textContent;
         const probe = Object.assign(document.createElement('span'), { textContent: shown });
         Object.assign(probe.style, { font: style.font, letterSpacing: style.letterSpacing, whiteSpace: 'pre', position: 'absolute' });

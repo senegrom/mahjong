@@ -65,7 +65,7 @@ async function settled(p) {
   await p.waitForFunction(()=>document.querySelector('.failure')||document.querySelector('.standings')||document.querySelector('.screen')
     ||document.querySelector('.hand button:not(:disabled)')||document.querySelector('.call-options button:not(:disabled)'),{timeout:45000});
 }
-async function custom(p) { await p.select('select[aria-label="opponent strength"]','custom');await p.waitForSelector('.custom-dialog[open]'); }
+async function custom(p) { await p.select('select[aria-label="Opponents"]','custom');await p.waitForSelector('.custom-dialog[open]'); }
 const confirmStart=p=>p.click('.custom-dialog .primary');
 try {
   await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0,'127.0.0.1',done));
@@ -77,7 +77,7 @@ try {
     assert.deepEqual(await labels(p),['club','club','club']);assert.deepEqual(await saved(p),before);
     await p.click('.custom-dialog button:not(.primary)');
     assert.equal(await p.$('.custom-dialog[open]'),null);
-    assert.equal(await p.$eval('select[aria-label="opponent strength"]',el=>el.value),'club');
+    assert.equal(await p.$eval('select[aria-label="Opponents"]',el=>el.value),'club');
     assert.deepEqual(await saved(p),before);assert.deepEqual(p.errors,[]);
   });
   await check('a mixed table can be created, labelled, edited and restored without changing controllers',async()=>{
@@ -99,7 +99,7 @@ try {
   });
   await check('the quick all-opponents selector still sets three matching controllers',async()=>{
     const p=await open(mixed);p.on('dialog',d=>void d.accept());
-    await p.select('select[aria-label="opponent strength"]','beginner');await settled(p);
+    await p.select('select[aria-label="Opponents"]','beginner');await settled(p);
     assert.deepEqual(await labels(p),['beginner','beginner','beginner']);assert.equal((await saved(p)).difficulty,'beginner');
     assert.equal(await p.$('.edit-table'),null);assert.deepEqual(p.errors,[]);
   });

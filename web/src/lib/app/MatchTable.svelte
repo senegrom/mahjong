@@ -107,9 +107,12 @@
   .table-extras { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: .8rem; font-weight: 600; color: var(--ivory); }
   .inspect { display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: .8rem; }
   .inspect svg { width: 17px; height: 17px; flex: none; stroke: currentColor; stroke-width: 1.25; }
-  .table-dialog { max-width: min(900px, calc(100vw - 20px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))); width: 100%; max-height: 90dvh; background: var(--felt-deep); color: var(--ivory); border: 1px solid #d8a12a99; border-radius: 12px; padding: 14px; }
+  .table-dialog { max-width: min(900px, calc(100vw - 20px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))); width: 100%; max-height: 90dvh; background: var(--felt-deep); color: var(--ivory); border: 1px solid #d8a12a99; border-radius: 12px; padding: 0 14px 14px; }
   .table-dialog::backdrop { background: #0009; }
-  .table-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  /* Close stays at the top as the rows scroll under it, but on a screen as
+     low as a laptop's at 400 per cent zoom (AppSettings). */
+  .table-dialog header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-inline: -14px; padding: 14px 14px 6px; background: var(--felt-deep); }
+  @media (max-width: 500px) and (max-height: 300px) { .table-dialog header { position: static; } }
   .table-dialog h2 { margin: 0; font-size: 1rem; }
   .inspection-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,280px),1fr)); gap: 16px; --tile-width: 60px; }
   .inspection-grid section { min-width: 0; display: grid; gap: 8px; align-content: start; }

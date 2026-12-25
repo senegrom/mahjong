@@ -503,14 +503,14 @@ test("the mode buttons and the phone's mode select are held only until the page 
   assert.deepEqual(held(await settings({ ready: false })), { nav: [true, true, true, true], select: true });
 });
 
-test('a tile face that could not load is said under its select while the settings are an open dialog, in a line that waits there empty', async () => {
+test('a tile face that could not load is said while the settings are an open dialog, in a line that waits there empty, and in a word for the eye', async () => {
   const settings = props => html('app/AppSettings.svelte', { tileFace: 'classic', difficulty: 'club', opponents: ['club', 'club', 'club'],
     ready: true, saveConflict: '', trainedAvailable: false,
     offline: { coreReady: true, aiReady: false, hasModel: false, phase: 'ready', progress: 0 },
     changeOpponents() {}, startFresh: () => true, configureTable() {}, downloadAi() {}, onfacechange() {},
     onconfirmationchange() {}, onshortcutschange() {}, ...props });
-  // The status line under the select: whether it is out of sight, and what
-  // it says.
+  // The status line after the select: whether it is out of sight, where it
+  // takes no room from the boxes, and what it says.
   const said = markup => {
     const [, attributes, words] = /<p\b([^>]*\bdata-face-failure\b[^>]*)>([^<]*)<\/p>/.exec(markup);
     assert.match(attributes, /\brole="status"/);
@@ -520,10 +520,16 @@ test('a tile face that could not load is said under its select while the setting
   assert.deepEqual(said(await settings({})), [true, '']);
   // The page says it itself (App) while no dialog covers its alert.
   assert.deepEqual(said(await settings({ faceWarning })), [true, '']);
-  assert.deepEqual(said(await settings({ faceWarning, settingsOpen: true })), [false, faceWarning]);
+  assert.deepEqual(said(await settings({ faceWarning, settingsOpen: true })), [true, faceWarning]);
   const options = await settings({ faceWarning, settingsOpen: true });
   assert.ok(options.indexOf('aria-label="Tile face"') < options.indexOf('data-face-failure')
     && options.indexOf('data-face-failure') < options.indexOf('Hints and markings'), 'right after the select');
+  // The word stands in the place kept beside the select for Loading…, and a screen reader, which hears the line, passes it over.
+  const beside = markup => /aria-label="Tile face"[^]*?<\/select>\s*<span\b[^>]*\brole="status"[^>]*>([^]*?)<\/span>\s*<\/label>/.exec(markup)[1].replace(/<!--[^]*?-->/g, '');
+  assert.match(beside(options), /^<span\b[^>]*\baria-hidden="true"[^>]*>Failed<\/span>$/);
+  assert.equal(beside(await settings({ settingsOpen: true })), '');
+  assert.equal(beside(await settings({ faceWarning })), '');
+  assert.equal(beside(await settings({ pendingTileFace: 'matisse', settingsOpen: true })), 'Loading…');
 });
 
 test('the tile guide explains both discard marks, each with its swatch', async () => {

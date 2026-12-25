@@ -6,34 +6,41 @@ import { playedNetwork } from './trained-network.js';
  * the graphics are in, `{ done, total }`, or null before the first; `drawn`
  * says they all are, and `engine` that the engine is. On a slow link the
  * graphics are often in first, and the line went on reading "37/37" for
- * seconds while the engine was what was still loading: then it says so. */
+ * seconds while the engine was what was still loading: then it says so. The
+ * count is a part of its own, `figure`, which the page shows beside the
+ * words, as a waiting note's (partedNote). */
 export function startupWords(tiles, drawn, engine) {
-  if (drawn && !engine) return 'Loading the game engine…';
-  return tiles ? `Loading selected tile graphics… ${tiles.done}/${tiles.total}` : 'Loading the game and selected tile graphics…';
+  if (drawn && !engine) return { words: 'Loading the game engine…', figure: '' };
+  return tiles ? { words: 'Loading selected tile graphics…', figure: `${tiles.done}/${tiles.total}` }
+    : { words: 'Loading the game and selected tile graphics…', figure: '' };
 }
 
 // What a page that is loaded again ends, in the words Update and another
-// network both use.
+// network both use: the game on the screen, and what was left unsaved for
+// another mode, by its store's name for it (leftUnsaved).
 const GAME_ENDS = 'This browser cannot save your game: it ends.';
 const REVIEW_AFRESH = "Trained AI's review of your match starts afresh.";
+const TYPED_IN = { 'physical table': 'physical', 'guided game': 'guided' };
+const leftEnds = (left, mode) => left.filter(what => TYPED_IN[what] !== mode).map(what => ` Your ${what} could not be saved: it ends.`).join('');
 
 /** What the page asks before it loads itself again to play another network:
  * what goes with it, as Update says it (updateQuestion). `online` is whether
  * a network that was never saved here can be fetched. */
-export function networkQuestion(version, mode, { unsaved = false, reviewed = false, online = true } = {}) {
+export function networkQuestion(version, mode, { unsaved = false, left = [], reviewed = false, online = true } = {}) {
   const lost = unsaved ? '' : { watch: ', and the watched game ends', physical: ', and undo history starts afresh' }[mode] ?? '';
-  return `Switch to Trained ${version}? The page reloads to load it${lost}.${unsaved ? ` ${GAME_ENDS}` : reviewed ? ` ${REVIEW_AFRESH}` : ''}${
+  return `Switch to Trained ${version}? The page reloads to load it${lost}.${unsaved ? ` ${GAME_ENDS}` : reviewed ? ` ${REVIEW_AFRESH}` : ''}${leftEnds(left, mode)}${
     online ? '' : ' Offline, it plays only if it was saved on this device.'}`;
 }
 
 /** What the page asks before it loads a new version (App): what of the mode
  * on the screen is kept and what is not, and Trained AI's review of the
  * match, which is the page's alone, where there is one (`reviewed`). A
- * browser that saves no match (`unsaved`) keeps nothing in any mode. The
+ * browser that saves no match (`unsaved`) keeps nothing in any mode, and one
+ * that could not save a table left for another mode loses that (`left`). The
  * bytes of a network under way (`downloading`) are the page's alone too, and
  * a new version may play a network it could not save yet, which an offline
  * player who has Trained now would miss (`offline`). */
-export function updateQuestion(mode, { unsaved = false, reviewed = false, downloading = false, offline = false } = {}) {
+export function updateQuestion(mode, { unsaved = false, left = [], reviewed = false, downloading = false, offline = false } = {}) {
   const what = {
     play: 'Your match is kept.',
     watch: 'The watched game ends.',
@@ -41,7 +48,7 @@ export function updateQuestion(mode, { unsaved = false, reviewed = false, downlo
     guided: 'The guided game is kept.',
   }[mode];
   return `Load the new version now? ${unsaved ? GAME_ENDS
-    : `${what}${reviewed ? ` ${REVIEW_AFRESH}` : ''}`}${downloading ? " Trained AI's download starts afresh." : ''}${
+    : `${what}${reviewed ? ` ${REVIEW_AFRESH}` : ''}`}${leftEnds(left, mode)}${downloading ? " Trained AI's download starts afresh." : ''}${
     offline ? ' Offline, Trained AI plays only if the new version has saved it.' : ''}`;
 }
 

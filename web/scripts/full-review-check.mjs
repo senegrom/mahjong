@@ -1295,7 +1295,7 @@ try{
   },SETTINGS_KEY);
   p.on('dialog',dialog=>dialog.accept());
   await openPanel(p,'.network-choice > summary');
-  await p.select('select[aria-label="Trained network"]',NETWORKS.find(network=>network!==MANIFEST).version);
+  await p.select('select[aria-label="Version of the trained network"]',NETWORKS.find(network=>network!==MANIFEST).version);
   const words=/^This browser is not keeping your settings, so another trained network cannot be loaded here\.$/;
   await p.waitForFunction(source=>[...document.querySelectorAll('[role="status"]')].some(el=>new RegExp(source).test(el.textContent.trim())),
    {timeout:5000},words.source);

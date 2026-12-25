@@ -831,6 +831,8 @@ try {
   await check('a result left behind by another window\'s move cannot be pressed, and says to reload beside its buttons',async()=>{
     const a=await open(endSave);const b=await open(endSave,{sharedContext:a.browserContext()});
     assert.deepEqual(await b.$$eval('.screen .buttons button',ns=>ns.map(n=>n.disabled)),[false,false,false,false,false]);
+    const exported=()=>b.$eval('.game-export [data-save-game]',n=>[n.textContent.trim(),n.disabled]);
+    assert.deepEqual(await exported(),['Save 1 finished hand',false]);
     // A button of the result has focus as the other window moves.
     await b.$eval('.screen .buttons .quiet',n=>n.focus());
     await a.bringToFront();await a.click('.screen .primary');
@@ -842,6 +844,7 @@ try {
     // reload, rather than letting it fall to the page.
     await b.waitForFunction(()=>document.activeElement?.matches('[data-result-failure]'),{timeout:5000}).catch(()=>{});
     assert.equal(await b.evaluate(()=>document.activeElement?.matches('[data-result-failure]')?'the line':document.activeElement===document.body?'the page':document.activeElement?.outerHTML.slice(0,80)),'the line');
+    assert.deepEqual(await exported(),['Save 1 finished hand',true],'the hand is a finished one all the same');
     noErrors(a);noErrors(b);
   });
   // On a phone the alert that reloads lies under the result's sheet, a win's
@@ -912,6 +915,47 @@ try {
     assert.equal((await saved(a)).commands.length,1);
     assert.equal((await a.$('.save-conflict')?1:0)+(await b.$('.save-conflict')?1:0),1);
     noErrors(a);noErrors(b);
+  });
+  await check('the panel of an opponent that failed goes as another window takes the match on',async()=>{
+    const b=await open(neuralSave,{mock:{fail:true}});await b.waitForSelector('.recovery-actions');
+    const a=await open(neuralSave,{mock:{},sharedContext:b.browserContext()});
+    await b.bringToFront();await b.waitForSelector('.save-conflict');
+    assert.equal(await b.$('.failure'),null,'no button of it could be pressed');
+    assert.match(await b.$eval('.prompt',n=>n.textContent),/Reload the latest match|Another window is playing/);
+    noErrors(a);noErrors(b);
+  });
+  // The page as it starts where its rules engine, the only .wasm file it asks
+  // for by itself, is answered by `engine` in the server's place.
+  const starting=async(engine,before=()=>{})=>{
+    const context=await browser.createBrowserContext();contexts.push(context);
+    const page=await context.newPage(),errors=[];problems.set(page,errors);page.on('pageerror',error=>errors.push(error.message));
+    await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+    await page.evaluateOnNewDocument(settings=>{Object.defineProperty(navigator,'serviceWorker',{value:undefined});localStorage.setItem(settings,JSON.stringify({version:2,difficulty:'club'}));},SETTINGS_KEY);
+    await page.evaluateOnNewDocument(before);
+    await page.setRequestInterception(true);
+    page.on('request',request=>{if(/riichi_bg[^/]*\.wasm$/.test(new URL(request.url()).pathname)) engine(request); else void request.continue();});
+    await page.goto(url,{waitUntil:'domcontentloaded'});
+    return page;
+  };
+  const notStarted=async page=>{await page.waitForSelector('.failure p',{timeout:30000});return page.$eval('.failure',n=>[n.querySelector('p').textContent,n.querySelector('button')?.textContent.trim()]);};
+  await check('a rules engine that cannot be had, or that the browser cannot run, is said in words that help',async()=>{
+    const gone=await starting(request=>void request.respond({status:200,contentType:'text/html',body:'<h1>Sign in</h1>'}));
+    assert.deepEqual(await notStarted(gone),['The game could not finish loading: its rules engine could not be fetched from the site. Reconnect and reload to retry.','Reload to retry']);
+    const locked=await starting(request=>void request.continue(),()=>{delete window.WebAssembly;});
+    assert.deepEqual(await notStarted(locked),['This browser has WebAssembly switched off, and the game needs it. Lockdown Mode does that.','Reload to retry']);
+    noErrors(gone);noErrors(locked);
+  });
+  await check('a rules engine still on its way a minute after the graphics is said to be, with Reload to retry, until it comes',async()=>{
+    const held=[];
+    // The page counts the minute by the second: here each takes twenty milliseconds.
+    const page=await starting(request=>held.push(request),()=>{const real=window.setInterval;window.setInterval=(act,ms,...rest)=>real(act,ms===1000?20:ms,...rest);});
+    assert.deepEqual(await notStarted(page),['The game could not finish loading: its rules engine has not arrived yet. Reconnect and reload to retry.','Reload to retry']);
+    assert.equal(await page.$('.loading'),null);
+    assert.ok(held.length>=1);
+    for(const request of held)void request.continue();
+    await page.waitForSelector('.hand',{timeout:30000});
+    assert.equal(await page.$('.failure'),null,'the table came by itself, and the words went');
+    noErrors(page);
   });
   await check('call decisions keep disabled hand artwork fully legible',async()=>{
     const page=await open(callSave,{width:390,height:844});
