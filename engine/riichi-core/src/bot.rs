@@ -16,7 +16,7 @@
 //! It is deliberately simple and deterministic given a seed.
 
 use crate::game::{Action, Call, Hand, Player};
-use crate::hand::{MeldKind, TileSet};
+use crate::hand::TileSet;
 use crate::rng::Rng;
 use crate::score::WinBy;
 use crate::shanten;
@@ -211,7 +211,7 @@ impl Bot {
             return true;
         }
         if self.style.minds_yaku {
-            if has_value_set(hand, player) {
+            if has_value_set(hand, player, &player.hand) {
                 return true;
             }
             let outside = match call {
@@ -307,10 +307,6 @@ impl Bot {
     /// The turn as this player sees it before it weighs a tile.
     fn read(&self, hand: &Hand, player: &Player, threats: &[Wind]) -> Turn {
         let current = shanten::shanten(&player.hand, player.melds.len());
-        let opened = player
-            .melds
-            .iter()
-            .any(|meld| meld.kind != MeldKind::ConcealedKan);
         Turn {
             unseen: hand.unseen_by(player.seat),
             dora: hand
@@ -321,7 +317,7 @@ impl Bot {
                 .collect(),
             threats: threats.to_vec(),
             folding: !threats.is_empty() && current > self.style.fold_beyond_shanten,
-            yaku_missing: self.style.minds_yaku && opened && !has_value_set(hand, player),
+            needs_yaku: self.style.minds_yaku && !player.is_concealed(),
         }
     }
 
@@ -346,8 +342,11 @@ impl Bot {
         if turn.folding {
             return Some([safety, -(after as i64), 0, 0]);
         }
+        // An opened hand that keeps no triplet that scores wins by All
+        // Simples, or by whatever yaku the scorer finds in it once it waits.
+        let yaku_missing = turn.needs_yaku && !has_value_set(hand, player, &left);
         let waiting = after == shanten::TENPAI;
-        let width = if waiting && turn.yaku_missing {
+        let width = if waiting && yaku_missing {
             winning_width(hand, player, &left, &turn.unseen)
         } else {
             acceptance_width(&left, player, &turn.unseen)
@@ -358,13 +357,15 @@ impl Bot {
             after += 1;
         }
         // Of the throws that leave an opened hand as near, the one nearest to
-        // All Simples goes before the widest: without it there is no win. Not
-        // where a called set rules All Simples out, nor where the scorer has
-        // said that the wait wins as it is.
-        let simples = if turn.yaku_missing && after > shanten::TENPAI && !bars_all_simples(player) {
-            distance_to_all_simples(&left, called)
-        } else {
+        // a yaku goes before the widest, since there is no win without it: one
+        // that keeps a triplet that scores, or whose wait wins as it is, then
+        // by the distance to All Simples, which a called set may rule out.
+        let yaku = if !yaku_missing || after == shanten::TENPAI {
             0
+        } else if bars_all_simples(player) {
+            OUT_OF_REACH
+        } else {
+            distance_to_all_simples(&left, called)
         };
         // Throwing a dora costs a han. Counted here in tiles of acceptance,
         // so a hand only gives one up when what it gets back is worth more
@@ -374,7 +375,7 @@ impl Bot {
             * turn.dora.iter().filter(|marked| **marked == tile).count() as i64;
         Some([
             -(after as i64),
-            -(simples as i64),
+            -(yaku as i64),
             width as i64 - value,
             safety,
         ])
@@ -392,6 +393,10 @@ impl Bot {
     }
 }
 
+/// How far off a yaku is where no discard leads to one: further than any that
+/// can be counted.
+const OUT_OF_REACH: i32 = 99;
+
 /// A turn as a player sees it before it weighs its tiles one by one.
 struct Turn {
     /// What the player cannot see anywhere.
@@ -401,9 +406,9 @@ struct Turn {
     threats: Vec<Wind>,
     /// Whether it gives the hand up and looks for safety alone.
     folding: bool,
-    /// Whether the hand is open and has no triplet that scores, so that it
-    /// wins by All Simples or by what the scorer finds in it.
-    yaku_missing: bool,
+    /// Whether the hand is open, so that it needs a yaku of its tiles, and
+    /// this player minds.
+    needs_yaku: bool,
 }
 
 /// Whether a triplet of `tile` is a yaku for `seat`: a dragon, or the wind of
@@ -412,17 +417,16 @@ fn scores(hand: &Hand, seat: Wind, tile: Tile) -> bool {
     tile.is_dragon() || tile == seat.tile() || tile == hand.round.tile()
 }
 
-/// Whether the player has a triplet that scores, called or in the hand. No
-/// sequence holds a dragon or a wind.
-fn has_value_set(hand: &Hand, player: &Player) -> bool {
+/// Whether the player has a triplet that scores, called or in `held`, the
+/// tiles in the hand. No sequence holds a dragon or a wind.
+fn has_value_set(hand: &Hand, player: &Player, held: &TileSet) -> bool {
     player
         .melds
         .iter()
         .any(|meld| scores(hand, player.seat, meld.tile))
-        || player
-            .hand
+        || held
             .tiles()
-            .any(|tile| player.hand.count(tile) >= 3 && scores(hand, player.seat, tile))
+            .any(|tile| held.count(tile) >= 3 && scores(hand, player.seat, tile))
 }
 
 /// Whether one of the player's sets holds a 1, a 9 or an honour, which no

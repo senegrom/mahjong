@@ -7,7 +7,7 @@ import { MatchSession } from '../src/lib/session.js';
 
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
 
-const ask = (p, read) => { const engine = analysisOf(PhysicalAnalysis, withCount({ ...p, seat: 1 })); try { return read(engine); } finally { engine.free(); } };
+const ask = (p, read) => { const engine = analysisOf(PhysicalAnalysis, withCount(p)); try { return read(engine); } finally { engine.free(); } };
 const club = p => { const { kind, tile } = ask(p, engine => engine.agent_pick('club')); return tile ? `${kind} ${tile}` : kind; };
 const wins = p => ask(p, engine => engine.agent_choices().some(choice => ['ron', 'tsumo'].includes(choice.kind)));
 const throws = (p, seat, tile) => withCount(recordDiscard(p, seat, tile));
@@ -27,6 +27,26 @@ function south(hand, { set = null, drawn = null, rivers = ['9s', '1z', '9p', '1p
   return withCount(p);
 }
 
+/** A seat in the middle of a hand, its sets called from the player before it
+ * ('chii 2m', 'pon 5s'), on its turn with `drawn`, or asked about `thrown`,
+ * the tile that player has just thrown. */
+function table(hand, { seat = 1, round = 0, sets = [], drawn = null, thrown = null, wall = 40, indicator = '3z' } = {}) {
+  const p = emptyPosition(), before = (seat + 3) % 4, me = p.players[seat];
+  Object.assign(p, { seat, round, turn: seat, indicators: [indicator], drawn, wall, wall_counted: false });
+  me.hand = parseTiles(`${hand}${drawn ?? ''}`);
+  sets.map(set => set.split(' ')).forEach(([kind, tile], order) => {
+    p.players[before].discards.push({ tile, order, drawn: false, riichi: false, claimed: true });
+    me.melds.push({ kind, tile, from: 3, claimed_tile: tile });
+  });
+  return thrown ? recordDiscard(p, before, thrown) : p;
+}
+/** All that Club answers to a table over a dozen draws of its lots, which go
+ * by the number of discards made. */
+const answers = p => [...new Set(Array.from({ length: 12 }, (_, more) => {
+  const other = structuredClone(p); other.players.forEach(player => player.discards.forEach(entry => { entry.order += more; }));
+  return club(other);
+}))].sort();
+
 test('an opened hand is kept for a wait it can win on', () => {
   // Without the 2 circles it waits on the 3 circles, wider and no yaku;
   // without the 1 on the 2 circles and the 8 bamboo, All Simples.
@@ -36,6 +56,14 @@ test('an opened hand is kept for a wait it can win on', () => {
   assert.equal(wins(throws(throws(throws(p, 1, '2p'), 2, '4z'), 3, '3p')), false);
   // Where the wait wins by another yaku, a hand of one suit, it stands.
   assert.equal(club(south('1123456789s', { set: '4z', drawn: '9m' })), 'discard 9m');
+});
+
+test('the triplet of dragons or winds that is its yaku stays in the hand', () => {
+  // Two circles and two dragons left would wait on more tiles, and win on none.
+  assert.deepEqual(answers(table('555z456678s3p', { sets: ['chii 2m'], drawn: '4p' })), ['discard 3p', 'discard 4p']);
+  assert.deepEqual(answers(table('222z78p56777s', { round: 1, sets: ['chii 6m'], drawn: '7s' })), ['discard 7s']);
+  // Not yet ready, All Simples ruled out by a called set, and a dora to throw.
+  assert.deepEqual(answers(table('56m23p555z', { seat: 0, sets: ['chii 2s', 'chii 1m'], drawn: '8s', indicator: '7s' })), ['discard 8s']);
 });
 
 test('with its yaku on the table, or held as a triplet, a hand calls what brings it closer', () => {
