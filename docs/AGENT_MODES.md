@@ -352,7 +352,8 @@ a discard of any seat, a tile of your own hand, a dora indicator, or a chii,
 by its lowest tile. Choose where it is and which it is, then the tile it
 really is; Enter held down there corrects once. For another seat's discard,
 **It was no riichi** or **Riichi was declared with it** puts a declaration
-right with its bet and its 1,000 points.
+right with its bet, its 1,000 points and the marks of what was thrown after it,
+which in riichi comes from the draw.
 The tile you have just drawn is a choice of its own ("· drawn"):
 corrected, it stays the draw, which the engine takes as a self-draw's winning
 tile and as a tile thrown from the draw, while another copy of it in the hand,

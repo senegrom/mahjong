@@ -257,10 +257,10 @@ function passedAWin(state, passes, choicesOf) {
 
 /** Another seat's riichi, ticked by mistake or left out, put right on the
  * discard it was declared with (`seat`, `index`, `riichi`): the mark, the bet
- * and the 1,000 points go together. One that is added counts as a double
- * riichi and as in its ippatsu turn where the discards and sets say so, and
- * what its player threw after it came from the draw. Answers the history's
- * words. */
+ * and the 1,000 points go together, and so do the marks of what its player
+ * threw after it, which came from the draw in riichi alone. One that is added
+ * counts as a double riichi and as in its ippatsu turn where the discards and
+ * sets say so. Answers the history's words. */
 function correctRiichi(p, { seat, index, riichi }) {
   const player = p.players[seat], entry = player?.discards[index];
   if (!Number.isInteger(seat) || seat === p.seat || !Number.isInteger(index) || !entry) throw new Error('That discard is no longer there');
@@ -280,8 +280,8 @@ function correctRiichi(p, { seat, index, riichi }) {
     entry.riichi = true; player.riichi = index === 0 && !interrupted(turn => turn < entry.order) ? 'double' : 'riichi';
     player.ippatsu = index === player.discards.length - 1 && !interrupted(turn => turn >= entry.order);
     player.score -= 1000; p.riichi_sticks++;
-    for (const later of player.discards.slice(index + 1)) later.drawn = true;
   }
+  for (const later of player.discards.slice(index + 1)) later.drawn = riichi;
   return `Corrected ${WINDS[seat]}’s discard of the ${tileWords(entry.tile)}: ${riichi ? 'riichi' : 'no riichi'}`;
 }
 

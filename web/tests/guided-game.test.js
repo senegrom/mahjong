@@ -70,6 +70,10 @@ test('another seat\'s riichi ticked by mistake, or left out, is put right long a
   assert.deepEqual(table(act(left, fix(true))), table(mistaken));
   assert.equal(table(mistaken).riichi, 'double');
   assert.match(act(left, fix(true)).log.at(-1), /South’s discard of the 8 circles: riichi/);
+  // What South throws after it is marked as from the draw with the riichi, and as it was entered without.
+  const on = g => { g = next(choose(act(g, { type: 'draw', tile: '4z' }), 'discard', '4z')); for (const tile of ['9m', '9s']) g = next(pass(discard(g, tile))); return g; };
+  const drawn = g => g.state.position.players[1].discards.map(d => d.drawn);
+  assert.deepEqual([on(mistaken), act(on(mistaken), fix(false)), act(on(left), fix(true))].map(drawn), [[false, true], [false, false], [false, true]]);
   assert.ok(parseGuided(GUIDED_FORMAT.encode(act(left, fix(true))), settle_physical), 'the saved game reads again');
   assert.throws(() => act(left, fix(false)), /No riichi was declared/);
   assert.throws(() => act(mistaken, fix(true)), /in riichi already/);
