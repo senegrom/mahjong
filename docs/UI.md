@@ -539,6 +539,10 @@ that only one of the two would declare with it, where both hands are as near
 and as wide. A tile that Club ranks exactly as its own, between which it draws
 lots, counts as matched and is said to be "as good as the adviser's move":
 against a riichi that takes a tile as safe, and while Club folds only that.
+Where the yaku is what puts Club's tile first, the reason is "an open hand
+needs a yaku, which the advised tile goes for": the table cannot show it, since
+it counts every tile that improves the hand, those that would complete it
+without a yaku among them.
 
 A decision with one legal move, as every discard after a riichi is, was no
 choice. Its line says **Only move** in place of an adviser's answer, whichever

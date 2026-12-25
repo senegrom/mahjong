@@ -410,6 +410,36 @@ impl Bot {
         let rank = self.rank(hand, player, &turn, one);
         rank.is_some() && rank == self.rank(hand, player, &turn, other)
     }
+
+    /// Whether it is for a yaku that this player throws `own` and not `other`
+    /// in the turn at hand: speed, value and safety alone would not put it
+    /// first, or the yaku comes before them. The review then names the yaku,
+    /// which none of its numbers says.
+    pub fn throws_for_a_yaku(&self, hand: &Hand, own: Tile, other: Tile) -> bool {
+        let player = &hand.players[hand.turn.index()];
+        let turn = self.read(hand, player, &threats(hand, hand.turn));
+        if !turn.needs_yaku || turn.folding {
+            return false;
+        }
+        // The two tiles compared by all they are ranked by, and by the two
+        // numbers that come first, how near the hand and how near a yaku is.
+        let compared = |turn: &Turn| {
+            let own = self.rank(hand, player, turn, own)?;
+            let other = self.rank(hand, player, turn, other)?;
+            Some((own.cmp(&other), own[..2].cmp(&other[..2])))
+        };
+        let Some((whole, first)) = compared(&turn) else {
+            return false;
+        };
+        let without = Turn {
+            needs_yaku: false,
+            goes_on: false,
+            ..turn
+        };
+        compared(&without).is_some_and(|(plain_whole, plain_first)| {
+            whole.is_gt() && (plain_whole.is_le() || (first.is_gt() && plain_first.is_le()))
+        })
+    }
 }
 
 /// How many tiles the wall must still hold for an opened hand to leave a wait

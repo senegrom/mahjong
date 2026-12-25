@@ -49,6 +49,10 @@ pub enum Reason {
     Even,
     /// The advised tile leaves the hand closer to complete.
     Shape,
+    /// The hand is open and lacks a yaku, and that is what tells the two tiles
+    /// apart for the adviser: the wait one of them leaves cannot win, or a
+    /// yaku is further off after it, whatever the numbers say.
+    Yaku,
     /// Both leave the same distance, but more tiles improve the hand after
     /// the advised one.
     Acceptance,
@@ -79,6 +83,7 @@ impl Reason {
             Reason::NoRiichi => "the adviser would not declare riichi",
             Reason::Even => "as good as the adviser's move",
             Reason::Shape => "the advised tile leaves the hand closer to complete",
+            Reason::Yaku => "an open hand needs a yaku, which the advised tile goes for",
             Reason::Acceptance => "the advised tile leaves more tiles that improve the hand",
             Reason::Quad => "the adviser would declare the quad",
             Reason::NoQuad => "the adviser would not declare the quad",
@@ -272,6 +277,8 @@ pub fn judge(hand: &Hand, played: Action, adviser: &mut Bot) -> Note {
     let tiles = discarded(played).zip(discarded(advised));
     let alike = tiles.is_some_and(|(ours, theirs)| adviser.holds_alike(hand, ours, theirs));
     let level = (shanten_played, acceptance_played) == (shanten_advised, acceptance_advised);
+    let for_a_yaku =
+        tiles.is_some_and(|(ours, theirs)| adviser.throws_for_a_yaku(hand, theirs, ours));
     let safer = tiles.is_some_and(|(ours, theirs)| {
         bot::safety(hand, seat, theirs) > bot::safety(hand, seat, ours)
     });
@@ -281,6 +288,8 @@ pub fn judge(hand: &Hand, played: Action, adviser: &mut Bot) -> Note {
         reason
     } else if shanten_advised < shanten_played {
         Reason::Shape
+    } else if for_a_yaku {
+        Reason::Yaku
     } else if danger_played == Danger::Live && danger_advised == Danger::Safe {
         Reason::Defence
     } else if shanten_advised == shanten_played && acceptance_advised > acceptance_played {
@@ -314,8 +323,9 @@ pub fn judge(hand: &Hand, played: Action, adviser: &mut Bot) -> Note {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bot::Style;
     use crate::game::Phase;
-    use crate::hand::TileSet;
+    use crate::hand::{ClaimedFrom, Meld, TileSet};
     use crate::rng::Rng;
     use crate::table::Table;
 
@@ -520,6 +530,74 @@ mod tests {
         assert!(!worse.agreed());
     }
 
+    fn tile(name: &str) -> Tile {
+        name.parse().unwrap()
+    }
+
+    /// East to act on `hand`, which holds `drawn`, beside the sets it called,
+    /// at a table whose dora is the south wind, which no hand here holds.
+    fn east_beside(called: &[Meld], hand: &str, drawn: &str) -> Hand {
+        let mut dealt = (0..)
+            .map(|seed| Hand::deal(&mut Rng::from_seed(seed), Wind::East, 1, 0, 0, [30000; 4]))
+            .find(|hand| hand.wall.dora_indicators() == [tile("1z")])
+            .expect("some deal turns an east wind");
+        dealt.players[0].hand = hand.parse().unwrap();
+        dealt.players[0].melds = called.to_vec();
+        dealt.drawn = Some(tile(drawn));
+        dealt.phase = Phase::Act;
+        dealt.turn = Wind::East;
+        dealt
+    }
+
+    /// Club's note on throwing `thrown`, as the page asks for it.
+    fn noted(hand: &Hand, thrown: &str) -> Note {
+        let mut club = Bot::with_style(1, Style::club());
+        judge(hand, Action::Discard(tile(thrown)), &mut club)
+    }
+
+    /// Where an open hand lacks a yaku and that is what decides, the note says
+    /// so, since its numbers speak for the tile played or say nothing.
+    #[test]
+    fn a_tile_thrown_for_a_yaku_is_named_as_that() {
+        let chii = |low| Meld::chii(tile(low), ClaimedFrom::Left);
+        for (called, held, drawn, thrown, advised) in [
+            // A wait on the 3 circles, no yaku, or All Simples.
+            (
+                Meld::pon(tile("5s"), ClaimedFrom::Left),
+                "678m122p23488s",
+                "8s",
+                "2p",
+                "1p",
+            ),
+            // Ready for the 8 characters, no yaku, or on to All Simples.
+            (chii("5m"), "379m234456p88s", "9m", "3m", "9m"),
+            // The dragons, its yaku, broken up for a wider wait.
+            (chii("2m"), "34p456678s555z", "4p", "5z", "34p"),
+            // Not yet ready, and the 1 in the way of All Simples.
+            (chii("5s"), "1234m12255p24s", "4m", "4m", "1m"),
+        ] {
+            let hand = east_beside(&[called], held, drawn);
+            let note = noted(&hand, thrown);
+            let advised: TileSet = advised.parse().unwrap();
+            let own = discarded(note.advised).expect("a tile is advised");
+            assert!(advised.count(own) > 0, "{note:?}");
+            assert!(note.shanten_played <= note.shanten_advised, "{note:?}");
+            assert_eq!(note.reason, Reason::Yaku, "{note:?}");
+            assert!(note.reason.compares());
+        }
+        // With its yaku on the table the numbers say it, as they do for the
+        // yardstick, which does not ask for one.
+        let hand = east_beside(
+            &[Meld::pon(tile("5z"), ClaimedFrom::Left)],
+            "234567m788p99s",
+            "8p",
+        );
+        assert_eq!(noted(&hand, "7p").reason, Reason::Acceptance);
+        let hand = east_beside(&[chii("5m")], "379m234456p88s", "9m");
+        let note = judge(&hand, Action::Discard(tile("9m")), &mut Bot::new(1));
+        assert_eq!(note.reason, Reason::Shape);
+    }
+
     /// With somebody waiting on a declared riichi, a tile that is already
     /// through cannot deal in and a fresh one can. Throwing the fresh one
     /// when the safe one was there is named as a defence note.
@@ -610,6 +688,7 @@ mod tests {
             Reason::NoRiichi,
             Reason::Even,
             Reason::Shape,
+            Reason::Yaku,
             Reason::Acceptance,
             Reason::Defence,
             Reason::Value,
