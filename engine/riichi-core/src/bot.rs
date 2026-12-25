@@ -1,8 +1,9 @@
 //! A heuristic opponent: efficiency, a little value, and defence.
 //!
-//! This is the Club tier of the game and the fixed benchmark the trained
-//! opponents are measured against. It plays by rules a competent club player
-//! would recognise rather than by search:
+//! This is the Club tier of the game, across the table and as an adviser
+//! ([`Style::club`]), and without its care for a yaku the fixed benchmark the
+//! trained opponents are measured against ([`Style::yardstick`]). It plays by
+//! rules a competent club player would recognise rather than by search:
 //!
 //! - discard for speed, counting how many tiles would improve the hand and
 //!   how many copies of each are still unseen;
@@ -17,6 +18,7 @@
 use crate::game::{Action, Call, Hand, Player};
 use crate::hand::TileSet;
 use crate::rng::Rng;
+use crate::score::WinBy;
 use crate::shanten;
 use crate::tile::Tile;
 use crate::Wind;
@@ -36,11 +38,15 @@ pub struct Style {
     /// it. Zero ignores dora entirely, which is how a beginner plays: fast
     /// hands worth nothing. The hand is only worth playing if it scores.
     pub dora_worth: i64,
+    /// Whether an opened hand is played for a yaku it can win with: which
+    /// tile goes, and which sets are worth calling. Without it a hand often
+    /// ends up waiting for tiles that complete it and are no win.
+    pub minds_yaku: bool,
 }
 
 impl Default for Style {
     fn default() -> Style {
-        Style::club()
+        Style::yardstick()
     }
 }
 
@@ -51,11 +57,30 @@ impl Style {
             fold_beyond_shanten: 99,
             looseness: 0.35,
             dora_worth: 0,
+            minds_yaku: false,
         }
     }
 
-    /// The benchmark: counts its tiles and folds against a riichi.
+    /// The club player people meet, across the table and as an adviser: the
+    /// yardstick's play, and an opened hand that keeps a yaku in reach.
+    ///
+    /// Its moves are not in a saved match but made again from the seed, and so
+    /// are the beginner's. A change to how either plays needs a new save
+    /// format, with the player as it was kept for the matches of the one
+    /// before, as the yardstick is.
     pub fn club() -> Style {
+        Style {
+            minds_yaku: true,
+            ..Style::yardstick()
+        }
+    }
+
+    /// The benchmark the trained networks are measured against: counts its
+    /// tiles and folds against a riichi. It is the club player as everybody
+    /// met it until 24 December 2026, and does not change, or no measurement
+    /// could be set beside an earlier one. A match saved by then goes on with
+    /// it too, since its moves are played again from the seed.
+    pub fn yardstick() -> Style {
         Style {
             fold_beyond_shanten: 1,
             looseness: 0.0,
@@ -65,6 +90,7 @@ impl Style {
             // on one and 0.031 on the other, which is 0.024 together at
             // three standard errors.
             dora_worth: 12,
+            minds_yaku: false,
         }
     }
 }
@@ -78,7 +104,7 @@ pub struct Bot {
 }
 
 impl Bot {
-    /// A bot with the default style.
+    /// A bot of the yardstick's style.
     pub fn new(seed: u64) -> Bot {
         Bot {
             style: Style::default(),
@@ -159,32 +185,25 @@ impl Bot {
         let mut best = Call::Pass;
         let mut best_shanten = before;
         for call in offered {
-            let after = match call {
-                Call::Pon | Call::Kan => {
-                    let mut probe = player.hand;
-                    let copies = if matches!(call, Call::Pon) { 2 } else { 3 };
-                    for _ in 0..copies {
-                        probe.remove(tile);
-                    }
-                    shanten::shanten(&probe, player.melds.len() + 1)
-                }
-                Call::Chii(low) => {
-                    let Some(run) = low.sequence() else {
-                        continue;
-                    };
-                    let mut probe = player.hand;
-                    for member in run {
-                        if member != tile {
-                            probe.remove(member);
-                        }
-                    }
-                    shanten::shanten(&probe, player.melds.len() + 1)
-                }
-                _ => continue,
+            let Some(after) = distance_after_call(player, tile, call) else {
+                continue;
+            };
+            // A tile that completes the hand and is no win leaves it waiting,
+            // as it waited before.
+            let after = if self.style.minds_yaku {
+                after.max(shanten::TENPAI)
+            } else {
+                after
             };
             // Only call if it brings the hand closer and the hand can still
             // be declared once it is open.
-            if after < best_shanten && self.open_hand_has_a_future(hand, seat, tile, call) {
+            if after < best_shanten
+                && (self.open_hand_has_a_future(hand, seat, tile, call)
+                    || (self.style.minds_yaku
+                        && !player.is_concealed()
+                        && after == shanten::TENPAI
+                        && waits_to_win_after(hand, seat, *call)))
+            {
                 best_shanten = after;
                 best = *call;
             }
@@ -194,13 +213,26 @@ impl Bot {
 
     /// Whether an opened hand could still find a yaku: a triplet of dragons
     /// or of a wind that scores, or a hand with no terminals or honours at
-    /// all, which All Simples covers.
+    /// all, which All Simples covers. One that minds its yaku knows the
+    /// triplet it has already, on the table or in the hand, and that a called
+    /// set with a 1, a 9 or an honour in it is there to stay.
     fn open_hand_has_a_future(&self, hand: &Hand, seat: Wind, tile: Tile, call: &Call) -> bool {
         let player = &hand.players[seat.index()];
-        if matches!(call, Call::Pon | Call::Kan) {
-            let scores = tile.is_dragon() || tile == seat.tile() || tile == hand.round.tile();
-            if scores {
+        if matches!(call, Call::Pon | Call::Kan) && scores(hand, seat, tile) {
+            return true;
+        }
+        if self.style.minds_yaku {
+            if has_value_set(hand, player, &player.hand) {
                 return true;
+            }
+            let outside = match call {
+                Call::Chii(low) => low
+                    .sequence()
+                    .is_some_and(|run| run.iter().any(|tile| tile.is_terminal_or_honour())),
+                _ => tile.is_terminal_or_honour(),
+            };
+            if outside || bars_all_simples(player) {
+                return false;
             }
         }
         // Otherwise the hand needs to be heading for All Simples.
@@ -225,7 +257,8 @@ impl Bot {
         after > before
     }
 
-    /// Picks the discard: closest to a win, then widest, then safest.
+    /// Picks the discard: closest to a win, then nearest to a yaku where an
+    /// opened hand has none, then widest, then safest.
     fn best_discard(
         &mut self,
         hand: &Hand,
@@ -237,16 +270,7 @@ impl Bot {
             !candidates.is_empty(),
             "there is always something to discard"
         );
-        let unseen = hand.unseen_by(player.seat);
-        let dora: Vec<Tile> = hand
-            .wall
-            .dora_indicators()
-            .into_iter()
-            .map(|indicator| indicator.dora())
-            .collect();
-        let current = shanten::shanten(&player.hand, player.melds.len());
-        let folding = !threats.is_empty() && current > self.style.fold_beyond_shanten;
-
+        let turn = self.read(hand, player, threats);
         // Two passes: shanten for every candidate first, which is cheap,
         // then the far more expensive acceptance count only for the ones
         // that are actually in the running.
@@ -261,16 +285,15 @@ impl Bot {
             .iter()
             .map(|(_, value)| *value)
             .min()
-            .unwrap_or(current);
-        let shortlist: Vec<(Tile, i32)> = if folding {
-            scored.clone()
-        } else {
-            scored
-                .iter()
-                .copied()
-                .filter(|(_, value)| *value == closest)
-                .collect()
-        };
+            .unwrap_or(shanten::TENPAI);
+        // A wait the hand may not win on is weighed beside the throws that
+        // leave it a tile further.
+        let reach = closest + i32::from(turn.goes_on && closest == shanten::TENPAI);
+        let shortlist: Vec<Tile> = scored
+            .iter()
+            .filter(|(_, value)| turn.folding || *value <= reach)
+            .map(|(tile, _)| *tile)
+            .collect();
 
         // A loose player sometimes keeps the wrong tile. It still has to be
         // a tile they hold, so the hand stays legal, just not the best.
@@ -282,43 +305,12 @@ impl Bot {
         }
 
         let mut best = candidates[0];
-        let mut best_key = (i64::MIN, i64::MIN, i64::MIN, 0u64);
-        for (tile, after) in shortlist {
-            let mut probe = player.hand;
-            if !probe.remove(tile) {
+        let mut best_key = ([i64::MIN; 5], 0u64);
+        for tile in shortlist {
+            let Some(rank) = self.rank(hand, player, &turn, tile) else {
                 continue;
-            }
-            // While folding, only safety matters, and the acceptance count
-            // is the expensive part of this loop.
-            let width = if folding {
-                0
-            } else {
-                acceptance_width(&probe, player, &unseen)
             };
-            // Throwing a dora costs a han. Counted here in tiles of
-            // acceptance, so a hand only gives one up when what it gets back
-            // is worth more than the value it loses. A tile that several
-            // indicators point at is worth that much more.
-            let value = self.style.dora_worth
-                * dora.iter().filter(|marked| **marked == tile).count() as i64;
-            let safety = threats
-                .iter()
-                .map(|threat| safety_of(hand, *threat, tile))
-                .min()
-                .unwrap_or(100) as i64;
-
-            // Folding puts safety first; otherwise speed leads and safety
-            // only breaks ties.
-            let key = if folding {
-                (safety, -(after as i64), width as i64, self.rng.next_u64())
-            } else {
-                (
-                    -(after as i64),
-                    width as i64 - value,
-                    safety,
-                    self.rng.next_u64(),
-                )
-            };
+            let key = (rank, self.rng.next_u64());
             if key > best_key {
                 best_key = key;
                 best = tile;
@@ -326,6 +318,263 @@ impl Bot {
         }
         best
     }
+
+    /// The turn as this player sees it before it weighs a tile.
+    fn read(&self, hand: &Hand, player: &Player, threats: &[Wind]) -> Turn {
+        let current = shanten::shanten(&player.hand, player.melds.len());
+        let needs_yaku = self.style.minds_yaku && !player.is_concealed();
+        Turn {
+            unseen: hand.unseen_by(player.seat),
+            dora: hand
+                .wall
+                .dora_indicators()
+                .into_iter()
+                .map(|indicator| indicator.dora())
+                .collect(),
+            threats: threats.to_vec(),
+            folding: !threats.is_empty() && current > self.style.fold_beyond_shanten,
+            needs_yaku,
+            goes_on: needs_yaku
+                && threats.is_empty()
+                && hand.wall.remaining() >= TILES_TO_GO_ON
+                && !bars_all_simples(player),
+        }
+    }
+
+    /// What a discard is worth to this player, the greater the better, and
+    /// all that tells two of them apart but the lot it draws between equals.
+    fn rank(&self, hand: &Hand, player: &Player, turn: &Turn, tile: Tile) -> Option<[i64; 5]> {
+        let mut left = player.hand;
+        if !left.remove(tile) {
+            return None;
+        }
+        let after = shanten::shanten(&left, player.melds.len());
+        let safety = turn
+            .threats
+            .iter()
+            .map(|threat| safety_of(hand, *threat, tile))
+            .min()
+            .unwrap_or(100) as i64;
+        // Folding puts safety first, and does not count what improves the
+        // hand, the expensive part of this. Otherwise speed leads and safety
+        // only breaks ties.
+        if turn.folding {
+            return Some([safety, -(after as i64), 0, 0, 0]);
+        }
+        // An opened hand that keeps no triplet that scores wins by All
+        // Simples, unless a called set rules that out, or by whatever yaku
+        // the scorer finds in it once it waits.
+        let yaku_missing = turn.needs_yaku && !has_value_set(hand, player, &left);
+        let to_simples = yaku_missing && !bars_all_simples(player);
+        let waiting = after == shanten::TENPAI;
+        let width = if waiting && yaku_missing {
+            winning_width(hand, player, &left, &turn.unseen)
+        } else {
+            acceptance_width(&left, player, &turn.unseen)
+        };
+        // On the way to All Simples the tiles that lead there count before
+        // all that improve the hand: a 1 that completes a set does not.
+        let leading = if to_simples && !waiting {
+            acceptance_width(&simples_of(&left), player, &simples_of(&turn.unseen))
+        } else {
+            width
+        };
+        // Waiting for nothing it could win on, the hand is further away than
+        // it looks: as far as one a tile from waiting where it would go on to
+        // a yaku, and otherwise halfway there. So the count is in halves.
+        let in_vain = waiting && width == 0 && self.style.minds_yaku;
+        let distance =
+            2 * after + i32::from(in_vain) + i32::from(in_vain && yaku_missing && turn.goes_on);
+        // Of the throws that leave an opened hand as near, the one nearest to
+        // a yaku goes before the widest, since there is no win without it: one
+        // that keeps a triplet that scores, or whose wait wins as it is, then
+        // by the distance to All Simples, a tile at least from such a wait.
+        let yaku = if !yaku_missing || (waiting && !in_vain) {
+            0
+        } else if to_simples {
+            shanten::shanten(&simples_of(&left), player.melds.len()).max(1)
+        } else {
+            OUT_OF_REACH
+        };
+        // Throwing a dora costs a han. Counted here in tiles of acceptance,
+        // so a hand only gives one up when what it gets back is worth more
+        // than the value it loses. A tile that several indicators point at is
+        // worth that much more.
+        let value = self.style.dora_worth
+            * turn.dora.iter().filter(|marked| **marked == tile).count() as i64;
+        Some([
+            -(distance as i64),
+            -(yaku as i64),
+            leading as i64 - value,
+            width as i64 - value,
+            safety,
+        ])
+    }
+
+    /// Whether this player would as soon throw the one tile as the other in
+    /// the turn at hand: what it ranks them by is the same, and only a lot
+    /// decides between them. The review calls two tiles as good by this, so
+    /// that it never calls a tile as good which this player would not throw.
+    pub fn holds_alike(&self, hand: &Hand, one: Tile, other: Tile) -> bool {
+        let player = &hand.players[hand.turn.index()];
+        let turn = self.read(hand, player, &threats(hand, hand.turn));
+        let rank = self.rank(hand, player, &turn, one);
+        rank.is_some() && rank == self.rank(hand, player, &turn, other)
+    }
+
+    /// Whether it is for a yaku that this player throws `own` and not `other`
+    /// in the turn at hand: speed, value and safety alone would not put it
+    /// first, or the yaku comes before them. The review then names the yaku,
+    /// which none of its numbers says.
+    pub fn throws_for_a_yaku(&self, hand: &Hand, own: Tile, other: Tile) -> bool {
+        let player = &hand.players[hand.turn.index()];
+        let turn = self.read(hand, player, &threats(hand, hand.turn));
+        if !turn.needs_yaku || turn.folding {
+            return false;
+        }
+        // The two tiles compared by all they are ranked by, and by the two
+        // numbers that come first, how near the hand and how near a yaku is.
+        let compared = |turn: &Turn| {
+            let own = self.rank(hand, player, turn, own)?;
+            let other = self.rank(hand, player, turn, other)?;
+            Some((own.cmp(&other), own[..2].cmp(&other[..2])))
+        };
+        let Some((whole, first)) = compared(&turn) else {
+            return false;
+        };
+        let without = Turn {
+            needs_yaku: false,
+            goes_on: false,
+            ..turn
+        };
+        compared(&without).is_some_and(|(plain_whole, plain_first)| {
+            whole.is_gt() && (plain_whole.is_le() || (first.is_gt() && plain_first.is_le()))
+        })
+    }
+}
+
+/// How many tiles the wall must still hold for an opened hand to leave a wait
+/// it cannot win on and go on to a yaku. With fewer it keeps the wait, since a
+/// waiting hand is paid at a draw. The same deals played twice: going on was
+/// worth 368 points a hand, give or take 92, with 24 or more, and cost 595,
+/// give or take 187, with fewer.
+const TILES_TO_GO_ON: usize = 24;
+
+/// How far off a yaku is where no discard leads to one: further than any that
+/// can be counted.
+const OUT_OF_REACH: i32 = 99;
+
+/// A turn as a player sees it before it weighs its tiles one by one.
+struct Turn {
+    /// What the player cannot see anywhere.
+    unseen: TileSet,
+    dora: Vec<Tile>,
+    /// Who has declared riichi against it.
+    threats: Vec<Wind>,
+    /// Whether it gives the hand up and looks for safety alone.
+    folding: bool,
+    /// Whether the hand is open, so that it needs a yaku of its tiles, and
+    /// this player minds.
+    needs_yaku: bool,
+    /// Whether it would leave a wait it cannot win on for a hand a tile
+    /// further that may win ([`TILES_TO_GO_ON`]).
+    goes_on: bool,
+}
+
+/// Whether a triplet of `tile` is a yaku for `seat`: a dragon, or the wind of
+/// the seat or of the round.
+fn scores(hand: &Hand, seat: Wind, tile: Tile) -> bool {
+    tile.is_dragon() || tile == seat.tile() || tile == hand.round.tile()
+}
+
+/// Whether the player has a triplet that scores, called or in `held`, the
+/// tiles in the hand. No sequence holds a dragon or a wind.
+fn has_value_set(hand: &Hand, player: &Player, held: &TileSet) -> bool {
+    player
+        .melds
+        .iter()
+        .any(|meld| scores(hand, player.seat, meld.tile))
+        || held
+            .tiles()
+            .any(|tile| held.count(tile) >= 3 && scores(hand, player.seat, tile))
+}
+
+/// Whether one of the player's sets holds a 1, a 9 or an honour, which no
+/// discard can mend.
+fn bars_all_simples(player: &Player) -> bool {
+    player.melds.iter().any(|meld| {
+        meld.tiles()
+            .into_iter()
+            .any(|tile| tile.is_terminal_or_honour())
+    })
+}
+
+/// The tiles All Simples has room for. What a hand lacks without the others
+/// is how far it is from All Simples.
+fn simples_of(tiles: &TileSet) -> TileSet {
+    TileSet::from_tiles(tiles.tiles().filter(|tile| !tile.is_terminal_or_honour()))
+}
+
+/// How many tiles are left that the waiting hand `left` can win on, by the
+/// scorer's word. One that completes it without a yaku counts for nothing.
+fn winning_width(hand: &Hand, player: &Player, left: &TileSet, unseen: &TileSet) -> u32 {
+    let mut waiting = hand.clone();
+    waiting.players[player.seat.index()].hand = *left;
+    let visible = player.visible_to_self();
+    shanten::acceptance(left, player.melds.len(), &visible)
+        .into_iter()
+        .filter(|(tile, _)| {
+            waiting
+                .would_win(player.seat, *tile, WinBy::Discard)
+                .is_ok()
+        })
+        .map(|(tile, _)| unseen.count(tile) as u32)
+        .sum()
+}
+
+/// Whether some discard after this call leaves a wait the hand wins on, by
+/// whatever yaku the scorer finds in it, such as a hand of one suit. It is
+/// asked of an open hand only: a closed one can still declare riichi, and was
+/// no better for such a call, 81 points a hand, give or take 340, over 315
+/// hands played both ways.
+fn waits_to_win_after(hand: &Hand, seat: Wind, call: Call) -> bool {
+    let mut called = hand.clone();
+    // A kan is followed by a tile nobody has seen yet, so it is not tried.
+    if call == Call::Kan || called.resolve_calls(&[(seat, call)]).is_err() {
+        return false;
+    }
+    let player = &called.players[seat.index()];
+    let unseen = called.unseen_by(seat);
+    let discards = called.legal_actions();
+    discards.iter().filter_map(discarded_tile).any(|tile| {
+        let mut left = player.hand;
+        left.remove(tile)
+            && shanten::shanten(&left, player.melds.len()) == shanten::TENPAI
+            && winning_width(&called, player, &left, &unseen) > 0
+    })
+}
+
+/// How far the hand is from complete once the player has called `tile` for a
+/// set, before the discard that follows; nothing for a pass or a win.
+pub fn distance_after_call(player: &Player, tile: Tile, call: &Call) -> Option<i32> {
+    let mut left = player.hand;
+    match call {
+        Call::Pon | Call::Kan => {
+            let copies = if matches!(call, Call::Pon) { 2 } else { 3 };
+            for _ in 0..copies {
+                left.remove(tile);
+            }
+        }
+        Call::Chii(low) => {
+            for member in low.sequence()? {
+                if member != tile {
+                    left.remove(member);
+                }
+            }
+        }
+        _ => return None,
+    }
+    Some(shanten::shanten(&left, player.melds.len() + 1))
 }
 
 fn discarded_tile(action: &Action) -> Option<Tile> {
@@ -352,6 +601,16 @@ fn acceptance_width(hand: &TileSet, player: &Player, unseen: &TileSet) -> u32 {
         .into_iter()
         .map(|(tile, _)| unseen.count(tile) as u32)
         .sum()
+}
+
+/// How safe a tile is against everybody who has declared riichi against
+/// `seat`, by the worst of them ([`safety_of`]).
+pub(crate) fn safety(hand: &Hand, seat: Wind, tile: Tile) -> u8 {
+    threats(hand, seat)
+        .into_iter()
+        .map(|threat| safety_of(hand, threat, tile))
+        .min()
+        .unwrap_or(100)
 }
 
 /// A rough safety score against one player who has declared riichi.
@@ -413,9 +672,16 @@ mod tests {
     /// Plays a whole game with four bots, which exercises the engine as much
     /// as it does the bot.
     fn play_a_game(seed: u64) -> Table {
+        play_a_game_of(Style::yardstick(), seed, |_| ())
+    }
+
+    /// The same with four players of one style, each hand shown as it ends.
+    fn play_a_game_of(style: Style, seed: u64, mut ended: impl FnMut(&Hand)) -> Table {
         let mut table = Table::new();
         let mut rng = Rng::from_seed(seed);
-        let mut bots: Vec<Bot> = (0..4).map(|index| Bot::new(seed + index)).collect();
+        let mut bots: Vec<Bot> = (0..4)
+            .map(|index| Bot::with_style(seed + index, style))
+            .collect();
         let mut guard = 0;
         while !table.finished {
             guard += 1;
@@ -450,8 +716,27 @@ mod tests {
                 }
             }
             table.finish(&hand);
+            ended(&hand);
         }
         table
+    }
+
+    /// Every move of the games `seeds` with four players of one style, as one
+    /// number (FNV-1a over the log).
+    fn moves_of(style: Style, seeds: std::ops::Range<u64>) -> u64 {
+        let mut digest = 0xcbf2_9ce4_8422_2325_u64;
+        for seed in seeds {
+            play_a_game_of(style, seed, |hand| {
+                for byte in hand
+                    .log
+                    .iter()
+                    .flat_map(|event| event.to_json([0, 1, 2, 3]).into_bytes())
+                {
+                    digest = (digest ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+                }
+            });
+        }
+        digest
     }
 
     #[test]
@@ -461,6 +746,48 @@ mod tests {
         assert_eq!(total, 120_000, "the table's points are conserved");
         assert!(table.hands_played >= 8);
         assert_eq!(table.final_scores().iter().sum::<i32>(), 0);
+    }
+
+    /// Every measurement of a trained network stands against this player, and
+    /// a match saved until 24 December 2026 is played on by it, its moves made
+    /// again from the seed: whole games of it end as they did then.
+    #[test]
+    fn the_yardstick_plays_as_it_always_has() {
+        let ended: Vec<(usize, [i32; 4])> = (1..=4)
+            .map(play_a_game)
+            .map(|table| (table.hands_played, table.scores))
+            .collect();
+        assert_eq!(
+            ended,
+            vec![
+                (12, [11900, 37700, 22200, 48200]),
+                (14, [20100, 31800, 52300, 15800]),
+                (9, [41300, 25300, 27900, 25500]),
+                (10, [19800, 26500, 34400, 39300])
+            ]
+        );
+    }
+
+    /// A match in progress is saved without the moves of its built-in players:
+    /// they are made again from the seed as it is opened. So where one of them
+    /// comes to do a single thing otherwise, the matches it sits in are
+    /// refused, unless the save format is raised and the player of the format
+    /// before is kept beside it, as Club's was on 24 December 2026
+    /// (`MatchSession.dealt` in web/src/lib/session.js). Do both before
+    /// writing other numbers here.
+    #[test]
+    fn the_players_of_saved_matches_play_as_they_did() {
+        let moves = [
+            ("Beginner", moves_of(Style::beginner(), 1..5)),
+            ("Club", moves_of(Style::club(), 1..9)),
+        ];
+        assert_eq!(
+            moves,
+            [
+                ("Beginner", 14034772497433447338),
+                ("Club", 9881118877707700170)
+            ]
+        );
     }
 
     #[test]

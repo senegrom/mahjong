@@ -55,7 +55,7 @@
     {#if onchoose}<p>The blue border marks the agent’s choice. Select a move below to {verb.toLowerCase()} it after confirmation.</p>{/if}
     {#snippet rowContent(choice, weight, conditional = false)}
       <span class="choice-label">{#if choice.tile}<Tile tile={choice.tile} size="tiny" dora={dora.includes(choice.tile)} />{/if}{choice.label}</span>
-      {#if analysis.kind === 'policy' && weight == null}<strong title={conditional ? 'The agent did not evaluate the conditional discard stage' : 'The trained agent scores only the first kan of each kind'}>{conditional ? 'Not evaluated' : 'Unscored'}</strong>
+      {#if analysis.kind === 'policy' && weight == null}<strong title={conditional ? 'The agent did not evaluate the conditional discard stage' : 'The trained agent scores one kan at a time'}>{conditional ? 'Not evaluated' : 'Unscored'}</strong>
       {:else if analysis.kind === 'policy'}<meter min="0" max="1" value={weight} aria-label={conditional ? `${choice.label}, given riichi` : choice.label}></meter><strong>{percent(weight)}</strong>
       {:else}<strong>{weight ? 'Selected' : '—'}</strong>{/if}
     {/snippet}

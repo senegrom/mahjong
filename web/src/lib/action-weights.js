@@ -44,7 +44,9 @@ export function weightsByChoice(engine, choices, weights, fromMortal, reach = nu
   const conditional = reach ? massByChoice(reach.weights, reach.fromMortal) : null;
   return choices.map(entry => {
     const action = entry.index == null ? -1 : engine.mortal_action_of(entry.index);
-    if (action < 0) return { ...entry, weight: null };
+    // Mortal has one kan, and the engine reads it as the first one open: a
+    // second one open at once was never weighed.
+    if (action < 0 || (action !== MORTAL_REACH && fromMortal(action) !== entry.index)) return { ...entry, weight: null };
     if (action !== MORTAL_REACH) return { ...entry, weight: mass.get(entry.index) ?? 0 };
     return { ...entry, weight: weights[MORTAL_REACH],
       conditionalWeight: conditional ? (conditional.get(entry.index) ?? 0) : null };

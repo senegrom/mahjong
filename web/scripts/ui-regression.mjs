@@ -24,7 +24,7 @@ const browser = await launchChrome({ protocolTimeout: 30000 });
 const { check, contexts, report } = browserChecks();
 const problems = new WeakMap();
 
-function make(seed=369,difficulty='club') { const match=new MatchSession(Game,seed,difficulty); match.advance(false); return match; }
+function make(seed=369,difficulty='club') { const match=new MatchSession(Game, seed, difficulty, { formerClub: true }); match.advance(false); return match; }
 function step(match,choice) { match.apply({type:'choose',kind:choice.kind,tile:choice.tile}); match.advance(false); }
 function chooseSimple(match) {
   const choices=match.choices;

@@ -47,7 +47,7 @@ const chosen = { difficulty: 'custom', opponents: ['neural', 'club', 'neural'], 
 // first deal still under way after thirty moves is taken.
 const savedMatch = (() => {
   for (let seed = 7; seed < 40; seed++) {
-    const match = new MatchSession(Game, seed, chosen.opponents);
+    const match = new MatchSession(Game, seed, chosen.opponents, { formerClub: true });
     try {
       match.advance(false);
       for (let step = 0; step < 30 && match.view.phase !== 'over'; step++) {

@@ -153,7 +153,7 @@ const networkUrl = `${MANIFEST.origin}/${MANIFEST.object}`;
  * Trained AI to disagree with. With `calls` the player also calls every pon
  * and chii offered, where Trained AI mostly passes. */
 function finishedGame(seed, { calls = false } = {}) {
-  const match = new MatchSession(Game, seed, 'beginner');
+  const match = new MatchSession(Game, seed, 'beginner', { formerClub: true });
   try {
     match.advance(false);
     for (let step = 0; step < 5000 && !match.over; step++) {
@@ -173,7 +173,7 @@ const hands = scanMatch(Game, snapshot), callingHands = scanMatch(Game, callingG
 /** The match as it was saved after its first `count` commands: waiting at a
  * hand's result where `count` is that hand's end. */
 function savedAfter(finished, count) {
-  const match = new MatchSession(Game, finished.seed, finished.opponents);
+  const match = new MatchSession(Game, finished.seed, finished.opponents, { formerClub: true });
   try {
     match.advance(false);
     for (const command of finished.commands.slice(0, count)) { match.apply(command); match.advance(false); }
@@ -188,7 +188,7 @@ const midway = savedAfter(snapshot, hands[2].end), lastResult = savedAfter(snaps
 // Mortal's moves translates back.
 const legalCount = mask => Array.from(mask).filter(Boolean).length;
 const facts = hands.map(hand => {
-  const match = new MatchSession(Game, snapshot.seed, snapshot.opponents);
+  const match = new MatchSession(Game, snapshot.seed, snapshot.opponents, { formerClub: true });
   try {
     match.advance(false);
     for (const command of snapshot.commands.slice(0, hand.end)) { match.apply(command); match.advance(false); }

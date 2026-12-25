@@ -4,7 +4,7 @@
 use super::*;
 use crate::{standing_rows, yaku_view, StandingView};
 use riichi_core::game::{Action, Error, Outcome};
-use riichi_core::score::{FuReason, Score};
+use riichi_core::score::{FuReason, Score, ScoreError, WinBy};
 use riichi_core::table::Table;
 
 #[derive(Deserialize)]
@@ -285,9 +285,43 @@ fn settle(ending: Ending, input: Input) -> Result<Settlement, String> {
             return Err("The live wall must be empty; no unknown tile may be drawn".into());
         }
     } else if tsumo {
+        if let Some(drawn) = hand.drawn {
+            let who = seat_name(p.turn);
+            let wrong = match hand.would_win(wind(p.turn)?, drawn, WinBy::SelfDraw) {
+                Err(ScoreError::NoYaku) => format!("{who}'s hand has no yaku"),
+                Err(_) => format!(
+                    "{who}'s hand is not complete with the {}",
+                    crate::tile_words(drawn)
+                ),
+                Ok(_) => String::new(),
+            };
+            if !wrong.is_empty() {
+                return Err(format!("This is not a legal tsumo: {wrong}"));
+            }
+        }
         hand.act(Action::Tsumo)
             .map_err(|_| "This is not a legal tsumo: check the winning hand and yaku")?;
     } else {
+        // Each winner alone first, so that the refusal can say whose hand it
+        // is and what is wrong with it, and on which tile the win was taken.
+        if let Some((from, won)) = hand.pending_discard {
+            let tile = format!("the {} from {}", crate::tile_words(won), seat_title(from));
+            for winner in winners {
+                let (seat, who) = (wind(*winner)?, seat_name(*winner));
+                let wrong = match hand.would_win(seat, won, WinBy::Discard) {
+                    Err(ScoreError::NoYaku) => format!("{who}'s hand has no yaku with {tile}"),
+                    Err(_) => format!("{who}'s hand is not complete with {tile}"),
+                    Ok(_) if !hand.could_rob_with(seat, won) => {
+                        "a concealed kan can only be robbed by thirteen orphans".into()
+                    }
+                    Ok(_) if hand.players[seat.index()].is_furiten() => {
+                        format!("{who} is furiten")
+                    }
+                    Ok(_) => continue,
+                };
+                return Err(format!("This is not a legal ron: {wrong}"));
+            }
+        }
         let calls = winners
             .iter()
             .map(|i| Ok((wind(*i)?, Call::Ron)))

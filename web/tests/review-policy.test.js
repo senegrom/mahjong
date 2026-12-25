@@ -71,7 +71,7 @@ function assertInputs(engine, expected) {
 
 test('review inputs retain the exact pre-move information through saves and hand boundaries', () => {
   for (const seed of [1, 31, 81]) {
-    const match = new MatchSession(Game, seed, 'club');
+    const match = new MatchSession(Game, seed, 'club', { formerClub: true });
     try {
       match.advance(false);
       const first = finishHand(match), before = match.snapshot();
@@ -89,7 +89,7 @@ test('review inputs retain the exact pre-move information through saves and hand
 });
 
 test('the trained review sends historical positions sequentially and matches moves by kind as well as tile', async () => {
-  const match = new MatchSession(Game, 31, 'club');
+  const match = new MatchSession(Game, 31, 'club', { formerClub: true });
   try {
     match.advance(false); const expected = finishHand(match), notes = match.engine.review();
     const before = match.snapshot(), progress = [];
@@ -131,7 +131,7 @@ test('the trained review sends historical positions sequentially and matches mov
 });
 
 test('leaving the hand cancels the trained review before another inference or late result', async () => {
-  const match = new MatchSession(Game, 1, 'club'); match.advance(false); finishHand(match);
+  const match = new MatchSession(Game, 1, 'club', { formerClub: true }); match.advance(false); finishHand(match);
   const abort = new AbortController(), progress = [];
   let resolve, calls = 0;
   const pending = reviewWithStrong(match.engine, match.engine.review(), () => {
@@ -145,7 +145,7 @@ test('leaving the hand cancels the trained review before another inference or la
 });
 
 test('a reviewed reach is asked again which tile it discards, and keeps the declaration weight', async () => {
-  const match = new MatchSession(Game, 31, 'club');
+  const match = new MatchSession(Game, 31, 'club', { formerClub: true });
   try {
     match.advance(false); const expected = finishHand(match), notes = match.engine.review();
     const declared = expected.findIndex(decision => decision.reachMask);
@@ -192,7 +192,7 @@ test('a reviewed reach is asked again which tile it discards, and keeps the decl
 });
 
 test('a review in batches asks the decisions it hesitates over again, renamed, in a batch of their own, and judges them by the mean', async () => {
-  const match = new MatchSession(Game, 31, 'club');
+  const match = new MatchSession(Game, 31, 'club', { formerClub: true });
   try {
     match.advance(false); finishHand(match);
     const engine = match.engine, notes = engine.review();
@@ -267,7 +267,7 @@ test('a second legal kan is reviewed without inventing a probability for an unsc
  * 31's opens a riichi at its first decision and a ron at its last, seed 51's
  * a riichi at its 17th and a self-draw at its 23rd. */
 function wonHand(seed) {
-  const match = new MatchSession(Game, seed, 'club');
+  const match = new MatchSession(Game, seed, 'club', { formerClub: true });
   match.advance(false);
   finishHand(match);
   return match;

@@ -29,7 +29,7 @@ const server=createServer(createFixtureHandler({root:dist,headers:{'Cache-Contro
 function release(){holding=false;for(const done of held)done();held.clear();}
 let browser;
 const {check,openContext,report}=browserChecks();
-const make=(seed,mode='club')=>{const m=new MatchSession(Game,seed,mode);m.advance(false);return m;};
+const make=(seed,mode='club')=>{const m=new MatchSession(Game, seed, mode, { formerClub: true });m.advance(false);return m;};
 const step=(m,kind,tile)=>{m.apply({type:'choose',kind,tile:tile??null});m.advance(false);};
 function finishHand(m,riichi=true){
   for(let n=0;n<200&&m.view.phase!=='over';n++){

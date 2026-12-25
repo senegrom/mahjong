@@ -534,9 +534,15 @@ Club's reason and, for a turn, a table of what each of the two moves left.
 Where Club would have won, or would have declared riichi on the very tile the
 player threw, the reason says that and nothing else ("the adviser would take
 the available win", "the adviser would declare riichi"), with no table: a win
-leaves no hand to compare, and the same tile leaves the same one. A tile that
-nothing Club counts tells from its own, between which it draws lots, counts as
-matched and is said to be "as good as the adviser's move".
+leaves no hand to compare, and the same tile leaves the same one. So does a kan
+that only one of the two would declare with it, where both hands are as near
+and as wide. A tile that Club ranks exactly as its own, between which it draws
+lots, counts as matched and is said to be "as good as the adviser's move":
+against a riichi that takes a tile as safe, and while Club folds only that.
+Where the yaku is what puts Club's tile first, the reason is "an open hand
+needs a yaku, which the advised tile goes for": the table cannot show it, since
+it counts every tile that improves the hand, those that would complete it
+without a yaku among them.
 
 A decision with one legal move, as every discard after a riichi is, was no
 choice. Its line says **Only move** in place of an adviser's answer, whichever
@@ -706,7 +712,16 @@ foot, the dialog's contents are brought up to show it, by 23 pixels at
 width the settings are part of the page and the line is in view: under the
 button at 1100x900, and beside it on the same row at 1280x600 and 1366x768.
 
-Matches are saved in format 7. A save of format 5 or 6 is replayed from its
+Matches are saved in format 8. Beginner's and Club's moves are not in a save:
+they are made again from the seed as it is replayed. A match dealt before Club
+minded its yaku (formats 5 to 7, until 24 December 2026) therefore goes on with
+the Club of its time, and is saved on in format 7. Any later change to how
+either plays needs a new format too, with the player of the one before kept for
+its matches; the engine's test `the_players_of_saved_matches_play_as_they_did`
+holds both to their moves. A page from before format 8 refuses it and keeps the
+save.
+
+A save of format 5 or 6 is replayed from its
 recorded legal commands and checked against all authoritative state; only what
 was added or repaired since (score attribution, a win's value as numbers and
 the words for a robbed quad) is left out of that comparison. Before format 7 a

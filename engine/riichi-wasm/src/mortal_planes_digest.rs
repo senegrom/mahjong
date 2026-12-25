@@ -58,6 +58,9 @@ impl Fnv {
 /// are digested, and where riichi is offered, the observation after it.
 fn play(seed: u32) -> (usize, u32) {
     let mut game = Game::new(f64::from(seed), Some("club".into()));
+    // The digests were written down of the former Club's games, which are
+    // always the same.
+    game.play_former_club();
     let mut digest = Fnv(0x811c_9dc5);
     let mut rows = 0;
     game.play_on().unwrap();

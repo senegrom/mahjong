@@ -14,14 +14,14 @@ import { MANIFEST } from '../src/lib/model-manifest.js';
 await init({module_or_path:readFileSync(new URL('../src/wasm/riichi_bg.wasm',import.meta.url))});
 const web=fileURLToPath(new URL('../',import.meta.url)),output=resolve(web,'test-results');
 const server=createServer(createFixtureHandler({root:resolve(web,'dist')}));let browser;const {check,openContext,report}=browserChecks();
-function opening(){const m=new MatchSession(Game,81,'club');try{m.advance(false);return {snapshot:m.snapshot(),view:m.view};}finally{m.dispose();}}
-function calling(){const m=new MatchSession(Game,1,'club');try{m.advance(false);for(const [kind,tile] of [['discard','9s'],['discard','3m'],['discard','8s'],['discard','7p']]){m.apply({type:'choose',kind,tile});m.advance(false);}return m.snapshot();}finally{m.dispose();}}
-function won(){const m=new MatchSession(Game,16,'club');try{m.advance(false);for(let n=0;n<240&&m.view.phase!=='over';n++){const c=m.choices;const q=c.find(x=>['ron','tsumo'].includes(x.kind))??c.find(x=>x.kind==='riichi')??c.find(x=>x.kind==='pass')??c.find(x=>x.kind==='discard'&&x.tile===m.view.seats[0].drawn)??c.find(x=>x.kind==='discard')??c[0];assert.ok(q);m.apply({type:'choose',kind:q.kind,tile:q.tile??null});m.advance(false);}assert.equal(m.view.phase,'over');return m.snapshot();}finally{m.dispose();}}
+function opening(){const m=new MatchSession(Game, 81, 'club', { formerClub: true });try{m.advance(false);return {snapshot:m.snapshot(),view:m.view};}finally{m.dispose();}}
+function calling(){const m=new MatchSession(Game, 1, 'club', { formerClub: true });try{m.advance(false);for(const [kind,tile] of [['discard','9s'],['discard','3m'],['discard','8s'],['discard','7p']]){m.apply({type:'choose',kind,tile});m.advance(false);}return m.snapshot();}finally{m.dispose();}}
+function won(){const m=new MatchSession(Game, 16, 'club', { formerClub: true });try{m.advance(false);for(let n=0;n<240&&m.view.phase!=='over';n++){const c=m.choices;const q=c.find(x=>['ron','tsumo'].includes(x.kind))??c.find(x=>x.kind==='riichi')??c.find(x=>x.kind==='pass')??c.find(x=>x.kind==='discard'&&x.tile===m.view.seats[0].drawn)??c.find(x=>x.kind==='discard')??c[0];assert.ok(q);m.apply({type:'choose',kind:q.kind,tile:q.tile??null});m.advance(false);}assert.equal(m.view.phase,'over');return m.snapshot();}finally{m.dispose();}}
 // The player's turn late in a hand, an opponent in riichi: its declared tile lies
 // sideways in its row, a third wider than the others, and the centre says the bet.
 function riichiTable(){
   for(let seed=1;seed<=200;seed++){
-    const m=new MatchSession(Game,seed,'club');
+    const m=new MatchSession(Game, seed, 'club', { formerClub: true });
     try{
       m.advance(false);
       for(let n=0;n<90&&m.view.phase!=='over';n++){
@@ -36,7 +36,7 @@ function riichiTable(){
   throw new Error('No table with an opponent in riichi was found');
 }
 // A match whose first move is a Trained opponent's.
-function trainedTable(){const m=new MatchSession(Game,1,'neural');try{m.advance(false);return m.snapshot();}finally{m.dispose();}}
+function trainedTable(){const m=new MatchSession(Game, 1, 'neural', { formerClub: true });try{m.advance(false);return m.snapshot();}finally{m.dispose();}}
 const start=opening(),call=calling(),result=won(),riichi=riichiTable(),trained=trainedTable();
 // The opponents' worker answers every question with a failure, so the page shows its recovery panel.
 const failingWorker=theme=>async p=>{

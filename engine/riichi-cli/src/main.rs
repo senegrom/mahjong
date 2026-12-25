@@ -37,7 +37,8 @@ use riichi_core::{TileSet, Wind};
 
 /// What `help` prints, and what a mistyped command line is answered with.
 const USAGE: &str = "usage: riichi-cli <arena|fuzz|hand|log|dump|duel> [--games N] [--seed N]
-  duel also takes [--dora-worth N] [--defender-dora N]; each defaults to the club player's";
+  duel also takes [--dora-worth N] [--defender-dora N]; each defaults to the club player's.
+  It is the yardstick's club player on both sides, or [--minds-yaku 1] for the challenger's";
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -74,14 +75,16 @@ fn main() -> ExitCode {
         }
         "duel" => {
             // What is being tried, against the club player as it stands
-            // unless --defender-dora changes that too. Dora worth is the only
-            // thing the two styles can differ in, so copying the challenger's
-            // into the defender would play a style against itself.
-            let mut challenger = Style::club();
+            // unless --defender-dora changes that too. Dora worth and the
+            // care for a yaku are the things the two styles can differ in, so
+            // copying the challenger's into the defender would play a style
+            // against itself.
+            let mut challenger = Style::yardstick();
+            challenger.minds_yaku = value(&args, "--minds-yaku") == Some(1);
             if let Some(worth) = value(&args, "--dora-worth") {
                 challenger.dora_worth = worth as i64;
             }
-            let mut defender = Style::club();
+            let mut defender = Style::yardstick();
             if let Some(worth) = value(&args, "--defender-dora") {
                 defender.dora_worth = worth as i64;
             }

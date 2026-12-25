@@ -45,7 +45,7 @@ function release() {
 
 // A finished first hand against Club, for the review.
 const finished = (() => {
-  const match = new MatchSession(Game, 1, 'club');
+  const match = new MatchSession(Game, 1, 'club', { formerClub: true });
   try {
     match.advance(false);
     for (let n = 0; n < 250 && match.view.phase !== 'over'; n++) {

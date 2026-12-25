@@ -33,6 +33,9 @@
   // find.
   let { notes = [], hints = true, engine = null, trainedAvailable = false, offline = null, workerNote = '', held = false, adviser = $bindable('strong'),
     heading = $bindable(null), onask = () => () => {}, hideAnswers = false } = $props();
+  // "discards the 9 bamboo instead of the 9 characters": the verb once.
+  const adviceWords = note => (note.advised_tile && /^discards the /.test(note.played) && /^discards the /.test(note.advised)
+    ? `the ${tileWords(note.advised_tile)}` : note.advised);
   let trainedNotes = $state.raw(null);
   let reviewing = $state(false);
   let completed = $state(0);
@@ -239,7 +242,7 @@
                 {#if note.advised_tile}
                   <Tile tile={note.advised_tile} size="small" dora={hints && (note.dora_types ?? []).includes(note.advised_tile)} />
                 {/if}
-                <span class="what">{note.advised}</span>
+                <span class="what">{adviceWords(note)}</span>
               </span>
             {/if}
           </div>

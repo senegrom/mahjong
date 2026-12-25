@@ -206,8 +206,11 @@ pub(super) mod tests {
     ) {
         let mut game = Game::new(seed, Some(opponents.into()));
         let player = game.player;
+        // The yardstick's games are always the same, and the rare cases these
+        // tests ask for were found in them.
+        game.play_former_club();
         if plays == Plays::Club {
-            game.bots[player].style = riichi_core::bot::Style::club();
+            game.bots[player].style = riichi_core::bot::Style::yardstick();
         }
         let calls = plays == Plays::Calls;
         for _ in 0..20_000 {

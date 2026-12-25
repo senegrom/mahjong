@@ -29,11 +29,11 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use super::analysis::{claims, unclaimed_set};
+use super::analysis::{claims, unclaimed_set, Claim};
 use riichi::mjai::Event as MortalEvent;
 use riichi::state::PlayerState as MortalState;
 use riichi_core::game::{Discard, Hand, Phase};
-use riichi_core::hand::MeldKind;
+use riichi_core::hand::{Meld, MeldKind};
 use riichi_core::mjai::{name, Event};
 use riichi_core::tile::Tile;
 use riichi_core::Wind;
@@ -287,6 +287,52 @@ fn consumed_from_hand(kind: MeldKind, tile: Tile, claimed: Option<Tile>) -> Opti
 fn discards_after(kind: MeldKind) -> bool {
     matches!(kind, MeldKind::Chii | MeldKind::Pon | MeldKind::ExtendedKan)
 }
+/// The discards thrown right after a call, by seat and order number, and the
+/// sets no discard follows, by their place in `taken`. A set that takes a tile
+/// from a river is followed by a discard out of the hand, with no draw
+/// between: the claimer's next one.
+fn thrown_after_calls(hand: &Hand, taken: &[Claim]) -> (HashSet<(usize, u32)>, Vec<usize>) {
+    let mut in_order: Vec<usize> = (0..taken.len()).collect();
+    in_order.sort_by_key(|at| taken[*at].order);
+    let (mut thrown, mut without) = (HashSet::new(), Vec::new());
+    for at in in_order {
+        let claim = &taken[at];
+        let seat = claim.claimer.index();
+        if !discards_after(hand.players[seat].melds[claim.meld].kind) {
+            continue;
+        }
+        let next = hand.players[seat]
+            .discards
+            .iter()
+            .filter(|discard| discard.order > claim.order)
+            .find(|discard| !thrown.contains(&(seat, discard.order)));
+        match next {
+            Some(discard) => {
+                thrown.insert((seat, discard.order));
+            }
+            None => without.push(at),
+        }
+    }
+    (thrown, without)
+}
+
+/// The first called set of `seat` that none of its discards follows, but for
+/// the one just called on the turn being played, which still owes its tile.
+pub(super) fn unfollowed_set(hand: &Hand, taken: &[Claim], seat: Wind) -> Option<Meld> {
+    let (_, without) = thrown_after_calls(hand, taken);
+    let mut of_seat: Vec<&Claim> = without
+        .into_iter()
+        .map(|at| &taken[at])
+        .filter(|claim| claim.claimer == seat)
+        .collect();
+    if hand.turn == seat && hand.just_claimed.is_some() {
+        of_seat.pop();
+    }
+    of_seat
+        .first()
+        .map(|claim| hand.players[seat.index()].melds[claim.meld])
+}
+
 /// A meld as the replay names it: who called it, what kind, and the tile
 /// it was called on.
 type Called = (Wind, MeldKind, Tile);
@@ -312,23 +358,7 @@ fn events(hand: &Hand, seat: Wind, history: &History) -> Option<Vec<String>> {
         .map(|(at, claim)| (claim.order, at))
         .collect();
 
-    // A set that takes a tile from a river is followed by a discard out of
-    // the hand, with no draw between: the claimer's next one.
-    let mut from_hand: HashSet<(usize, u32)> = HashSet::new();
-    for (order, at) in &by_order {
-        let claim = &taken[*at];
-        if !discards_after(hand.players[claim.claimer.index()].melds[claim.meld].kind) {
-            continue;
-        }
-        if let Some(next) = hand.players[claim.claimer.index()]
-            .discards
-            .iter()
-            .filter(|d| d.order > *order)
-            .find(|d| !from_hand.contains(&(claim.claimer.index(), d.order)))
-        {
-            from_hand.insert((claim.claimer.index(), next.order));
-        }
-    }
+    let (from_hand, _) = thrown_after_calls(hand, &taken);
 
     // Quads nobody offered a tile for are told on a turn of their seat's,
     // on which it drew the tile that completed the quad, declared it, and

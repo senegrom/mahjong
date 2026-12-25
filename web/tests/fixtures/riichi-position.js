@@ -17,7 +17,7 @@ const allowed = mask => Array.from(mask, Boolean);
  * Their means (`declared`, `tile`) declare and throw `preferred`; ranked by
  * the two stages' product, the plain discard would win instead. */
 export function riichiPosition(Game) {
-  const match = new MatchSession(Game, RIICHI_SEED, 'club'), plan = [];
+  const match = new MatchSession(Game, RIICHI_SEED, 'club', { formerClub: true }), plan = [];
   try {
     match.advance(false);
     for (const command of commands) {

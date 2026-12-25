@@ -83,7 +83,7 @@ test('a call that another beat is said by whose it was', () => {
 test('after a hand is over every tile in sight is counted once, the one it was won on among them', () => {
   let rons = 0;
   for (let seed = 1; seed <= 12; seed++) {
-    const match = new MatchSession(Game, seed, 'club');
+    const match = new MatchSession(Game, seed, 'club', { formerClub: true });
     try {
       match.advance(false);
       for (let step = 0; step < 700 && !match.over; step++) {
@@ -123,7 +123,7 @@ test('a wait that another player won on counts the tile won on as seen, where th
   // ron on a tile the player was waiting on too.
   let shared = 0;
   for (const seed of [1, 3, 4, 5]) {
-    const match = new MatchSession(Game, seed, 'club');
+    const match = new MatchSession(Game, seed, 'club', { formerClub: true });
     try {
       match.advance(false);
       for (let step = 0; step < 60 && !match.over; step++) {
@@ -147,7 +147,7 @@ test('a wait that another player won on counts the tile won on as seen, where th
 });
 
 test('a chii that a pon beat is not in the history, and the player is told whose pon it was', () => {
-  const match = new MatchSession(Game, 193, 'club');
+  const match = new MatchSession(Game, 193, 'club', { formerClub: true });
   try {
     match.advance(false);
     const play = (kind, tile = null) => { match.apply({ type: 'choose', kind, tile }); match.advance(false); };
@@ -201,7 +201,7 @@ test("the line under a hand says how far it is from a wait in the same words in 
 test('at an exhaustive draw every waiting hand is laid open, and at no other time is an opponent\'s hand told', () => {
   let draws = 0, opponents = 0, kept = 0;
   for (let seed = 1; seed <= 6; seed++) {
-    const match = new MatchSession(Game, seed, 'club');
+    const match = new MatchSession(Game, seed, 'club', { formerClub: true });
     try {
       match.advance(false);
       for (let step = 0; step < 900 && !match.over; step++) {
@@ -274,6 +274,7 @@ const replaying = view => class {
   view() { return structuredClone(view); }
   choices() { return []; }
   advance() { return []; }
+  play_former_club() {}
   needs_opponent_move() { return false; }
   game_is_over() { return false; }
   hand_is_over() { return view.phase === 'over'; }
@@ -383,7 +384,7 @@ test('every call and win after the player passes on a discard is in the hand his
   const seat = name => name[0].toUpperCase() + name.slice(1);
   let checked = 0;
   for (let seed = 1; seed <= 150; seed++) {
-    const game = new Game(seed, 'club');
+    const game = new Game(seed, 'club'); game.play_former_club();
     try {
       game.advance();
       for (let n = 0; n < 500 && !game.hand_is_over(); n++) {

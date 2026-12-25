@@ -71,7 +71,7 @@ export const RULE_DECIDES = 'A last-hand rule decides this table';
  * its own (weightsByChoice), `{ moves }`, or, where one of the last hand's
  * rules would overrule the answer's best move, refused and marked `ruled`.
  * Mortal has one kan, which the engine gives to the first kan open, so a
- * second kan open at once weighs nothing on either side. The engine's table
+ * second kan open at once is not weighed on either side. The engine's table
  * is kept for the renamed planes and the rules' codes until `free()`. Or why
  * the rules of the game refused the table. */
 function written(PhysicalAnalysis, position) {

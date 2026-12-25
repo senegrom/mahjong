@@ -19,7 +19,7 @@ import { renamedRequests, watchRenamedRequests } from './renamed-requests.mjs';
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
 const web = fileURLToPath(new URL('../', import.meta.url)), dist = resolve(web, 'dist'), output = resolve(web, 'test-results');
 const networkUrl = `${MANIFEST.origin}/${MANIFEST.object}`;
-const match = new MatchSession(Game, 51, 'club');
+const match = new MatchSession(Game, 51, 'club', { formerClub: true });
 let snapshot, notes, first, choices, translations, reachTranslations, masks, reachMasks;
 try {
   // The player throws the first tile they may, which leaves Trained AI much
@@ -93,7 +93,9 @@ async function strongResults(page) {
     const preferred = choices[index].find(c => c.index === chosen);
     assert.ok(preferred);
     assert.equal(actual[index].played, notes[index].played);
-    assert.equal(actual[index].advised, actual[index].agreed ? notes[index].played : preferred.label);
+    // Beside another discard the advised one is named without the verb.
+    const advised = notes[index].played_kind === 'discard' && preferred.kind === 'discard' ? preferred.label.replace('discards ', '') : preferred.label;
+    assert.equal(actual[index].advised, actual[index].agreed ? notes[index].played : advised);
     // Independently sum the real worker's aliases for this historical move.
     const weight = afterReach ? answer.weights[37]
       : answer.weights.reduce((sum, value, action) => sum
