@@ -287,7 +287,7 @@ try {
         + 'Choose New game to start again.', key);
       assert.equal(await page.evaluate(key => localStorage.getItem(key), key), text, `${key} is kept`);
       await page.click('.restart');
-      await page.waitForFunction(key => JSON.parse(localStorage.getItem(key) ?? 'null')?.format === 7
+      await page.waitForFunction(key => JSON.parse(localStorage.getItem(key) ?? 'null')?.format === 8
         && !document.querySelector('.failure'), {}, SAVE_KEY);
       if (key === LEGACY_SAVE_KEY) assert.equal(await page.evaluate(key => localStorage.getItem(key), key), text, 'the first key is never written or deleted');
       assert.deepEqual(problems, []);
