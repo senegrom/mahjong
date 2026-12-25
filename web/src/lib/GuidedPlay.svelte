@@ -280,7 +280,7 @@
 <section class="guided-play" use:wheelMovesPage aria-label="Guided physical game">
   <header class="guided-heading"><h2>Guided physical game</h2><div class="buttons"><button onclick={undo} disabled={blocked || !game.past.length}>Undo last step</button><button onclick={restart} disabled={!loaded || Boolean(conflict)}>New guided game</button></div></header>
   {#if !loaded}<p role="status">Loading your guided game…</p>{/if}
-  {#if conflict}<p role="alert">{conflict} <button onclick={load}>Reload saved game</button></p>{/if}
+  {#if conflict}<p role="alert">{conflict} <button onclick={press => { void load().then(() => arrive(press)); }}>Reload saved game</button></p>{/if}
   {#if unreadable}<p role="alert">The saved guided game could not be read: it is damaged, or was saved by an earlier version of this site. It has been preserved. Choose New guided game to replace it.</p>{/if}
   {#if warning}<p role="status">{warning}</p>{/if}
   <fieldset class="guided-controls" disabled={blocked}>
@@ -459,6 +459,9 @@
   details > :not(summary) { margin-top: 10px; }
   .your-hand { display: grid; gap: 12px; padding: 14px; border: 1px solid #ffffff25; border-radius: 12px; background: #0002; }
   .hand-caption { font-size: .8rem; } .held-tiles, .indicators { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  /* The adviser's tile rises six pixels, and its ring three more: under the
+     numbers of the row above. */
+  .held-tiles { row-gap: 10px; }
   .held-tiles :global(.hand-tile[data-hand-drawn=true]) { margin-left: 10px; }
   .flags { display: flex; gap: 12px; flex-wrap: wrap; } .flags label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
   input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--gold); }

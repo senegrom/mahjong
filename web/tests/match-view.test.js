@@ -3,8 +3,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 import init, { Game } from '../src/wasm/riichi.js';
 import { MatchSession } from '../src/lib/session.js';
-import { callLabel, endsGame, openHands, overtaken, paymentWords, percent, points, quadOnOffer, shapeWords, signed, unseenTileCounts, waitsLeft, winValue } from '../src/lib/ui.js';
-import { TILE_TYPES } from '../src/lib/tiles.js';
+import { callLabel, endsGame, openHands, overtaken, paymentWords, percent, points, quadOnOffer, shapeWords, signed, tableNews, unseenTileCounts, waitsLeft, winValue } from '../src/lib/ui.js';
+import { SEAT_NAMES, TILE_TYPES, tileWords } from '../src/lib/tiles.js';
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
 
 test('a win is headlined by what it is worth: a ron by its total, a self-draw by its shares', () => {
@@ -80,8 +80,17 @@ test('a call that another beat is said by whose it was', () => {
   assert.equal(overtaken({ ...before, pending_discard: null }, table([], [old, set('concealed-kan', null)])), '');
 });
 
-test('after a hand is over every tile in sight is counted once, the one it was won on among them', () => {
-  let rons = 0;
+/** The tiles the end of a hand lays face up, each once, besides those that lay so already: what each other winner holds and
+ * drew to win, the tile a discard was won on, the ura indicators, and at a draw every other waiting hand. */
+function laidOpen(view, tenpaiHands) {
+  const { wins, line } = view.outcome, own = view.seats[0].seat, others = wins.filter(win => win.seat !== own);
+  return [...others.flatMap(win => win.hand), ...others.filter(win => win.by === 'self-draw').map(win => win.winning_tile),
+    ...(wins[0]?.by === 'discard' && !/robs/.test(line) ? [wins[0].winning_tile] : []),
+    ...(wins.find(win => win.ura_indicators.length)?.ura_indicators ?? []), ...tenpaiHands.filter(hand => hand.seat !== own).flatMap(hand => hand.hand)];
+}
+
+test('after a hand is over every tile in sight is counted once: the one it was won on, the hands laid open and the ura indicators too', () => {
+  const met = { ron: 0, drawn: 0, ura: 0, waiting: 0 };
   for (let seed = 1; seed <= 12; seed++) {
     const match = new MatchSession(Game, seed, 'club', { formerClub: true });
     try {
@@ -89,19 +98,19 @@ test('after a hand is over every tile in sight is counted once, the one it was w
       for (let step = 0; step < 700 && !match.over; step++) {
         const view = match.view, mine = view.seats[0];
         if (view.phase === 'over') {
-          const counts = unseenTileCounts(view), win = view.outcome.wins[0], won = view.outcome.wins.length > 0 && win.by === 'discard';
-          const robbed = /robs/.test(view.outcome.line);
+          const hands = match.tenpaiHands, counts = unseenTileCounts(view, hands), open = laidOpen(view, hands), wins = view.outcome.wins;
           for (const tile of TILE_TYPES) {
-            let seen = mine.hand.filter(held => held === tile).length + view.dora_indicators.filter(held => held === tile).length;
+            let seen = [...mine.hand, ...view.dora_indicators, ...open].filter(held => held === tile).length;
             for (const seat of view.seats) {
               seen += seat.discards.filter(discard => discard.tile === tile && !discard.claimed).length;
               for (const meld of seat.melds) seen += meld.tiles.filter(held => held === tile).length;
             }
-            if (won && !robbed && win.winning_tile === tile) seen += 1;
-            assert.equal(counts.get(tile), Math.max(0, 4 - seen), `seed ${seed}: ${tile}`);
+            assert.ok(seen <= 4, `seed ${seed}: no ${tile} is counted twice`);
+            assert.equal(counts.get(tile), 4 - seen, `seed ${seed}: ${tile}`);
           }
           assert.deepEqual(waitsLeft(view, counts), view.waits.map(tile => counts.get(tile)));
-          if (won && !robbed) rons++;
+          met.ron += Number(wins[0]?.by === 'discard'); met.drawn += Number(wins[0]?.by === 'self-draw');
+          met.ura += Number(wins.some(win => win.ura_indicators.length)); met.waiting += hands.filter(hand => hand.seat !== mine.seat).length;
           // Who paid, by the engine: as much as the win is worth.
           assert.deepEqual(match.winPayers.map(paid => paid.payers.reduce((sum, payer) => sum + payer.points, 0)), view.outcome.wins.map(entry => entry.payments.total));
           match.apply({ type: 'next' });
@@ -115,25 +124,24 @@ test('after a hand is over every tile in sight is counted once, the one it was w
       }
     } finally { match.dispose(); }
   }
-  assert.ok(rons > 5, `${rons} wins on a discard`);
+  assert.ok(met.ron > 5 && met.drawn > 2 && met.ura > 2 && met.waiting > 2, JSON.stringify(met));
 });
 
-test('a wait that another player won on counts the tile won on as seen, where the engine still has it unseen', () => {
-  // Played by Club, whose hands wait: in each of these games a hand ends by a
-  // ron on a tile the player was waiting on too.
-  let shared = 0;
+test('a finished hand\'s waits count what its end laid face up as seen, where the engine still has it unseen', () => {
+  // Played by Club, whose hands wait: in these games hands end by a ron on a
+  // tile the player was waiting on too, or lay such a tile open.
+  let shared = 0, fewer = 0;
   for (const seed of [1, 3, 4, 5]) {
     const match = new MatchSession(Game, seed, 'club', { formerClub: true });
     try {
       match.advance(false);
-      for (let step = 0; step < 60 && !match.over; step++) {
+      for (let step = 0; step < 250 && !match.over; step++) {
         const view = match.view, win = view.outcome?.wins[0];
         if (view.phase === 'over') {
-          if (win?.by === 'discard' && !/robs/.test(view.outcome.line) && view.waits.includes(win.winning_tile)) {
-            shared++;
-            assert.deepEqual(waitsLeft(view, unseenTileCounts(view)),
-              view.waits_left.map((left, index) => left - Number(view.waits[index] === win.winning_tile)), `seed ${seed}: ${win.winning_tile}`);
-          }
+          const hands = match.tenpaiHands, open = laidOpen(view, hands), left = waitsLeft(view, unseenTileCounts(view, hands));
+          assert.deepEqual(left, view.waits_left.map((unseen, index) => unseen - open.filter(tile => tile === view.waits[index]).length), `seed ${seed}: ${view.outcome.line}`);
+          shared += Number(win?.by === 'discard' && view.waits.includes(win.winning_tile));
+          fewer += Number(left.some((unseen, index) => unseen < view.waits_left[index] - Number(win?.by === 'discard' && view.waits[index] === win.winning_tile)));
           match.apply({ type: 'next' });
         } else {
           const pick = match.engine.agent_pick('club');
@@ -144,6 +152,41 @@ test('a wait that another player won on counts the tile won on as seen, where th
     } finally { match.dispose(); }
   }
   assert.ok(shared >= 4, `${shared} such hands`);
+  assert.ok(fewer >= 4, `${fewer} waits with a tile among the hands laid open or the ura indicators`);
+});
+
+test('a player who does not see the table is told each tile the others threw and each they drew, and nothing that is said elsewhere', () => {
+  const met = { thrown: 0, riichi: 0, offered: 0, drawn: 0 };
+  for (let seed = 1; seed <= 8; seed++) {
+    const match = new MatchSession(Game, seed, 'club', { formerClub: true });
+    try {
+      match.advance(false);
+      let heard = 0;
+      for (let step = 0; step < 300 && match.view.phase !== 'over'; step++) {
+        const { view, choices } = match, me = view.seats[0], lines = match.events.slice(heard), others = lines.filter(line => !line.startsWith(`${SEAT_NAMES[me.seat]} `));
+        heard = match.events.length;
+        // The tiles in the order thrown, a riichi's among them, by whose they are.
+        const thrown = others.filter(line => /discards|declares riichi/.test(line)).map(line => `${line.split(' ')[0]}: ${/ the (.*)$/.exec(line)[1]}.`);
+        const drawn = view.phase === 'act' && me.drawn ? [`You drew the ${tileWords(me.drawn)}.`] : [];
+        // A tile on offer is said by the call itself.
+        if (view.phase === 'call') { met.offered++; assert.ok(thrown.pop().endsWith(`: ${tileWords(view.pending_discard)}.`)); }
+        const news = tableNews(lines, view);
+        assert.equal(news, [...thrown, ...drawn].join(' '), `seed ${seed}, step ${step}`);
+        // A match opened again tells what came since the player's last move, not the whole hand.
+        if (lines.some(line => line.startsWith(`${SEAT_NAMES[me.seat]} `))) assert.equal(tableNews(match.events, view), news);
+        assert.doesNotMatch(news, /riichi|call|triplet|sequence/);
+        met.thrown += thrown.length; met.drawn += drawn.length; met.riichi += others.filter(line => /riichi/.test(line)).length;
+        const choice = choices.find(c => c.kind === 'pass') ?? choices.find(c => c.kind === 'discard' && c.tile === me.drawn) ?? choices.find(c => c.kind === 'discard') ?? choices[0];
+        match.apply({ type: 'choose', kind: choice.kind, tile: choice.tile ?? null });
+        match.advance(false);
+      }
+    } finally { match.dispose(); }
+  }
+  assert.ok(met.thrown > 200 && met.riichi > 2 && met.offered > 5 && met.drawn > 80, JSON.stringify(met));
+  // A quad that may be robbed is no discard: the one before it is still told.
+  const quad = { phase: 'call', pending_discard: '7z', pending_from: 'west', seats: [{ seat: 'south', melds: [], drawn: null },
+    { seat: 'west', melds: [{ kind: 'extended-kan', tiles: ['7z', '7z', '7z', '7z'] }] }] };
+  assert.equal(tableNews(['South discards the east wind', 'West discards the 9 bamboo', 'West extends a triplet of red dragon'], quad), 'West: 9 bamboo.');
 });
 
 test('a chii that a pon beat is not in the history, and the player is told whose pon it was', () => {
@@ -194,6 +237,7 @@ test("the line under a hand says how far it is from a wait in the same words in 
   for (const path of ['../src/lib/app/PlayerHand.svelte', '../src/lib/AgentWatch.svelte']) {
     const source = readFileSync(new URL(path, import.meta.url), 'utf8');
     assert.match(source, /\{shapeWords\(/, path);
+    assert.match(source, /handDistance\(view, discardHints, /, path);
     assert.doesNotMatch(source, /Complete tile shape|from a wait|Ready hand/, path);
   }
 });

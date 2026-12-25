@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { browserChecks, launchChrome, wordsContrast } from './browser-harness.mjs';
+import { browserChecks, launchChrome, ownPress, wordsContrast } from './browser-harness.mjs';
 import { MANIFEST } from '../src/lib/model-manifest.js';
 import { emptyPosition, parseTiles, PHYSICAL_KEY, recordDraw, withCount } from '../src/lib/physical-position.js';
 import { SAVE_KEY, SETTINGS_KEY } from '../src/lib/session.js';
@@ -110,6 +110,7 @@ try {
       if (await page.$('.screen, .failure')) break;
       const commands = await page.evaluate(key => JSON.parse(localStorage.getItem(key)).commands.length, SAVE_KEY);
       const call = await page.$('.call-options [data-choice=pass], .call-options [data-choice=ron], .call-options [data-choice=tsumo]');
+      await ownPress();
       await (call ?? await page.$('.hand button:not(:disabled)')).click();
       if (await page.$('.confirm-discard .primary')) await page.click('.confirm-discard .primary');
       await page.waitForFunction((key, count) => JSON.parse(localStorage.getItem(key)).commands.length > count, { timeout: 45000 }, SAVE_KEY, commands);

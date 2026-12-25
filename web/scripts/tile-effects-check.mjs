@@ -44,7 +44,7 @@ let browser, server;
 try {
   await mkdir(evidence, {recursive:true});
   await writeFile(resolve(temporary, 'index.html'), '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Tile effects regression</title></head><body><div id="app"></div><script type="module" src="./main.js"></script></body></html>');
-  await writeFile(resolve(temporary, 'main.js'), 'import { mount } from "svelte"; import Fixture from "./Fixture.svelte"; mount(Fixture, {target:document.getElementById("app")});');
+  await writeFile(resolve(temporary, 'main.js'), 'import { mount } from "svelte"; import Fixture from "./Fixture.svelte"; import { restShines } from "../src/lib/shine.js"; window.restShines = restShines; mount(Fixture, {target:document.getElementById("app")});');
   // A painted set for the tiles inside it, Matisse unless it names another,
   // whichever set the rest of the page shows.
   await writeFile(resolve(temporary, 'Painted.svelte'), '<script>import { setContext } from "svelte"; import { TILE_FACE_CONTEXT } from "../src/lib/tile-faces.js"; let { children, face = "matisse" } = $props(); setContext(TILE_FACE_CONTEXT, () => face);</script>{@render children()}');
@@ -130,6 +130,41 @@ let writtenShown = $state(false);
   await page.setViewport({width:1100,height:700,deviceScaleFactor:2});
   await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'no-preference'}]);
   await page.goto(`http://127.0.0.1:${server.address().port}/mahjong/`,{waitUntil:'networkidle0',timeout:15000});
+  // On a page of its own, whose shines no other case has frozen.
+  await check('where nothing happens every shine ends its pass, off the face, and rests, and a sign of life or a change of the page sets it going',async()=>{
+    const still=await browser.newPage();
+    try {
+      await still.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'no-preference'}]);
+      await still.goto(page.url(),{waitUntil:'networkidle0',timeout:15000});
+      const moving=()=>still.evaluate(()=>document.getAnimations().length);
+      const all=await still.$$eval('.foil,.haku-dragon-reveal',shines=>shines.length);
+      assert.equal(await moving(),all);
+      await still.evaluate(()=>{window.stopResting=window.restShines({after:300});});
+      const rested=()=>still.waitForFunction(()=>!document.getAnimations().length,{timeout:15000,polling:100});
+      // A pass takes five seconds, and none is cut off.
+      const about=Date.now();await rested();
+      const at=await still.$eval('#dora .face',el=>[getComputedStyle(el.querySelector('.foil')).backgroundPosition,getComputedStyle(el.querySelector('.haku-dragon-reveal')).maskPosition]);
+      assert.deepEqual(at.map(text=>Math.abs(parseFloat(text)-50)>=70),[true,true],`off the face: ${at}, after ${Date.now()-about} ms`);
+      const wakes=async(what,sign)=>{
+        await sign();
+        await still.waitForFunction(all=>document.getAnimations().filter(shine=>shine.playState==='running').length===all,{timeout:2000},all).catch(()=>assert.fail(`${what} set nothing going`));
+        await rested();assert.equal(await moving(),0);
+      };
+      await wakes('a movement of the pointer',()=>still.mouse.move(40,40));
+      await wakes('a change of the page',()=>still.evaluate(()=>{document.querySelector('h1').append('.');}));
+      // Each begins a pass anew, off the face, and still holds still while the card works.
+      const woken=await still.evaluate(async()=>{
+        const shines=document.getAnimations().length;dispatchEvent(new Event('scroll'));
+        const from=document.getAnimations().map(({currentTime})=>currentTime),frames=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+        await frames();document.documentElement.setAttribute('data-card-at-work','');await frames();
+        const held=document.getAnimations().map(({playState})=>playState);document.documentElement.removeAttribute('data-card-at-work');await frames();
+        return {shines,from,held:[...new Set(held)],on:[...new Set(document.getAnimations().map(({playState})=>playState))]};
+      });
+      assert.equal(woken.from.length,all);assert.ok(woken.from.every(at=>at<200),`each from the start of a pass: ${woken.from}`);
+      assert.deepEqual([woken.shines,woken.held,woken.on],[0,['paused'],['running']]);
+      await still.evaluate(()=>window.stopResting());
+    } finally { await still.close(); }
+  });
   const freeze = time=>page.evaluate(t=>{for(const animation of document.getAnimations()){animation.pause();animation.currentTime=t;}},time);
   await check('approved artwork loads from the project-scoped hashed URL',async()=>{
     const asset = await page.$eval('#dora .haku-dragon-reveal',async el=>{

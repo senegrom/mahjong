@@ -425,9 +425,11 @@ export class MatchSession {
    * the engine as it still stands, since nothing moves it while the match is
    * busy, and not at all once the match is closed. A reach a save stopped
    * between its two moves is asked its tile of the engine's pending reach,
-   * whose mask opens only tiles, so no rule is asked and the riichi stands. */
+   * whose mask opens only tiles, so no rule is asked and the riichi stands. An
+   * only move, as nearly every one of an opponent in riichi is, is played
+   * without a question, which kept the player waiting for nothing. */
   async trainedMove() {
-    return (await decide(this.ai, opponentTable(this.engine), this.abort.signal)).moves;
+    return (await decide(this.ai, opponentTable(this.engine), this.abort.signal, { skipForced: true })).moves;
   }
 
   choose(choice) { return this.run({ type: 'choose', kind: choice.kind, tile: choice.tile ?? null }); }

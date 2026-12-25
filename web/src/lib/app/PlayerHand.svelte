@@ -4,7 +4,7 @@
   import HandTile from '../HandTile.svelte';
   import Discards from '../Discards.svelte';
   import Melds from '../Melds.svelte';
-  import { heldSafeCount, analyzeDiscards, points, shapeWords, unseenTileCounts, waitsLeft } from '../ui.js';
+  import { heldSafeCount, analyzeDiscards, handDistance, isFuriten, points, shapeWords, unseenTileCounts, waitsLeft } from '../ui.js';
   import { tileWords, SEAT_NAMES as NAMES } from '../tiles.js';
 
   // Selection and keyboard focus stay owned by App across turn changes.
@@ -18,7 +18,7 @@
   let {
     view, engine, closed, hints, busy, blocked, discardChoices, confirmDiscards, picked, selected,
     canDiscard, selectTile, syncHandFocus, handElement = $bindable(null), controls = null,
-    handLabel = 'your tiles', listed = false, note = '', tags = null, keys = false, touch = false,
+    handLabel = 'your tiles', listed = false, note = '', tags = null, keys = false, touch = false, tenpaiHands = [],
   }: PlayerHandProps = $props();
   let me = $derived(view?.seats[0]);
   let handTiles = $derived(me ? [...me.hand, ...(me.drawn ? [me.drawn] : [])] : []);
@@ -34,7 +34,8 @@
     ? analyzeDiscards(engine, discardChoices) : new Map());
   let discardHint = $derived(previewTile ? discardHints.get(previewTile) ?? null : null);
   let displayWaits = $derived(discardHint?.waits ?? view?.waits ?? []);
-  let remainingByTile = $derived(hints && view ? unseenTileCounts(view) : new Map());
+  let distance = $derived(handDistance(view, discardHints, discardHint));
+  let remainingByTile = $derived(hints && view ? unseenTileCounts(view, tenpaiHands) : new Map());
   let displayLeft = $derived(discardHint?.waits_left ?? waitsLeft(view, remainingByTile));
   // A hand of fourteen that some discard leaves waiting: how to see the
   // waits without throwing a tile. A press throws one unless Select before
@@ -48,7 +49,7 @@
   let again = $derived(confirmDiscards && myTurn && selected !== null && previewTile
     ? `${touch ? 'Tap' : 'Press'} again to discard ${tileWords(previewTile)}` : '');
   // Marked for as long as it lasts, and said once as it begins.
-  let furiten = $derived(hints && view?.furiten && view.phase !== 'over');
+  let furiten = $derived(hints && view && view.phase !== 'over' && isFuriten(view));
 </script>
 
 <section class="mine" class:turn={myTurn} class:listed class:over={view.phase === 'over'} aria-label="your seat">
@@ -68,11 +69,11 @@
           {#each displayWaits as wait, index (index)}
             <span class="wait"><Tile tile={wait} size="tiny" dora={shownDora.includes(wait)} /><span class="remaining" class:none={displayLeft[index] === 0} role="img" aria-label="{displayLeft[index]} unseen">{displayLeft[index]}</span></span>
           {/each}
-        {:else if (discardHint?.shanten ?? view.shanten) === 0}
+        {:else if distance === 0}
           {readyWords}
         {:else}
           {#if discardHint}{again || `After discarding ${tileWords(previewTile)}`}: {/if}
-          {shapeWords(discardHint?.shanten ?? view.shanten)}
+          {shapeWords(distance)}
         {/if}
       </span>
     {:else if again}<span class="hint">{again}</span>
@@ -132,13 +133,16 @@
     .mine { padding: 8px; gap: 4px; }
     .mine header { font-size: .8rem; }
     .hint { margin-left: 0; font-size: .75rem; }
-    .hand { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 6px; padding: 6px 3px; }
+    /* A selected tile rises six pixels, and its ring three more: under the
+       numbers of the row above. The foot gives those four pixels back, for
+       the turn's line to stay on the smallest phone's screen. */
+    .hand { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 10px 6px; padding: 6px 3px 2px; }
     .hand :global(button.tile) { width: 100%; min-height: 44px; }
   }
   @media (min-width: 640px) and (max-height: 500.98px) and (orientation: landscape) {
     .mine { padding: 6px 8px; gap: 4px; }
     .mine header { font-size: .8rem; }
-    .hand { display: grid; grid-template-columns: repeat(7,minmax(0,44px)); gap: 5px; padding: 6px 3px; }
+    .hand { display: grid; grid-template-columns: repeat(7,minmax(0,44px)); gap: 10px 5px; padding: 6px 3px; }
     .own-discards .caption { font-size: .62rem; }
     .hand :global(button.tile) { width: 100%; min-height: 44px; }
     .hint { margin-left: 0; }

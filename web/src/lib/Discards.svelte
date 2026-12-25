@@ -35,15 +35,20 @@
 
 <style>
   .pool {
-    display: grid;
-    grid-template-columns: repeat(6, max-content);
-    align-items: end;
-    gap: 2px;
-    justify-content: start;
-    align-content: start;
+    /* How wide a tile is drawn here (Tile), and the gap between two. */
+    --wide: calc(var(--tile-width) * 0.62);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    align-content: flex-start;
+    gap: 2px var(--pool-gap, 2px);
+    /* Six to a row, a riichi's tile among them, which lies a third wider: a
+       seventh never fits, and no row is as wide as another needs, which left
+       a hole in it. The pixel to spare is for a browser that rounds. */
+    max-width: calc(var(--wide) * 19 / 3 + 5 * var(--pool-gap, 2px) + 1px);
     /* The player's own row sits directly above their hand, so it grows
        rather than reserving space that would push the hand down. */
-    min-height: calc(var(--tile-width) * 0.62 * 1.35);
+    min-height: calc(var(--wide) * 1.35);
   }
 
   /* Keep the caption visible, without reserving a blank row before any discard. */
@@ -60,15 +65,15 @@
   }
 
   .compact {
-    grid-template-columns: repeat(6, max-content);
-    min-height: calc(var(--tile-width) * 0.5 * 1.35 * 3);
+    --wide: calc(var(--tile-width) * 0.5);
+    min-height: calc(var(--wide) * 1.35 * 3);
   }
 
   /* Down a phone the seats are stacked, so reserved space costs scrolling
      rather than steadiness. The rows grow as the discards come. */
   @media (max-width: 760.98px) {
     .compact {
-      min-height: calc(var(--tile-width) * 0.5 * 1.35);
+      min-height: calc(var(--wide) * 1.35);
     }
   }
 </style>

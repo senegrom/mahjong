@@ -47,6 +47,22 @@ export async function launchChrome({ args = [], card = false, ...options } = {})
   }
 }
 
+/** Waits until a press where the last one was is a press of its own. Play
+ * lets go of one that comes within a double tap's time, whatever its count
+ * (followsPress, ui.js), and a loop of moves against Club is quicker. */
+export const ownPress = () => new Promise(done => setTimeout(done, 400));
+
+/** The row the chosen tile of a hand stands in, from 0, and how many of the
+ * hand's numbers its ring lies over once it has risen toward the row above. */
+export const underRing = (page, hand) => page.evaluate(async hand => {
+  const element = document.querySelector(hand), chosen = element.querySelector('.tile.selected'), foot = held => Math.round(held.getBoundingClientRect().bottom);
+  while (element.getAnimations({ subtree: true }).some(motion => motion instanceof CSSTransition)) await new Promise(done => requestAnimationFrame(done));
+  const box = chosen.getBoundingClientRect(), top = box.top - parseFloat(getComputedStyle(chosen).getPropertyValue('--ring-width'));
+  const rows = [...new Set([...element.querySelectorAll('.hand-tile')].map(foot))].sort((a, b) => a - b);
+  return { row: rows.indexOf(foot(chosen.closest('.hand-tile'))), numbers: [...element.querySelectorAll('.copy-count')].map(count => count.getBoundingClientRect())
+    .filter(at => at.bottom > top && at.top < box.bottom && at.right > box.left && at.left < box.right).length };
+}, hand);
+
 /** Opens a <details> by pressing its summary, then waits for its toggle
  * event and two frames, so that a press inside it lands where it is aimed.
  * The settings lay an opened panel out where it stands first, and move it
@@ -70,7 +86,8 @@ export async function openPanel(page, summary) {
  * moves the page (ScoreScreen). Counted in the page, for a slow machine to
  * come to the same moment as a fast one. */
 export const atRest = page => page.evaluate(async () => {
-  const easing = () => document.getAnimations().some(motion => motion instanceof CSSTransition);
+  // A finished one stays listed for good where a closed <details> hides it.
+  const easing = () => document.getAnimations().some(motion => motion instanceof CSSTransition && motion.playState !== 'finished');
   for (let still = 0; still < 4; still = easing() ? 0 : still + 1) await new Promise(requestAnimationFrame);
 });
 

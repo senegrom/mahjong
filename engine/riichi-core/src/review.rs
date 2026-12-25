@@ -201,10 +201,13 @@ fn danger_of(hand: &Hand, seat: Wind, tile: Tile) -> Danger {
 fn after(hand: &Hand, seat: Wind, action: Action) -> (i32, u32) {
     let player = &hand.players[seat.index()];
     let mut left = player.hand;
+    // A quad's tiles stay the player's own, a tile thrown does not.
+    let mut own = player.visible_to_self();
     let mut called = player.melds.len();
     match action {
         Action::Discard(tile) | Action::Riichi(tile) => {
             left.remove(tile);
+            own.remove(tile);
         }
         Action::ConcealedKan(tile) => {
             for _ in 0..4 {
@@ -221,10 +224,10 @@ fn after(hand: &Hand, seat: Wind, action: Action) -> (i32, u32) {
     // What is left of each tile is what could still come, counted as the
     // heuristic player and the observation count it.
     let seen = hand.seen_by(seat);
-    let distance = shanten::shanten(&left, called);
-    let acceptance: u32 = shanten::acceptance(&left, called, &seen)
+    let (distance, closer) = shanten::outlook(&left, called, &own, &seen);
+    let acceptance: u32 = closer
         .into_iter()
-        .map(|(tile, _)| (crate::tile::COPIES as i32 - seen.count(tile) as i32).max(0) as u32)
+        .map(|tile| (crate::tile::COPIES as i32 - seen.count(tile) as i32).max(0) as u32)
         .sum();
     (distance, acceptance)
 }
@@ -438,6 +441,35 @@ mod tests {
         dealt.phase = Phase::Act;
         dealt.turn = Wind::East;
         dealt
+    }
+
+    /// Throwing the 9 bamboo leaves only a fifth 1 characters to complete the
+    /// hand, which waits for nothing (EMA section 3.3.8): the note says it is
+    /// one tile from waiting, and what would bring it there. Letting a 1
+    /// characters go waits on the 9 bamboo.
+    #[test]
+    fn a_hand_left_waiting_for_nothing_is_not_called_waiting() {
+        let hand = east_to_act("1111m234567p345s9s", "9s");
+        let [one, nine]: [Tile; 2] = ["1m", "9s"].map(|tile| tile.parse().unwrap());
+        let note = judge(&hand, Action::Discard(nine), &mut Bot::new(1));
+        assert_eq!(discarded(note.advised), Some(one));
+        assert_eq!((note.shanten_played, note.shanten_advised), (1, 0));
+        // Every tile out of sight, for all four 1 characters are held.
+        assert_eq!(
+            note.acceptance_played,
+            hand.unseen_by(Wind::East).len() as u32
+        );
+        let left = 3 - hand
+            .wall
+            .dora_indicators()
+            .iter()
+            .filter(|tile| **tile == nine)
+            .count();
+        assert_eq!(note.acceptance_advised, left as u32);
+        assert_eq!(note.reason, Reason::Shape);
+        // The quad of them is the player's own too: the hand then waits.
+        let quad = after(&hand, Wind::East, Action::ConcealedKan(one));
+        assert_eq!(quad, (0, left as u32));
     }
 
     /// A self-draw passed up is named as the win it was, whatever was done

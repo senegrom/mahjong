@@ -88,4 +88,7 @@ test('sequence layout handles claims on every position and leaves concealed quad
  assert.equal(meldLayout({kind:'pon',from:'across',claimed_tile:'7z',tiles:['7z','7z','7z']}).turned,1);
  assert.equal(meldLayout({kind:'claimed-kan',from:'right',claimed_tile:'2s',tiles:['2s','2s','2s','2s']}).turned,3);
  assert.deepEqual(meldLayout({kind:'chii',from:'left',tiles:['5m','4m','6m']}),{tiles:['5m','4m','6m'],turned:0});
+ // A quad added to a triplet turns the tile laid beside the triplet's too, which tells it from a claimed one (EMA 3.3.6).
+ for(const [from,turned,added] of [['left',0,1],['across',1,2],['right',3,2]])
+  assert.deepEqual(meldLayout({kind:'extended-kan',from,claimed_tile:'2s',tiles:['2s','2s','2s','2s']}),{tiles:['2s','2s','2s','2s'],turned,added});
 });

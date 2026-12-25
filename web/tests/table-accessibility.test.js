@@ -77,7 +77,7 @@ test('one thing has one name in every mode: minipoints, riichi bets, and each mo
   }
   const settings = words['app/AppSettings'];
   for (const [mode, heading] of [['AgentWatch', 'Agent watch'], ['GuidedPlay', 'Guided physical game'], ['PhysicalPlay', 'Physical agent play']]) {
-    assert.match(await readFile(new URL(`${mode}.svelte`, root), 'utf8'), new RegExp(`<h2>${heading}</h2>`));
+    assert.match(await readFile(new URL(`${mode}.svelte`, root), 'utf8'), new RegExp(`<h2[^>]*>${heading}</h2>`));
     assert.ok(settings.includes(heading), `and the menu of modes says ${heading}`);
   }
 });
@@ -97,7 +97,7 @@ test('labelled containers carry a role, so screen readers read their names', asy
   assert.match(dealer, /<span class="dealer-badge[^"]*">Dealer<\/span>/);
   assert.match(dealer, /role="img" aria-label="Club opponent"/);
   assert.match(await html('HandTile.svelte', { tile: '1m', remaining: 2, showRemaining: true }),
-    /class="copy-count[^"]*" role="img"[^>]*aria-label="2 unseen 1 characters remain"/);
+    /<span class="copy-count[^"]*" role="img" aria-label="2 unseen 1 characters remain"><span title="2 unseen 1 characters remain"[^>]*>2<\/span><\/span>/);
   assert.equal(meldWords({ kind: 'concealed-kan', tiles: ['7z', '7z', '7z', '7z'] }), 'Concealed kan of red dragon');
 });
 
@@ -107,6 +107,12 @@ test('an open kan is named as one, whichever table it is on', async () => {
   assert.match(melds, /role="group" aria-label="Open kan of 5 bamboo"/);
   assert.equal(meldWords({ kind: 'kan', tiles: ['5s', '5s', '5s', '5s'] }), 'Open kan of 5 bamboo');
   assert.equal(meldWords({ kind: 'extended-kan', tiles: ['5s', '5s', '5s', '5s'] }), 'Added kan of 5 bamboo');
+  // To the eye the two are told apart by the tiles lying sideways: the claimed one, and beside it the one added.
+  const lying = async kind => [...(await html('Melds.svelte', { melds: [{ kind, tiles: ['5s', '5s', '5s', '5s'], from: 'right', claimed_tile: '5s' }] }))
+    .matchAll(/<span class="tile ([^"]*)"/g)].map(([, classes]) => classes.split(/\s+/).includes('rotated'));
+  assert.deepEqual(await lying('claimed-kan'), [false, false, false, true]);
+  assert.deepEqual(await lying('extended-kan'), [false, false, true, true]);
+  assert.deepEqual(await lying('concealed-kan'), [false, false, false, false]);
 });
 
 test('riichi, calls, an offered discard and a selection are said by regions already in the page', async () => {
@@ -115,9 +121,10 @@ test('riichi, calls, an offered discard and a selection are said by regions alre
   // rendered, empty, before there is anything to say.
   const said = markup => [...markup.matchAll(/<(?:span|p) class="visually-hidden[^"]*" role="status">([^<]*)<\/(?:span|p)>/g)]
     .map(match => match[1]);
-  assert.deepEqual(said(await html('Seat.svelte', { seat: seat('south', 1) })), ['']);
+  // A seat has one for riichi, which lasts, and one for calls, which go again.
+  assert.deepEqual(said(await html('Seat.svelte', { seat: seat('south', 1) })), ['', '']);
   const riichi = await html('Seat.svelte', { seat: seat('south', 1, { riichi: true }) });
-  assert.deepEqual(said(riichi), ['South declared riichi']);
+  assert.deepEqual(said(riichi), ['South declared riichi', '']);
   // The badge is for the eye; the region says the same and names the seat.
   assert.match(riichi, /<span class="called[^"]*" aria-hidden="true">Riichi<\/span>/);
 
@@ -265,9 +272,28 @@ test('the table inspection names each opponent once: position, wind, score', asy
   assert.match(body, /class="indicators[^"]*" role="group" aria-label="dora indicators"/);
 });
 
-// Every displayed tile in some markup: its classes, its accessible name and its hover text.
-const shownTiles = markup => [...markup.matchAll(/<span class="(tile [^"]*)"[^>]*aria-label="([^"]*)" title="([^"]*)"/g)]
-  .map(([, classes, label, title]) => ({ classes: classes.split(/\s+/), label, title }));
+test('one of something is written as one, and the honba\'s points as points are everywhere', async () => {
+  const view = extra => ({ round: 'east', kyoku: 1, wall: 70, counters: 0, riichi_sticks: 0, dora_indicators: ['1z'], dora_types: [], outcome: null,
+    seats: [seat('east', 0), seat('south', 1, extra?.south), seat('west', 2), seat('north', 3)], ...extra });
+  const centre = async extra => {
+    const body = await html('app/MatchTable.svelte', { view: view(extra), hints: true, thinking: false, pendingOpponent: null });
+    return [text(/<div class="wall[^"]*">([^]*?)<\/div>/.exec(body)[1]), text(/<div class="table-extras[^"]*">([^]*?)<\/div>/.exec(body)?.[1] ?? '')];
+  };
+  assert.deepEqual(await centre({}), ['70 tiles left', '']);
+  assert.deepEqual(await centre({ wall: 1, riichi_sticks: 1, counters: 4 }), ['1 tile left', '4 honba (+1,200) 1 riichi bet']);
+  assert.deepEqual(await centre({ wall: 0, riichi_sticks: 2, counters: 1 }), ['0 tiles left', '1 honba (+300) 2 riichi bets']);
+  // Four sets called, one tile held.
+  assert.match(await html('Seat.svelte', { seat: seat('south', 1, { hand_size: 1 }) }), /aria-label="1 tile in hand"/);
+  // Watch counts the same things, a playing game its own.
+  const watch = await readFile(new URL('../src/lib/AgentWatch.svelte', import.meta.url), 'utf8');
+  for (const word of ['tile', 'riichi bet', 'event']) assert.match(watch, new RegExp(`\\{(view\\.wall|view\\.riichi_sticks|log\\.length)\\} ${word}\\{\\1 === 1 \\? '' : 's'\\}`), word);
+  assert.match(watch, /table\{#if watch\}\{' '\}· following/, 'a space before the dot');
+});
+
+// Every displayed tile in some markup: its classes, its accessible name and its hover text, which is on the face inside it:
+// on the tile itself it was its description too, and a screen reader said each twice.
+const shownTiles = markup => [...markup.matchAll(/<span class="(tile [^"]*)"([^>]*)aria-label="([^"]*)"([^>]*)>(?:<!--[^>]*-->)*<span class="face[^"]*" title="([^"]*)"/g)]
+  .map(([, classes, before, label, after, title]) => { assert.doesNotMatch(before + after, /title=/); return { classes: classes.split(/\s+/), label, title }; });
 const marks = tile => ['from-draw', 'claimed'].filter(name => tile.classes.includes(name));
 
 test('discard rows mark tiles thrown from the draw and claimed tiles, to the eye and by name', async () => {
@@ -377,7 +403,7 @@ test("a review's words over a tile are said after its name, and a line is kept f
   // Trained AI's word is in its colour; the player's in the tiles'.
   assert.match(tag(both)[1], /<b class="[^"]*\bai\b[^"]*">AI<\/b>/);
   assert.doesNotMatch(tag(both)[1], /<b class="[^"]*\bai\b[^"]*">You<\/b>/);
-  assert.match(both, /title="8 bamboo, selected, your move, Trained AI's choice" aria-label="8 bamboo, selected, your move, Trained AI's choice"/);
+  assert.match(both, /<button [^>]*aria-label="8 bamboo, selected, your move, Trained AI's choice"[^>]*>(?:<!--[^>]*-->)*<span class="face[^"]*" title="8 bamboo, selected, your move, Trained AI's choice"/);
   assert.match(await html('HandTile.svelte', { tile: '3p', tag: ['Now'] }), /aria-label="3 circles, your pick"/);
   // An untagged tile of the hand keeps the line, empty; play's tiles have none.
   assert.equal(text(tag(await html('HandTile.svelte', { tile: '3p', tag: [] }))?.[1] ?? 'none'), '');
@@ -397,6 +423,25 @@ async function tileGuide() {
     onconfirmationchange() {}, onshortcutschange() {} });
   return settings.slice(settings.indexOf('class="guide'));
 }
+
+test('a browser that translates the page leaves the game its words, which change, and may translate the guide, whose words never do', async () => {
+  // A translator takes the words' own nodes out of the page, and what Svelte writes into them later is never seen.
+  const elements = async name => {
+    const found = [], visit = node => {
+      if (!node || typeof node !== 'object') return;
+      if (Array.isArray(node.attributes)) found.push({ node, given: Object.fromEntries(node.attributes.filter(({ type }) => type === 'Attribute').map(({ name, value }) => [name, value[0]?.data])) });
+      for (const [key, value] of Object.entries(node)) if (key !== 'parent') visit(value);
+    };
+    visit(parse(await readFile(new URL(`../src/${name}`, import.meta.url), 'utf8'), { modern: true }).fragment);
+    return found;
+  };
+  const main = (await elements('App.svelte')).find(({ node }) => node.name === 'main');
+  assert.deepEqual([main.given.translate, main.given.lang], ['no', 'en']);
+  const files = (await readdir(new URL('../src/', import.meta.url), { recursive: true })).filter(name => name.endsWith('.svelte')).map(name => name.replaceAll('\\', '/'));
+  const open = (await Promise.all(files.map(async name => (await elements(name)).filter(({ given }) => given.translate === 'yes').map(({ node, given }) => ({ name, node, given }))))).flat();
+  assert.deepEqual(open.map(({ name, given }) => [name, given.class]), [['lib/app/AppSettings.svelte', 'guide']]);
+  assert.doesNotMatch(JSON.stringify(open[0].node.fragment, (key, value) => (key === 'parent' ? undefined : value)), /"type":"(?:ExpressionTag|IfBlock|EachBlock|RenderTag|HtmlTag|Component)"/);
+});
 
 test("the tile guide says what Trained AI's percentages are: how strongly it prefers a move, not a chance of winning, and that riichi and its discard are weighed separately", async () => {
   // The preference line's title says both as well, but a title shows only
@@ -541,6 +586,9 @@ test('the result headline says what the hand is worth, to the eye and by name', 
   ]) {
     const shown = hero(await sheet(ended([win], 'A win')));
     assert.equal(shown.value, value, win.payment);
+    // The tile won on, which a frame and a gap mark to the eye, is named so.
+    assert.deepEqual([...(await sheet(ended([{ ...win, hand: ['5p', '6p'] }], 'A win'))).matchAll(/aria-label="([56] circles[^"]*)"/g)].map(([, name]) => name),
+      ['5 circles', '6 circles', '5 circles, the winning tile']);
     assert.equal(shown.label, `${win.seat === 'east' ? 'East' : 'South'} ${win.by === 'self-draw' ? 'Tsumo' : 'Ron'}, mangan, ${value}`);
   }
 });
@@ -689,6 +737,18 @@ test("play's table turns up the hands laid open at a draw and keeps the others f
   const played = await table(openHands(view, []));
   assert.deepEqual(racks(played), []);
   assert.deepEqual(down(played), [10, 13, 13]);
+});
+
+test('the numbers under the hand and beside its waits count the hands laid open at a draw', async () => {
+  const view = { phase: 'over', round: 'east', kyoku: 1, wall: 0, counters: 0, riichi_sticks: 0, dora_indicators: ['1z'], dora_types: [], dora: [], safe: [],
+    shanten: 0, waits: ['2p', '5p'], waits_left: [4, 3], furiten: false, pending_discard: null, pending_from: null, outcome: { kind: 'draw', wins: [], tenpai: ['east', 'west'] },
+    seats: [seat('east', 0, { hand: ['1s', '9m', '5p'], drawn: null }), seat('south', 1), seat('west', 2), seat('north', 3)] };
+  const numbers = async tenpaiHands => [...(await html('app/PlayerHand.svelte', { view, engine: null, closed: false, hints: true, busy: false, blocked: false,
+    discardChoices: [], confirmDiscards: false, picked: null, selected: null, canDiscard: () => false, selectTile() {}, syncHandFocus() {}, tenpaiHands }))
+    .matchAll(/aria-label="(\d) unseen/g)].map(match => Number(match[1]));
+  // The waits first, then the hand. West lays three 1 bamboo and two 9 characters open; the first of the hands is the player's own.
+  assert.deepEqual(await numbers([]), [4, 3, 3, 3, 3]);
+  assert.deepEqual(await numbers([shown[0], { ...shown[1], hand: [...shown[1].hand, '5p'] }]), [4, 2, 0, 1, 2]);
 });
 
 test("once another window has taken the match on, the result's and the standings' buttons cannot be pressed, and each set's own line says to reload", async () => {

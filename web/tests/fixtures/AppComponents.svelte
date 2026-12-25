@@ -34,7 +34,12 @@
   // one in a review.
   const chii: MeldView = { kind: 'chii', tiles: ['3p', '4p', '5p'], from: 'north', claimed_tile: '3p' };
   let opponentMelds = $state<MeldView[]>([]);
-  let opponent = $derived<SeatView>({ seat: 'south', player: 1, score: 25000, turn: false, riichi: false, hand: [], drawn: null,
+  // Whether they are in riichi, in which they declare a quad, and which hand
+  // is being played.
+  const quad: MeldView = { kind: 'concealed-kan', tiles: ['1p', '1p', '1p', '1p'], from: 'self', claimed_tile: null };
+  const pon: MeldView = { kind: 'pon', tiles: ['5z', '5z', '5z'], from: 'east', claimed_tile: '5z' };
+  let riichi = $state(false), deal = $state('first');
+  let opponent = $derived<SeatView>({ seat: 'south', player: 1, score: 25000, turn: false, riichi, hand: [], drawn: null,
     discards: [], melds: opponentMelds });
   // The game review's filter over counts that grow as a review going on
   // flags another decision.
@@ -67,10 +72,15 @@
     pendingOpponent={null} myTurn={true} {confirmDiscards} {shortcuts} touch={false}
     selectedTile={selected === null ? null : ['1m', '2m', '3m'][selected]} callChoices={[{ kind: 'riichi', tile: '1m' }]}
     choose={choice => { callbacks.push(choice.kind); }} discard={tile => callbacks.push(`discard:${tile}`)} oncancel={() => selected = null} />
-  <div data-fixture-seat="play"><Seat seat={{ ...opponent, hand_size: 10 }} /></div>
+  <div data-fixture-seat="play"><Seat seat={{ ...opponent, hand_size: 10 }} {deal} /></div>
   <div data-fixture-seat="review"><Seat seat={{ ...opponent, hand_size: 10 }} review /></div>
   <button type="button" data-fixture-call onclick={() => opponentMelds = [chii]}>Call a chii</button>
   <button type="button" data-fixture-uncall onclick={() => opponentMelds = []}>Step back before the chii</button>
+  <button type="button" data-fixture-riichi onclick={() => riichi = true}>Declare riichi</button>
+  <button type="button" data-fixture-quad onclick={() => opponentMelds = [quad]}>Declare a quad</button>
+  <button type="button" data-fixture-deal onclick={() => { deal = `${deal} next`; riichi = false; opponentMelds = [{ ...chii }]; }}>Deal another hand with a chii in it</button>
+  <button type="button" data-fixture-pon onclick={() => opponentMelds = [...opponentMelds, { ...pon }]}>Call a pon</button>
+  <button type="button" data-fixture-both onclick={() => opponentMelds = [...opponentMelds, { ...chii }, { ...pon }]}>Call a chii and a pon at once</button>
   <div data-fixture-filter><DecisionFilter bind:value={filter} counts={filterCounts} complete={filterComplete} over={true}
     label="Which decisions to step through" /></div>
   <button type="button" data-fixture-flag onclick={() => filterCounts = { ...filterCounts, flagged: filterCounts.flagged + 1, differed: filterCounts.differed + 1 }}>Flag another decision</button>

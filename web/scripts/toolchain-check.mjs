@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer, preview } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
-import { browserChecks, launchChrome } from './browser-harness.mjs';
+import { browserChecks, launchChrome, ownPress } from './browser-harness.mjs';
 import init, { Game } from '../src/wasm/riichi.js';
 import { MatchSession, SAVE_KEY, SETTINGS_KEY } from '../src/lib/session.js';
 
@@ -46,6 +46,7 @@ async function play(page, url, mode) {
     const before = await saved(page);
     if (JSON.parse(before.state)[0].phase === 'over') break;
     const call = await page.$('.call-options button[data-choice="ron"], .call-options button[data-choice="tsumo"], .call-options button[data-choice="pass"]');
+    await ownPress();
     if (call) await call.click();
     else { await page.click('.hand button:not(:disabled)'); await page.click('.confirm-discard .primary'); }
     await page.waitForFunction((key, count) => JSON.parse(localStorage.getItem(key)).commands.length > count, {}, SAVE_KEY, before.commands.length);

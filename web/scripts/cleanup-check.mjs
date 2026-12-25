@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { browserChecks, launchChrome, openPanel } from './browser-harness.mjs';
+import { browserChecks, launchChrome, openPanel, ownPress } from './browser-harness.mjs';
 import { createFixtureHandler } from './static-fixture-server.mjs';
 import { emptyPosition, parseTiles, recordChoice } from '../src/lib/physical-position.js';
 import { emptyGuided, editGuided, guidedEvent, GUIDED_FORMAT } from '../src/lib/guided-game.js';
@@ -39,6 +39,7 @@ async function pageAt(context, mode = 'play', game = null) {
     for (let step = 0; step < 10; step++) {
       await page.waitForSelector('.hand button:not(:disabled), .call-options button:not(:disabled)');
       if (await page.$('.hand button:not(:disabled)')) break;
+      await ownPress();
       await page.click('.call-options button[data-choice="pass"]:not(:disabled)');
     }
     await page.waitForSelector('.hand button:not(:disabled)');

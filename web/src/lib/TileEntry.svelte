@@ -22,7 +22,7 @@
     try {
       if (onadd) { for (const tile of values) onadd(tile, press); }
       else {
-        if (tiles.length + values.length > limit) throw new Error(`At most ${limit} tiles here`);
+        if (tiles.length + values.length > limit) throw new Error(`At most ${limit} tile${limit === 1 ? '' : 's'} here`);
         if (onchange([...tiles, ...values]) === false) return;
       }
       text = '';

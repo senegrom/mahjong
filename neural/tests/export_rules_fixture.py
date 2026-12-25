@@ -15,8 +15,8 @@ that, and silent-last outermost,
         late_rules.Account("silent-last"))
 
 and plays its move through `zoo.choose_in_mortal_space(..., preview_reach=True)`,
-greedy, with `skip_forced` off, as the page's opponents and adviser ask, and
-on, as both its reviews ask. Each case keeps our move, the page's moves in
+greedy, with `skip_forced` off, as the page's adviser asks, and on, as its
+opponents and both its reviews ask. Each case keeps our move, the page's moves in
 Mortal's space, the rules that fired, in order, or the rule that refused codes
 no legal move can have, and the questions the page must ask, the renamed
 game's only where the plain answer hesitates.

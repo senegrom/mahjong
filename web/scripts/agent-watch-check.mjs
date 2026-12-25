@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { atRest, browserChecks, launchChrome, openPanel } from './browser-harness.mjs';
+import { atRest, browserChecks, launchChrome, openPanel, underRing } from './browser-harness.mjs';
 import init, { Game } from '../src/wasm/riichi.js';
 import { WatchSession } from '../src/lib/watch-session.js';
 import { SETTINGS_KEY } from '../src/lib/session.js';
@@ -162,7 +162,7 @@ const pressNext = (page, count) => page.evaluate(async (count, ready) => {
 function caughtUp(page, watch) {
   const view = watch.match.view;
   return page.waitForFunction(({ wall, discards, over }) =>
-    document.querySelector('.watch-round span')?.textContent.startsWith(`${wall} tiles left`)
+    document.querySelector('.watch-round span')?.textContent.startsWith(`${wall} tile${wall === 1 ? '' : 's'} left`)
       && document.querySelectorAll('.watch-table .pool .tile').length === discards
       && Boolean(document.querySelector(over ? '.agent-watch .screen' : '.weight-row.best .choice-action:not(:disabled)')),
   {}, { wall: view.wall, discards: view.seats.reduce((sum, seat) => sum + seat.discards.length, 0), over: view.phase === 'over' });
@@ -317,6 +317,12 @@ try {
     } finally { watch.dispose(); }
   });
 
+  await check('on a phone the advised tile of the second row covers no number of the first', async () => {
+    const page = await open(11, 390);
+    assert.deepEqual(await underRing(page, '.followed .hand'), { row: 1, numbers: 0 });
+    assert.deepEqual(page.problems, []);
+  });
+
   await check('watch saves its game from East 1 once a hand is over, and never the hand being played', async () => {
     const watch = new WatchSession(Game, 23, ['club', 'club', 'club', 'club'], { evaluate: builtin });
     try {
@@ -380,7 +386,7 @@ try {
         assert.deepEqual(await words('.watch-said'), [over ? '' : 'Paused before the followed agent’s next choice.'], where);
         const bets = view.riichi_sticks;
         assert.deepEqual(await words('.watch-round > *'), [`${names[view.round]} ${view.kyoku}`,
-          `${view.wall} tiles left · ${view.counters} honba · ${bets} riichi bet${bets === 1 ? '' : 's'}`, 'Dora indicators'], where);
+          `${view.wall} tile${view.wall === 1 ? '' : 's'} left · ${view.counters} honba · ${bets} riichi bet${bets === 1 ? '' : 's'}`, 'Dora indicators'], where);
         assert.equal(await page.$eval('.watch-round', el => getComputedStyle(el).textTransform), 'none');
         const offered = !over && view.phase === 'call';
         assert.deepEqual(await words('.agent-watch .offered'), offered ? [`${names[view.pending_from]} discarded the ${tileWords(view.pending_discard)}`] : [], where);
@@ -424,6 +430,11 @@ try {
       assert.deepEqual(await page.$$eval('.agent-watch [data-open-hand]', els => els.map(el => ({ name: el.querySelector('h3').textContent,
         hand: [...el.querySelector('.tiles').children].filter(child => child.matches('.tile')).map(tile => tile.dataset.tile) }))),
       hands.map(({ seat, hand }) => ({ name: seat === seats[0].seat ? 'Followed agent' : names[seat], hand })));
+      // And the numbers under the followed hand count them as seen.
+      const seen = unseenTileCounts(watch.match.view, hands), unopened = unseenTileCounts(watch.match.view);
+      const numbers = await page.$$eval('.followed .hand-tile', els => els.map(el => [el.querySelector('.tile').dataset.tile, Number(el.querySelector('.copy-count').textContent)]));
+      assert.deepEqual(numbers, numbers.map(([tile]) => [tile, seen.get(tile)]));
+      assert.ok(numbers.some(([tile]) => seen.get(tile) !== unopened.get(tile)), 'the fixture must hold a tile that lies in another open hand');
       const shown = await page.$eval('.agent-watch .screen', el => ({ text: el.textContent,
         first: el.querySelector('.changes tbody th').textContent.trim() }));
       assert.equal(shown.first, 'Followed agent');

@@ -202,7 +202,7 @@ test("in Watch a keyboard's focus stays on the button that plays the next choice
   // Start watching folds its panel, Play again goes with the standings, and
   // Retry agent with the alert.
   assert.match(written('start'), /toNextButton\(event\)/);
-  assert.match(watch.source, /onclick=\{event => \{ void watch\.prepare\(\); void toNextButton\(event\); \}\}>Retry agent</);
+  assert.match(written('retry'), /toNextButton\(event\)/);
   // App lets a held Enter go in play and in Watch, and nowhere else.
   const declaration = find(app.ast.instance, node => node.type === 'FunctionDeclaration' && node.id?.name === 'onKey');
   for (const [mode, let_go] of [['play', true], ['watch', true], ['physical', false], ['guided', false]]) {
@@ -298,7 +298,7 @@ test('a watch whose network cannot load deals the same table again with Club in 
   vm.runInContext(`(${watch.source.slice(declaration.start, declaration.end)})()`, vm.createContext(state));
   assert.deepEqual(started, [['club', 'beginner', 'club', 'club']], 'the failed game\'s own seats, Trained ones as Club');
   // Offered beside Retry agent, and only when a seat is Trained.
-  assert.match(watch.source, /\{#if watch\?\.lineup\.some\(isTrained\)\}<button data-watch-club[^>]*onclick=\{watchWithClub\}>Watch with Club instead<\/button>/);
+  assert.match(watch.source, /\{#if watch\?\.lineup\.some\(isTrained\)\}<button data-watch-club[^>]*onclick=\{press => goOn\(press, watchWithClub\)\}>Watch with Club instead<\/button>/);
 });
 
 test('changing your seat at a guided setup takes the points you typed to the new wind', () => {
@@ -562,7 +562,7 @@ test('a review of the game that is open stays when another window takes the matc
  * stand-ins: `focus` is where focus is, by the selectors `closest` finds it
  * under, and `meanwhile` happens while the page is still easing. Answers what
  * it did to the page, and `minimized`, whether the sheet has stepped aside. */
-async function turning({ focus = [], meanwhile = () => {}, sheet = false, ...values }) {
+async function turning({ focus = [], meanwhile = () => {}, sheet = false, folded = false, ...values }) {
   const result = component('../src/lib/ScoreScreen.svelte'), done = [], heard = [];
   const mounted = find(result.ast.instance, node => node.type === 'CallExpression' && node.callee?.name === 'onMount').arguments[0];
   const at = under => ({ closest: selector => (selector.split(', ').some(part => under.includes(part))
@@ -571,7 +571,7 @@ async function turning({ focus = [], meanwhile = () => {}, sheet = false, ...val
   const state = { finalHand: true, reviewed: false, choosing: false, gameReviewOpen: false, minimized: false, RESULT_SHEET: 'sheet', CSSTransition: class {},
     sheet: { scrollIntoView() { done.push('the result'); } }, onstandings() { done.push('the places, with focus'); },
     matchMedia: query => ({ matches: query === 'sheet' ? sheet : !sheet, addEventListener: (_, act) => heard.push(act), removeEventListener() {} }),
-    document: { activeElement: at(focus), getAnimations: () => (easing-- > 0 ? [new state.CSSTransition()] : []) },
+    document: { activeElement: at(focus), getAnimations: () => { assert.ok(easing > -50, 'it waits for ever'); return [...(easing-- > 0 ? [new state.CSSTransition()] : []), ...(folded ? [Object.assign(new state.CSSTransition(), { playState: 'finished' })] : [])]; } },
     requestAnimationFrame: act => setImmediate(act), ...values };
   vm.runInContext(`(${result.source.slice(mounted.start, mounted.end)})()`, vm.createContext(state));
   const turned = heard[0]();
@@ -582,6 +582,8 @@ async function turning({ focus = [], meanwhile = () => {}, sheet = false, ...val
 
 test("as the screen turns the page goes back to where the game ended, but not from under its review, the last hand's notes or the next watched game's agents, nor with focus taken from a button of the standings", async () => {
   for (const focus of [[], ['.screen'], ['.result-chip']]) assert.deepEqual(await turning({ focus }), { done: ['the places, with focus'], minimized: true });
+  // A transition that a folded panel keeps on the list, finished, is not waited for.
+  assert.deepEqual((await turning({ folded: true })).done, ['the places, with focus']);
   // On their heading or on one of their buttons, focus is where it should be.
   assert.deepEqual((await turning({ focus: ['.standings'] })).done, ['the places, start, with focus left']);
   // Notes that were open as the game ended keep nobody from the places, only
@@ -614,6 +616,62 @@ test("the alert that another window has Play's match is Play's alone: its button
   const shown = state => Boolean(vm.runInContext(app.source.slice(alert.test.start, alert.test.end), vm.createContext(state)));
   for (const [mode, says] of [['play', true], ['watch', false], ['physical', false], ['guided', false]]) assert.equal(shown({ saveConflict: 'newer', mode }), says, mode);
   assert.equal(shown({ saveConflict: '', mode: 'play' }), false);
+});
+
+test('Watch marks the followed hand furiten by the waits on the screen, not by a flag that a quad of its own has left behind', async () => {
+  const { isFuriten } = await import('../src/lib/ui.js');
+  const mark = find(watch.ast.fragment, node => node.type === 'IfBlock' && node.consequent.nodes[0]?.fragment?.nodes[0]?.data?.startsWith('Furiten'));
+  for (const [waits, flag, marked] of [[['4p'], false, true], [['1m'], true, false]]) {
+    const view = { phase: 'act', furiten: flag, waits, seats: [{ drawn: '9p', riichi: false, discards: [{ tile: '4p' }] }] };
+    assert.equal(vm.runInContext(watch.source.slice(mark.test.start, mark.test.end), vm.createContext({ isFuriten, view })), marked, `waiting on ${waits}, the flag ${flag}`);
+  }
+});
+
+test('Enter held down presses nothing twice in Play and in Watch, and the hand\'s keys are Play\'s alone', async () => {
+  const declaration = find(app.ast.instance, node => node.type === 'FunctionDeclaration' && node.id?.name === 'onKey');
+  const { heldPress } = await import('../src/lib/ui.js'), button = { closest: selector => (/\bbutton\b/.test(selector) ? button : null) };
+  for (const [mode, letGo, asked] of [['play', true, 1], ['watch', true, 0], ['physical', false, 0], ['guided', false, 0]]) {
+    let prevented = 0, hand = 0;
+    const onKey = vm.runInContext(`(${app.source.slice(declaration.start, declaration.end)})`, vm.createContext({ mode, heldPress, shortcuts: true, myTurn: true, busy: false, failure: '',
+      handElement: {}, acceptsHandKey: () => { hand++; return false; } }));
+    const press = values => onKey({ key: 'Enter', repeat: false, target: button, preventDefault() { prevented++; }, ...values });
+    await press({ repeat: true });
+    assert.equal(Boolean(prevented), letGo, `${mode}, a repeat`);
+    prevented = 0; await press();
+    assert.deepEqual([prevented, hand], [0, asked], `${mode}, a press of its own`);
+  }
+});
+
+test('the ways on beside a failure in Watch give a keyboard\'s focus to the next button at once, and to the new failure where an agent fails again, and take it from nowhere else', async () => {
+  const written = name => { const node = find(watch.ast.instance, node => node.type === 'FunctionDeclaration' && node.id?.name === name); return watch.source.slice(node.start, node.end); };
+  const { land, pressedByKeyboard } = await import('../src/lib/ui.js');
+  // By keyboard or not, whether an agent fails again, and whether the watcher goes elsewhere meanwhile.
+  for (const way of ['retry', 'watchWithClub']) for (const [detail, fails, leaves, meanwhile, after] of [[0, false, false, 'next', 'next'], [0, true, false, 'next', 'retry'], [0, true, true, 'next', 'settings'], [1, true, false, 'page', 'page']]) {
+    const page = {}, document = { body: page, activeElement: page }, at = () => (document.activeElement === page ? 'page' : document.activeElement.name);
+    const place = name => ({ name, focus() { document.activeElement = this; }, scrollIntoView() {}, querySelector: () => place('retry') });
+    let answer; const prepare = () => new Promise(resolve => { answer = resolve; });
+    class WatchSession { prepare() { return prepare(); } }
+    const state = { document, tick: async () => {}, land, pressedByKeyboard, nextButton: place('next'), failureRow: null, watch: { lineup: ['full', 'club'], prepare, dispose() {}, match: { progressed: false } }, isTrained: agent => agent === 'full',
+      WatchSession, lineup: [], Game: null, evaluateAgent: null, update: null, analyzePolicy: null, speed: 1400, auto: false, holdAtHandEnd: true };
+    const done = vm.runInContext(`${['mayEnd', 'toNextButton', 'start', 'watchWithClub', 'retry', 'goOn'].map(written).join('\n')}\n(press => goOn(press, ${way}))`, vm.createContext(state))({ detail });
+    await new Promise(setImmediate);
+    assert.equal(at(), meanwhile, `${way}: while they think, or the network is fetched`);
+    if (leaves) place('settings').focus();
+    if (fails) state.failureRow = place('failure');
+    answer(); await done;
+    assert.equal(at(), after, `${way}: ${fails ? 'as one fails again' : 'as they have answered'}`);
+  }
+  assert.match(watch.source, /onclick=\{press => goOn\(press, retry\)\}>Retry agent</);
+});
+
+test('Reload saved table hands focus on to the heading of the screen, which the page shows for a keyboard alone', async () => {
+  const declaration = find(physical.ast.instance, node => node.type === 'FunctionDeclaration' && node.id?.name === 'reload');
+  const done = [], state = { closed: false, heading: 'the heading', load: async () => done.push('loaded'), tick: async () => {}, pressedByKeyboard: press => press.detail === 0, land: (...where) => done.push(where) };
+  const reload = vm.runInContext(`(${physical.source.slice(declaration.start, declaration.end)})`, vm.createContext(state));
+  await reload({ detail: 0 }); await reload({ detail: 1 });
+  assert.deepEqual(done, ['loaded', ['the heading', true], 'loaded', ['the heading', false]]);
+  assert.match(physical.source, /<h2 tabindex="-1" bind:this=\{heading\}>/);
+  assert.match(physical.source, /<button onclick=\{reload\}>Reload saved table<\/button>/);
 });
 
 /** The page's own effect that restores the saved match as Play is first

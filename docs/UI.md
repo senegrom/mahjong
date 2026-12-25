@@ -2,7 +2,7 @@
 
 The table UI keeps the rules engine and match state separate from presentation. Desktop uses a larger table surface with clearer opponent zones; compact phone layouts keep the round, opponent type and status visible while moving secondary controls into the settings sheet.
 
-When **Hints and markings** is enabled, every tile in the human hand has a small number directly below the face showing how many copies of that tile are still unseen from public information. The count includes the player's own concealed copies and subtracts visible unclaimed discards, called sets and exposed dora indicators exactly once. Zero is highlighted as exhausted and one as scarce. Turning Hints off removes the counts together with the other learning aids.
+When **Hints and markings** is enabled, every tile in the human hand has a small number directly below the face showing how many copies of that tile are still unseen from public information. The count includes the player's own concealed copies and subtracts visible unclaimed discards, called sets and exposed dora indicators exactly once. Once the hand is over it subtracts what the end laid face up too: the tile won on, the winners' hands, the ura indicators and, at a draw, every waiting hand. Zero is highlighted as exhausted and one as scarce. Turning Hints off removes the counts together with the other learning aids.
 
 Calls are presented as a staged discard followed by the legal response choices. A quad that may be robbed is staged as the kan it is, with Ron offered as robbing it, and a robbed quad's result and hand history say it was robbed. On phones, hand results appear in a large bottom sheet with the result value first, then the winning hand, yaku and score changes; the table can be revealed again without losing the result. Who won, how, and with how many han is said over the tiles only where several win at once; the headline then gives the player's own win, or in Watch the followed agent's, where there is one. A yakuman is called one, and no number of han. The value is what the hand is worth, written from the engine's payments: a ron's total, a dealer's self-draw as what each other player pays ("4,000 all"), and any other self-draw as each non-dealer's share and the dealer's ("2,000 / 4,000"). Reduced-motion preferences suppress nonessential transitions.
 
@@ -28,7 +28,11 @@ How the table is laid out follows the window, its height as well as its width.
   dense table is 228. Measured in Chromium at 1366x650 and 1280x600, the whole
   hand is on the first screen, early in a hand (452 to 552 pixels down) and
   late in one against a riichi (484 to 584). Under 700 pixels high the page's
-  rows also stand 8 pixels apart, not 14.
+  rows also stand 8 pixels apart, not 14. In a window under some 1,100 pixels
+  wide the seats are taller, their discards under their names, and a called
+  set or a riichi can push the hand off a low screen, a foldable's on its side,
+  841x590: as the turn comes, a hand that ends below the screen, or begins under
+  a phone's bar, is brought onto it by as little as will (App).
 - **From 761 pixels wide the player's hand is one row.** Fourteen tiles of 52
   pixels need a window 889 wide, or 906 with a scrollbar. Under that the tile
   just drawn used to wrap onto a row of its own, so that the seat grew and
@@ -59,6 +63,12 @@ How the table is laid out follows the window, its height as well as its width.
   opened section stays where it was pressed, rather than going to the foot of
   the list.
 
+A browser that translates the page may translate the tile guide alone. It puts
+nodes of its own in the place of the words, and what changes there later is
+never seen: a new hand kept the old one's points and wind, and a button that
+calls chii read Pass. So the page asks to be left alone (`translate="no"` on
+`main`, App) but for the guide, whose words never change.
+
 While a new version waits, **Update** stands in the game's bar, after the site's
 name, in every mode and at every size ([how a new version reaches a
 player](OFFLINE_PLAY.md#how-a-new-version-reaches-a-player)). Nothing under the
@@ -72,8 +82,11 @@ to a phone's width, a control that focus brings into view from above stops 64
 pixels down, below it (`app.css`), and while the result's chip lies at the foot
 of the screen, one brought in from below stops above it; a screen that sets a
 distance of its own keeps it. In the result's sheet a yaku's name stops above
-the row of buttons at its foot. A phone's fields have words of 16 pixels at the least, since an
-iPhone zooms the page in at a smaller one. Every menu is drawn by the page, its
+the row of buttons at its foot. A phone's fields have words of 16 pixels at the
+least, since an iPhone zooms the page in at a smaller one. Held sideways, an
+iPhone would also enlarge the words of every wide block, up to 1.7 times, beside
+others it leaves: the page asks for its own sizes (`text-size-adjust`). Every
+menu is drawn by the page, its
 chevron too: Safari's engine lays a light box of its own over one it draws, on
 which the page's ivory words could not be read. In Windows' high contrast the
 tiles keep their own colours, rings and frames, without which a white dragon
@@ -161,7 +174,10 @@ the keyboard marker also previews the focused discard.
   step from a ready hand. The dashes give it a shape of its own: silver and
   the green of the safety ring are equally light, and were one ring to a
   player who does not tell red from green.
-- **Gold:** discarding that tile leaves tenpai, a ready hand (zero shanten).
+- **Gold:** discarding that tile leaves tenpai, a ready hand (zero shanten). A
+  hand that only a fifth copy of a tile would complete waits for nothing (EMA
+  section 3.3.8) and is one step from it: so the rings have it, the line under
+  the hand, and the reviews' numbers.
 
 These describe the resulting shape, not a promise of a yaku or permission to
 declare riichi. Open hands also receive readiness markings. Only legal discards
@@ -176,7 +192,11 @@ scales the page by a fraction (125%) it may sit a fraction of a pixel from
 where a plain tile's would. The sheen holds still for
 the tenth of a second or so in which a desktop's graphics card answers a batch
 of a review, and goes on from where it was (see [WebGPU on
-desktops](ONNX_RUNTIME.md#webgpu-on-desktops)).
+desktops](ONNX_RUNTIME.md#webgpu-on-desktops)). Where nothing has happened for
+ten seconds, no press, no scroll and no change of the page, every sheen ends its
+pass, off the tile's face, and rests, and the next sign of life sets it going
+(`shine.js`): a frame of one has the screen put together again, and with a dora
+in view a phone put down redrew the page sixty times a second without end.
 
 A newly drawn tile keeps its accessible “just drawn” label and is separated by
 a gap on desktop, phones and landscape layouts, but has no border merely for
@@ -188,7 +208,8 @@ gap while keeping the drawn tile the same size as the rest of the hand.
 
 A riichi declaration lies sideways in its row: the face is laid out lying down,
 so its edge falls on whole pixels like an upright face's, and only the picture
-on it is turned. Two more marks are of different kinds, a shade and a border,
+on it is turned. It widens its own row alone: six to a row, the others keep
+their gaps. Two more marks are of different kinds, a shade and a border,
 so a tile can carry both. Both lie on one layer over the face, clipped to its
 rounded edge, so they line up with the face either way up:
 
@@ -254,7 +275,9 @@ whatever the browser's own language: beside "30.0k", a German browser's
 
 Pointed at with a mouse, a yaku's explanation lies over what is below it, so
 that nothing moves as the pointer passes over the names; under a finger it
-opens in its place in the list.
+opens in its place in the list. It names the tiles that make the yaku, out of
+sight, for a player who does not see them lifted, and the tile the hand was won
+on is named so.
 
 Score explanations show the reading the scorer chose, set by set, in normal and
 physical play alike, with the winning tile shown once. A triplet completed by
@@ -279,7 +302,13 @@ A call the player makes and another player's beats, a chii to a pon, say, is
 said at the head of the turn's prompt until they next choose ("West's pon took
 the tile."), and the hand's history lists only the call that was made.
 
+While a tile is selected, the line over the hand takes a second row on a narrow
+screen, and the page moves by as much, so that the tile stays under the finger;
+as it is thrown or let go of, the page moves back.
+
 Arrow keys skip disabled hand tiles, and the marker follows successful focus.
+The marked tile is brought into view by as little as will: on a page zoomed to
+400 per cent the hand lies below the screen.
 After a keyboard discard, the hand regains focus for the next decision unless
 the player has deliberately focused another control, with **Keyboard shortcuts
 in your hand** on or off: with them off, a tile thrown by Enter or Space hands
@@ -291,7 +320,14 @@ before discarding** on, the keys do as a pointer does: Enter, Space or a digit
 selects its tile first, and throws it when pressed again. Only the tile a press
 selected is announced as pressed; the arrow keys' marker, drawn the same way,
 is not. A call's buttons and **Next hand** go as they are pressed too, and hand
-focus to the hand where the keyboard pressed them. Browser shortcuts and other
+focus to the hand where the keyboard pressed them. So do the ways on beside a
+Trained opponent's failure, and where one fails again, the new failure's first
+button takes focus on. In Agent watch **Retry agent** and **Watch with Club
+instead** hand it to **Play this choice**, which keeps it while the agents
+think, and where one fails again to the new failure; **Reload saved table** and
+**Reload saved game** to their screen's heading; and the trained AI download's
+button keeps it while it runs and gives it to its section's name.
+Browser shortcuts and other
 focused controls remain unaffected: a key held down is cancelled in the hand
 only where the hand's keys act on it (Enter, Space, the digits, r and t), so a
 held arrow down, Page Down or Tab still scrolls the page or moves focus on.
@@ -308,9 +344,11 @@ was (on a tile only while Select before discarding is off; with it on, a second
 press on the selected tile is how it is thrown). So do a guided game's prompts,
 the modes' buttons, the result's with its chip, and the standings', which come
 up under a finger that has just pressed something else there; a list of tiles
-stays where it is, and there two quick presses on one are two of it. The
-browser tells a double
-click by its second press alone, so two deliberate presses at the same spot
+stays where it is, and there two quick presses on one are two of it. Safari on
+an iPhone counts every tap as one, so there a tap within 350 milliseconds and 24
+pixels of the one before is taken for its second (`followsPress`, ui.js). The
+browser tells a double click by its second press alone, so two deliberate
+presses at the same spot
 inside the system's double-click time are one press too: throwing the drawn
 tile turn after turn against Club, the second turn's press is let go and must
 be made again. That is accepted as the price of one move a press.
@@ -325,13 +363,26 @@ which is no live region and repeats nothing of the prompt, so a turn is not
 said twice. It holds the keys wherever they work: with **Keyboard shortcuts in
 your hand** on, on the player's turn, and not on a touch screen.
 
+Before the prompt a screen reader hears, from a line out of sight, what the
+player sees at a glance as a choice comes: each tile the others threw since the
+last one and the tile drawn ("South: 9 bamboo. West: east wind. You drew the 3
+characters."), and at a call the discard on offer last (`tableNews`, ui.js). It
+is said once, in one piece, with the choice, however fast the others play, and
+not again after a tile is selected and let go. The player's own throws are left
+out, and so are a riichi and a call: the seat says each as it happens, a quad
+after riichi too, in two lines of its own (`Seat.svelte`), and two calls that
+come at once together ("West called chii and pon"). A hand's result is named by
+its headline ("West wins on South's discard"), which is heard as focus comes to
+it.
+
 While a Trained opponent waits for the network, the prompt says what it waits
 for: the worker's own note while it loads the network, and otherwise where
-the network stands (`offline.network`), "downloading the trained network
+the network stands (`offline.network`), "Downloading the trained network
 (59 MB) 37%" while its bytes arrive, the size being the played network's as
 it is fetched, or "waiting for another window to download the trained
 network". Once the worker holds the network, the prompt says who is thinking,
-as on every later move. Nothing is said of a first visit's install, which the network does
+as on every later move. An only move, as the tile an opponent in riichi draws
+nearly always is, is played at once, without asking the network. Nothing is said of a first visit's install, which the network does
 not wait for, nor of the save's runtime, held at 99 while the opponents
 already play. Only the words are in the prompt's live region. How far the download has got stands beside them, outside it, so
 a screen reader hears the download once and not at every percent.

@@ -1,5 +1,5 @@
 <script>
-  import { onMount, onDestroy } from 'svelte';
+  import { onMount, onDestroy, tick } from 'svelte';
   import { PhysicalAnalysis } from '../wasm/riichi.js';
   import { isTrained } from './agents.js';
   import { TableAdviser } from './table-adviser.js';
@@ -7,7 +7,7 @@
   import { sameMove } from './action-weights.js';
   import { PhysicalStore } from './physical-store.js';
   import { TILE_TYPES, WINDS, tileWords } from './tiles.js';
-  import { points, waitingNote, wheelMovesPage } from './ui.js';
+  import { land, points, pressedByKeyboard, waitingNote, wheelMovesPage } from './ui.js';
   import TileEntry from './TileEntry.svelte';
   import Tile from './Tile.svelte';
   import AgentWeights from './AgentWeights.svelte';
@@ -63,6 +63,14 @@
     position = saved; unreadable = store.unreadable; saveConflict = ''; history = []; recorded = null; loaded = true;
     openedSeat = saved.seat;
     seatOpen = saved.players.map((_, index) => index === saved.seat);
+  }
+  // Reload saved table goes with the line it stands in: focus goes on to the
+  // screen's heading, which the page moves to for a keyboard's press alone.
+  let heading = $state(null);
+  async function reload(press) {
+    await load();
+    await tick();
+    if (!closed) land(heading, pressedByKeyboard(press));
   }
   onMount(() => {
     store = createStore();
@@ -184,9 +192,9 @@
 </script>
 
 <section class="physical-play" use:wheelMovesPage aria-label="Physical agent play">
-  <div class="physical-heading"><h2>Physical agent play</h2><button onclick={undo} disabled={!history.length || !loaded || Boolean(saveConflict) || unreadable}>Undo edit / move</button><button onclick={clearTable} disabled={!loaded || Boolean(saveConflict)}>Clear table</button></div>
+  <div class="physical-heading"><h2 tabindex="-1" bind:this={heading}>Physical agent play</h2><button onclick={undo} disabled={!history.length || !loaded || Boolean(saveConflict) || unreadable}>Undo edit / move</button><button onclick={clearTable} disabled={!loaded || Boolean(saveConflict)}>Clear table</button></div>
   {#if !loaded}<p role="status">Loading the saved physical table…</p>{/if}
-  {#if saveConflict}<p role="alert">{saveConflict} <button onclick={load}>Reload saved table</button></p>{/if}
+  {#if saveConflict}<p role="alert">{saveConflict} <button onclick={reload}>Reload saved table</button></p>{/if}
   {#if unreadable}<p role="alert">The saved physical table could not be read. It has been preserved. Use Clear table to start a new draft.</p>{/if}
   {#if saveWarning}<p role="status">{saveWarning}</p>{/if}
   <fieldset class="physical-editor" disabled={!loaded || Boolean(saveConflict) || unreadable}>
@@ -238,7 +246,7 @@
   <div class="physical-seats">
     {#each position.players as player, index (index)}
       <details class="physical-seat" bind:open={seatOpen[index]}>
-        <summary><strong>{WINDS[index]}</strong> · {player.hand.length ? `${player.hand.length} concealed tiles` : 'Unknown hand'} · {points(player.score)}</summary>
+        <summary><strong>{WINDS[index]}</strong> · {player.hand.length ? `${player.hand.length} concealed tile${player.hand.length === 1 ? '' : 's'}` : 'Unknown hand'} · {points(player.score)}</summary>
         <div class="seat-content">
           <div class="fields"><label>Points<input type="number" min="-100000" max="200000" step="100" bind:value={() => player.score, value => editNumber(value, `score-${index}`, (p, n) => { p.players[index].score = n; })} onblur={endNumberEdit} /></label>
             <label>Declaration<select value={player.riichi} onchange={event => edit(p => { p.players[index].riichi = event.currentTarget.value; })}><option value="none">No riichi</option><option value="riichi">Riichi</option><option value="double">Double riichi</option></select></label></div>

@@ -120,6 +120,16 @@ test("the list's buttons let go of the second press of a double click or tap, wh
   }
 });
 
+test("an arrow in the review's live hand brings the tile it marks into view", () => {
+  const source = readFileSync(new URL('../src/lib/GameReview.svelte', import.meta.url), 'utf8');
+  const written = parse(source, { modern: true }).instance.content.body.find(node => node.type === 'FunctionDeclaration' && node.id.name === 'press');
+  const hand = {}, done = [];
+  const press = vm.runInContext(`(${source.slice(written.start, written.end)})`, vm.createContext({ heldEnter: () => false, shortcuts: true, touch: false, liveHand: () => hand,
+    document: { querySelector: () => null }, reviewKey: event => event.does, moveHandFocus: (at, by) => done.push([at === hand, by]), showMarked: at => done.push([at === hand, 'shown']) }));
+  for (const does of ['previous-tile', 'next-tile']) press({ does, preventDefault() {} });
+  assert.deepEqual(done, [[true, -1], [true, 'shown'], [true, 1], [true, 'shown']]);
+});
+
 test("the review's controls, which take each other's place, let go of the second press of a double click or tap", () => {
   // The page's own handlers, from its source, pressed on a stand-in review.
   const source = readFileSync(new URL('../src/lib/GameReview.svelte', import.meta.url), 'utf8');

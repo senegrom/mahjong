@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { TurnChoicesProps } from './types';
   import Tile from '../Tile.svelte';
-  import { callLabel, callTiles, partedNote, pressedByKeyboard, quadOnOffer, repeatedClick } from '../ui.js';
+  import { callLabel, callTiles, partedNote, pressedByKeyboard, quadOnOffer, repeatedClick, tableNews } from '../ui.js';
   import { tileWords, SEAT_NAMES as NAMES } from '../tiles.js';
 
   // All actions return to App's guarded match session. The controls do not
@@ -9,7 +10,7 @@
   let {
     view, shownDora, busy, thinking, failure, saveConflict, loadNote,
     pendingOpponent, myTurn, confirmDiscards, shortcuts, touch,
-    selectedTile, callChoices, choose, discard, oncancel, onclub = null, overtaken = '',
+    selectedTile, callChoices, choose, discard, oncancel, onclub = null, overtaken = '', events = [],
   }: TurnChoicesProps = $props();
   // The discard a call is offered on, and the tile chosen while its discard
   // waits to be confirmed. Each has a panel that comes and goes with it.
@@ -19,11 +20,25 @@
   // A quad that may be robbed is offered as its tile, the way a discard is,
   // but nobody discarded it: the win takes the tile added to the quad.
   let robbing = $derived(Boolean(quadOnOffer(view)));
+  // What happened since the player's last choice (tableNews), said once as
+  // the next one comes: not again as a tile is selected and let go, nor as
+  // this is drawn anew where the screen turns. Drawn while a move is under
+  // way, at a new deal or as a match is opened, it has told nothing yet.
+  let news = $state('');
   // A screen reader listens to a live region only once it exists, and JAWS
   // and NVDA often miss one inserted along with its words, as the panels
   // are. So their news is said by one region that is always here.
-  let announcement = $derived(offered ? `${discarder} ${robbing ? 'declared a kan of' : 'discarded'} the ${tileWords(offered)}`
-    : chosen ? `Selected: ${tileWords(chosen)}` : '');
+  let announcement = $derived(busy ? '' : offered ? `${news ? `${news} ` : ''}${discarder} ${robbing ? 'declared a kan of' : 'discarded'} the ${tileWords(offered)}`
+    : chosen ? `Selected: ${tileWords(chosen)}` : news);
+  let told = untrack(() => (busy ? null : view)), heard = untrack(() => (busy ? 0 : events.length));
+  $effect.pre(() => {
+    if (events.length < heard) heard = 0;
+    if (busy || chosen) { news = ''; return; }
+    if (failure || saveConflict || !(myTurn || callChoices.length) || told === view) return;
+    told = view;
+    news = tableNews(events.slice(heard), view);
+    heard = events.length;
+  });
   // What a Trained opponent waits for, where the page or its worker says:
   // the note's words, and the share of a download it ends with. The prompt
   // says the words, which change a few times in a download, and shows the
@@ -107,6 +122,9 @@
 
 <style>
   .prompt { margin: 0; font-size: .9rem; }
+  /* What a Trained opponent waits for is written for the middle of a line, as
+     the other modes say it. */
+  .prompt::first-letter { text-transform: uppercase; }
   /* A call's staged discard and its buttons take a row each among the
      controls (App), except on a phone held sideways (below). */
   .calls { display: contents; }

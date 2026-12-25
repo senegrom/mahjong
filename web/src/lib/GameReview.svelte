@@ -5,7 +5,7 @@
   import ReviewStepBar from './ReviewStepBar.svelte';
   import ReviewTrend from './ReviewTrend.svelte';
   import { FILTER_LABELS, agreement, decisionKey, filterCounts, handEntry, hiddenAt, landing, neighbour, noneSaid, playlist, revealing } from './game-review.js';
-  import { REVIEW_WIDE, heldEnter, moveHandFocus, repeatedClick, reviewKey, waitingNote } from './ui.js';
+  import { REVIEW_WIDE, heldEnter, moveHandFocus, repeatedClick, reviewKey, showMarked, waitingNote } from './ui.js';
 
   /**
    * The game, looked at again, on one screen: from any hand's result the game
@@ -274,7 +274,7 @@
     if (action === 'back') onclose?.();
     else if (action === 'previous' || action === 'next') void go(action === 'next' ? next : previous);
     else if (action === 'previous-hand' || action === 'next-hand') void go(handStep(action === 'next-hand' ? 1 : -1));
-    else if (action === 'previous-tile' || action === 'next-tile') moveHandFocus(hand, action === 'next-tile' ? 1 : -1);
+    else if (action === 'previous-tile' || action === 'next-tile') { moveHandFocus(hand, action === 'next-tile' ? 1 : -1); showMarked(hand); }
     else if (action === 'reveal' && (hidden.move || hidden.tiles)) void revealHere(null, true);
     else if (action?.startsWith('pick-') && digitTile(action)) void revealHere({ kind: 'discard', tile: digitTile(action) }, true);
     else return;
@@ -343,7 +343,7 @@
     return `Reviewed ${reviewed} of ${status.hands.length} hand${status.hands.length === 1 ? '' : 's'}.`;
   });
   let detail = $derived(status.complete || !total ? ''
-    : `${done} of ${total} decisions${status.estimate ? ` · about ${duration(status.estimate)} left` : ''}${status.busy && download ? ` · ${download}` : ''}`);
+    : `${done} of ${total} decision${total === 1 ? '' : 's'}${status.estimate ? ` · about ${duration(status.estimate)} left` : ''}${status.busy && download ? ` · ${download}` : ''}`);
   // What the list says where its filter keeps no decision, once every hand
   // is reviewed; before that, the hands' own states say how far the review
   // has got. The filter's own line says the same as it is pressed, and

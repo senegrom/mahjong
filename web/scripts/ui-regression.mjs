@@ -13,6 +13,7 @@ import { createFixtureHandler } from './static-fixture-server.mjs';
 import init, { Game } from '../src/wasm/riichi.js';
 import { MatchSession, SAVE_KEY, SETTINGS_KEY } from '../src/lib/session.js';
 import { heldSafeCount, callLabel } from '../src/lib/ui.js';
+import { SEAT_NAMES, tileWords } from '../src/lib/tiles.js';
 await init({module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url))});
 const web = fileURLToPath(new URL('../', import.meta.url));
 const output = resolve(web, 'test-results');
@@ -105,6 +106,12 @@ const turnAgainSave=findFixture(m=>{
   const next=MatchSession.restore(Game,JSON.stringify(m.snapshot()));
   try { step(next,{kind:'discard',tile:next.view.seats[0].hand[0]}); return firstThrown(next); } finally { next.dispose(); }
 });
+// A hand's end after which an opponent calls a pon before the player's first
+// choice, as the one who had called a pon in the hand just ended.
+const freshCallSave=(()=>{
+  const m=make(474);
+  try { for(let n=0;n<40&&m.view.phase!=='over';n++) step(m,chooseSimple(m)); assert.equal(m.view.phase,'over'); return m.snapshot(); } finally { m.dispose(); }
+})();
 // A finished hand at a Trained table, its opponents' moves each the first
 // their mask opens, whose next deal asks a Trained opponent before the player.
 const neuralEndSave=(()=>{
@@ -303,6 +310,41 @@ try {
     await more(page,before); await page.waitForSelector(`${first}:not(:disabled)`); await pause(300);
     assert.deepEqual(await chosen(page,before),[tile]); assert.equal(await page.$('.confirm-discard'),null); noErrors(page);
   });
+  // The line over the hand takes a second row while a tile is selected, and the page moves with it, and back. A row further
+  // down at every turn, the page took the hand under the bar of a phone held sideways, and that line before it.
+  await check('a tile selected and thrown, or let go of, leaves the hand in its place on a phone\'s screen, and a hand under the bar is out from under it as the turn comes',async()=>{
+    const first='.hand button[data-hand-index="0"]';let grew=0;
+    const look=page=>page.evaluate(async()=>{
+      await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+      const box=query=>document.querySelector(query).getBoundingClientRect();
+      return {hand:box('.hand').top,line:box('.mine header').height,scrolled:scrollY,bar:box('.bar').bottom};
+    });
+    const select=async page=>{await page.touchscreen.tap(...await middle(page,first));await page.waitForSelector('.confirm-discard');};
+    const throwIt=async page=>{
+      const before=(await saved(page)).commands.length;
+      await pause(400);await page.touchscreen.tap(...await middle(page,first));await more(page,before);await page.waitForSelector(`${first}:not(:disabled)`);
+    };
+    for(const [width,height] of [[667,375],[740,360],[390,664],[320,568]]) {
+      const page=await open(turnAgainSave,{width,height,confirm:true}),began=await look(page),where=`at ${width}x${height}`;
+      const stays=async(what,scrolled=null)=>{
+        const now=await look(page);
+        assert.ok(Math.abs(now.hand-began.hand)<=1&&(scrolled===null||Math.abs(now.scrolled-scrolled)<=1),`${what} ${where}: ${JSON.stringify(now)}, at first ${JSON.stringify(began)}`);return now;
+      };
+      await select(page);grew+=Number((await stays('selected')).line>began.line+10);
+      await page.$eval('.confirm-discard button:last-child',button=>button.click());await page.waitForFunction(()=>!document.querySelector('.confirm-discard'));
+      await stays('let go of',began.scrolled);
+      await select(page);await throwIt(page);await stays('thrown',began.scrolled);noErrors(page);
+      if(width<640) continue;
+      // However the page got there, as by a call's buttons or by a finger. This early in a hand it is too short for that.
+      const under=await open(turnAgainSave,{width,height,confirm:true});await under.addStyleTag({content:'main{padding-bottom:400px!important}'});
+      await under.waitForFunction(()=>getComputedStyle(document.querySelector('main')).paddingBottom==='400px');
+      await under.evaluate(()=>scrollBy(0,document.querySelector('.hand').getBoundingClientRect().top-document.querySelector('.bar').getBoundingClientRect().bottom+20));
+      const covered=await look(under);assert.ok(covered.hand<covered.bar-10,`the hand is under the bar ${where}: ${JSON.stringify(covered)}`);
+      await select(under);await throwIt(under);
+      const now=await look(under);assert.ok(now.hand>=now.bar,`as the turn comes ${where}: ${JSON.stringify(now)}`);noErrors(under);
+    }
+    assert.ok(grew>=2,`the line over the hand took a second row at ${grew} sizes`);
+  });
   await check('the confirmation\'s buttons hand focus on to the hand as they go, with the keys on or off',async()=>{
     for(const shortcuts of [true,false]) {
       const page=await open(turnAgainSave,{confirm:true,shortcuts}), first='.hand button[data-hand-index="0"]', where=`with the keys ${shortcuts?'on':'off'}`;
@@ -329,13 +371,76 @@ try {
       noErrors(page);
     }
   });
+  await check('as a choice comes a screen reader is told once what the others threw and what was drawn, and a result is named by how the hand ended',async()=>{
+    for(const [saved,call] of [[turnAgainSave,false],[beforeCallSave,true]]) {
+      const page=await open(saved,{confirm:true}),match=MatchSession.restore(Game,JSON.stringify(saved));
+      try {
+        // Every text the line gets, as it gets it.
+        await page.evaluate(()=>{const line=document.querySelector('.controls > [role=status]');window.heard=[];
+          new MutationObserver(()=>{const text=line.textContent.trim();if(text) window.heard.push(text);}).observe(line,{childList:true,characterData:true,subtree:true});});
+        const heard=()=>page.evaluate(()=>window.heard.splice(0));
+        const {hand:held,drawn}=match.view.seats[0],hand=[...held,drawn],index=call?hand.indexOf('7p'):0,before=match.events.length;
+        step(match,{kind:'discard',tile:hand[index]});
+        const now=match.view,me=SEAT_NAMES[now.seats[0].seat],last=call?-1:undefined;
+        const thrown=match.events.slice(before).filter(line=>!line.startsWith(`${me} `)&&/ (discards|declares riichi on) the /.test(line));
+        const news=thrown.slice(0,last).map(line=>`${line.split(' ')[0]}: ${/ the (.*)$/.exec(line)[1]}.`);
+        assert.ok(thrown.length>(call?0:1),`${thrown.length} tiles were thrown meanwhile`);
+        news.push(call?thrown.at(-1).replace(' discards ',' discarded '):`You drew the ${tileWords(now.seats[0].drawn)}.`);
+        await page.focus(`.hand button[data-hand-index="${index}"]`);await page.keyboard.press('Enter');await page.keyboard.press('Enter');
+        await page.waitForFunction(text=>window.heard.at(-1)===text,{timeout:5000},news.join(' ')).catch(()=>{});
+        assert.deepEqual(await heard(),[`Selected: ${tileWords(hand[index])}`,news.join(' ')]);
+        if(!call) {
+          // A tile selected and let go again brings nothing back.
+          await page.focus('.hand button[data-hand-index="1"]');await page.keyboard.press('Enter');await page.waitForSelector('.confirm-discard');
+          await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('.confirm-discard'));
+          assert.deepEqual(await heard(),[`Selected: ${tileWords(now.seats[0].hand[1])}`]);
+        }
+        noErrors(page);
+      } finally { match.dispose(); }
+    }
+    const page=await open(endSave),ended=MatchSession.restore(Game,JSON.stringify(endSave));
+    try {
+      await page.waitForFunction(()=>document.activeElement?.matches('.screen'));
+      assert.equal(await page.evaluate(()=>document.getElementById(document.activeElement.getAttribute('aria-labelledby'))?.textContent),ended.view.outcome.line);
+      noErrors(page);
+    } finally { ended.dispose(); }
+  });
+  await check('the first call of a new hand is shown and said, by a seat that ended the last one with the same set',async()=>{
+    const page=await open(freshCallSave),next=MatchSession.restore(Game,JSON.stringify(freshCallSave));
+    try {
+      const sets=()=>next.view.seats.map(seat=>seat.melds.map(set=>set.kind).join()),before=sets(),players=next.view.seats.map(seat=>seat.player);
+      next.apply({type:'next'});next.advance(false);
+      const at=sets().findIndex((kinds,index)=>index&&kinds);assert.ok(at>0,'an opponent calls before the player\'s first choice');
+      assert.deepEqual([sets()[at],before[at],next.view.seats[at].player],['pon','pon',players[at]]);
+      await page.evaluate(()=>{const lines=[...document.querySelectorAll('.board .seat [role=status]')],known=lines.map(line=>line.textContent);window.said=[];
+        new MutationObserver(()=>lines.forEach((line,index)=>{if(line.textContent===known[index]) return;known[index]=line.textContent;if(known[index]) window.said.push(known[index]);}))
+          .observe(document.querySelector('.board'),{childList:true,characterData:true,subtree:true});});
+      await page.click('.screen .buttons .primary');
+      await page.waitForFunction(()=>document.querySelector('.board .seat .called')?.textContent==='Pon',{timeout:2000}).catch(()=>assert.fail('no seat shows the call'));
+      assert.deepEqual(await page.evaluate(()=>window.said),[`${SEAT_NAMES[next.view.seats[at].seat]} called pon`]);noErrors(page);
+    } finally { next.dispose(); }
+  });
   await check('the second press of a double click answers no call, and a press of its own does',async()=>{
     const page=await open(callSave), before=(await saved(page)).commands.length, pass='.call-options [data-choice=pass]';
     const at=await middle(page,pass);
-    await press(page,at,2); await pause(300);
+    await press(page,at,2); await pause(500);
     assert.equal((await saved(page)).commands.length,before,'the second press of a double click is let go');
     await press(page,at); await more(page,before);
     assert.deepEqual(await chosen(page,before),['pass']); noErrors(page);
+  });
+  await check('two quick taps that each count as one, as on an iPhone, make one move',async()=>{
+    const page=await open(turnAgainSave), before=(await saved(page)).commands.length;
+    // From within the page: the second lands as soon as the turn is back, and says it came 180 ms after the first, however slow the machine.
+    const taps=await page.evaluate(async (first,key,before)=>{
+      const box=document.querySelector(first).getBoundingClientRect(),x=box.left+box.width/2,y=box.top+box.height/2,taps=[];
+      const tap=when=>{const at=document.elementFromPoint(x,y).closest('button.tile'),click=new MouseEvent('click',{bubbles:true,cancelable:true,view:window,detail:1,clientX:x,clientY:y});
+        taps.push(at.dataset.tile);Object.defineProperty(click,'timeStamp',{value:when});at.dispatchEvent(click);};
+      const began=performance.now();tap(began);
+      while(!(JSON.parse(localStorage.getItem(key)).commands.length>before&&document.querySelector(`${first}:not(:disabled)`))) await new Promise(done=>setTimeout(done,2));
+      tap(began+180);return taps;
+    },'.hand button[data-hand-index="0"]',SAVE_KEY,before);
+    await pause(500);
+    assert.equal(taps.length,2);assert.deepEqual(await chosen(page,before),taps.slice(0,1),'the second tap throws nothing');noErrors(page);
   });
   await check('Enter held down on a call answers it once',async()=>{
     const page=await open(callSave), before=(await saved(page)).commands.length, pass='.call-options [data-choice=pass]';
@@ -403,6 +508,18 @@ try {
     await page.waitForFunction(()=>!document.querySelector('.failure') && [...document.querySelectorAll('.hand button, .call-options button')].some(n=>!n.disabled));
     assert.ok((await saved(page)).commands.length>neuralSave.commands.length);
     assert.equal((await ui(page)).opponents,'neural'); noErrors(page);
+  });
+  await check('the ways on beside a failure hand focus on as they go, with the hand\'s keys off: a Retry that fails again to the new Retry, Club to the hand',async()=>{
+    const page=await open(neuralSave,{mock:{fail:true},shortcuts:false});await page.waitForSelector('.recovery-actions');
+    const press=async words=>{
+      await page.evaluate(words=>{const button=[...document.querySelectorAll('.recovery-actions button')].find(n=>n.textContent.trim()===words);button.dataset.pressed='';button.focus();},words);
+      await page.keyboard.press('Enter');
+    };
+    const lands=ready=>page.waitForFunction(ready,{timeout:10000}).catch(async()=>assert.fail(`focus is on ${await focusedAt(page)}`));
+    await press('Retry trained opponent');
+    await lands(()=>{const at=document.activeElement;return at?.textContent.trim()==='Retry trained opponent'&&!('pressed' in at.dataset);});
+    await press('Continue with Club opponents');
+    await lands(()=>!document.querySelector('.failure')&&document.querySelector('.hand').contains(document.activeElement));noErrors(page);
   });
   await check('restarting during a pending trained answer cannot mutate the replacement match',async()=>{
     const page=await open(neuralSave,{mock:{delay:1800}});
@@ -606,6 +723,13 @@ try {
       assert.ok(shown.result.every(hand=>hand.rows===1),`each hand's concealed tiles take one row: ${JSON.stringify(shown.result.map(hand=>hand.rows))}`);
       assert.deepEqual(shown.racks,Object.fromEntries(others.map(({seat,hand})=>[seat,hand])));
       assert.equal(shown.faceDown,3-others.length);assert.ok(shown.wide<=1,`${shown.wide} pixels too wide`);
+      // The number under each tile of the hand counts what lies face up on the page, those hands too.
+      const counted=await page.evaluate(()=>{
+        const up=[...document.querySelectorAll('.match-view :is(.board, .mine) .tile[data-tile]:not(.claimed)')].filter(tile=>!tile.closest('.hint'));
+        return [...document.querySelectorAll('.mine .hand .hand-tile')].map(held=>{const tile=held.querySelector('.tile').dataset.tile;
+          return [tile,held.querySelector('.copy-count').textContent.trim(),String(4-up.filter(other=>other.dataset.tile===tile).length)];});
+      });
+      for(const [tile,said,left] of counted) assert.equal(said,left,`${tile} under the hand`);
       await shot(page,`exhaustive-draw-${width}x${height}`,false);noErrors(page);
       // On a phone the result steps aside for the table, the hands still up.
       if(width<761) { await page.click('.screen .quiet');await page.waitForSelector('.result-chip');assert.deepEqual((await laidOpen(page)).racks,shown.racks);

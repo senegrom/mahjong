@@ -16,7 +16,7 @@
   // the three opponents' tiles face down again where they lie, until the
   // player asks to see them. In play `hands` holds only the hands laid open
   // at an exhaustive draw, null for each seat that shows none.
-  let { view, hints, thinking, pendingOpponent, hands = null, notes = null, review = false, concealed = false }: MatchTableProps = $props();
+  let { view, hints, thinking, pendingOpponent, hands = null, notes = null, review = false, concealed = false, deal = '' }: MatchTableProps = $props();
   // A review replays a hand on a second table while the match's own stays
   // on the page, so the dialog's title is named for its own table.
   const uid = $props.id();
@@ -42,13 +42,13 @@
 
 <div class="board" class:review>
   <div class="place across"><Seat seat={across} dealer={across.seat === 'east'} dora={shownDora} thinking={thinking && pendingOpponent?.player === across.player}
-    hand={hands?.[2] ?? null} position={review ? OPPONENT_POSITIONS[1] : ''} note={notes?.[2] ?? ''} offered={across.seat === offeredBy} {concealed} {review} /></div>
+    hand={hands?.[2] ?? null} position={review ? OPPONENT_POSITIONS[1] : ''} note={notes?.[2] ?? ''} offered={across.seat === offeredBy} {concealed} {review} {deal} /></div>
   <div class="place left"><Seat seat={left} dealer={left.seat === 'east'} dora={shownDora} thinking={thinking && pendingOpponent?.player === left.player}
-    hand={hands?.[3] ?? null} position={review ? OPPONENT_POSITIONS[2] : ''} note={notes?.[3] ?? ''} offered={left.seat === offeredBy} {concealed} {review} /></div>
+    hand={hands?.[3] ?? null} position={review ? OPPONENT_POSITIONS[2] : ''} note={notes?.[3] ?? ''} offered={left.seat === offeredBy} {concealed} {review} {deal} /></div>
   <div class="centre" role="group" aria-label="the table">
     <div class="round-details">
       <div class="round"><strong>{NAMES[view.round]} {view.kyoku}</strong><span>Round</span></div>
-      <div class="wall"><strong>{view.wall}</strong><span>tiles left</span></div>
+      <div class="wall"><strong>{view.wall}</strong><span>tile{view.wall === 1 ? '' : 's'} left</span></div>
     </div>
     <div class="table-indicators">
       <div class="indicator-line"><span>Dora indicators</span><div class="indicators" role="group" aria-label="dora indicators">
@@ -62,7 +62,7 @@
     </div>
     {#if view.counters || view.riichi_sticks}
       <div class="table-extras">
-        {#if view.counters}<span>{view.counters} honba (+{view.counters * 300})</span>{/if}
+        {#if view.counters}<span>{view.counters} honba (+{points(view.counters * 300)})</span>{/if}
         {#if view.riichi_sticks}<span>{view.riichi_sticks} riichi bet{view.riichi_sticks === 1 ? '' : 's'}</span>{/if}
       </div>
     {/if}
@@ -72,7 +72,7 @@
     </button>
   </div>
   <div class="place right"><Seat seat={right} dealer={right.seat === 'east'} dora={shownDora} thinking={thinking && pendingOpponent?.player === right.player}
-    hand={hands?.[1] ?? null} position={review ? OPPONENT_POSITIONS[0] : ''} note={notes?.[1] ?? ''} offered={right.seat === offeredBy} {concealed} {review} /></div>
+    hand={hands?.[1] ?? null} position={review ? OPPONENT_POSITIONS[0] : ''} note={notes?.[1] ?? ''} offered={right.seat === offeredBy} {concealed} {review} {deal} /></div>
 </div>
 
 <dialog class="table-dialog" bind:this={tableDialog} aria-labelledby="{uid}-title">
@@ -165,7 +165,7 @@
   @media (max-width: 760.98px), (min-width: 640px) and (max-height: 500.98px) and (orientation: landscape) {
     .place { container: seat / inline-size; }
     .board:not(.review) .place :global(.seat) { padding-inline: 4px; }
-    .board:not(.review) .place :global(.pool.compact) { column-gap: 1px; }
+    .board:not(.review) .place :global(.pool.compact) { --pool-gap: 1px; }
     .board:not(.review) .place :global(.pool.compact .tile) { --ring-width: 1px; }
     @container seat (max-width: 87.83px) { .board:not(.review) .place :global(.seat) { --tile-width: 21px; } }
     @container seat (min-width: 94.7px) { .board:not(.review) .place :global(.seat) { --tile-width: 25px; } }
@@ -250,8 +250,10 @@
      hand no room: in a 1366 by 768 laptop's browser, 650 pixels high, the
      hand lay wholly under the screen as the turn began, and at 1536 by 730
      half of it did. The dense table is some 160 pixels shorter, and with it
-     the hand is on the screen from 600 pixels high (App closes the page's
-     rows up under 700). From 900 the table has its room around the centre.
+     the hand is on the screen from 600 pixels high and 1,100 wide (App closes
+     the page's rows up under 700 high, and in a smaller window brings the
+     hand up as the turn comes). From 900 the table has its room around the
+     centre.
      The discards are 22 pixels wide, as a review's dense table draws them
      (below), where a tablet's were 14. */
   @media (min-width: 761px) and (min-height: 501px) and (max-width: 967.98px), (min-width: 761px) and (min-height: 501px) and (max-height: 899.98px) {

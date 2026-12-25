@@ -7,7 +7,7 @@ import { mkdir } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { browserChecks, launchChrome, openPanel } from './browser-harness.mjs';
+import { browserChecks, launchChrome, openPanel, underRing } from './browser-harness.mjs';
 import { createFixtureHandler } from './static-fixture-server.mjs';
 import init, { Game } from '../src/wasm/riichi.js';
 import { MatchSession, SAVE_KEY, SETTINGS_KEY } from '../src/lib/session.js';
@@ -139,15 +139,24 @@ try {
       const place = () => p.evaluate(() => { const box = q => document.querySelector(q).getBoundingClientRect(); const whole = b => b.top >= 0 && b.bottom <= innerHeight;
         return { hand:box('.hand').top, riichi:whole(box('[data-choice=riichi]')), line:whole(box('.hint')), words:document.querySelector('.hint').textContent.trim() }; });
       const tap = async tile => { const at = await p.$eval(`.hand button[data-tile="${tile}"]`, el => { const b = el.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }); await p.touchscreen.tap(...at); return at; };
+      // The page brings the choices into view itself once they have slid in (App): a tap aimed before that lands beside its tile.
+      await p.evaluate(async () => { await Promise.allSettled(document.querySelector('.controls').getAnimations({ subtree:true }).map(motion => motion.finished)); await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); });
       await p.$eval('[data-choice=riichi]', el => el.scrollIntoView({ block:'end' })); const at = await place(); assert.ok(at.riichi);
       for (const tile of ['2z', '7m', '6z']) {
         await tap(tile); await p.waitForSelector(`.hand button[data-tile="${tile}"][aria-pressed=true]`);
         const now = await place(); assert.match(now.words, /^Tap again to discard/); assert.ok(now.line, 'the line is on the screen'); assert.ok(now.riichi, `Riichi with ${tile} selected`);
         assert.ok(Math.abs(now.hand - at.hand) <= 1, `the hand moved from ${at.hand} to ${now.hand}`);
+        // It rises as it is selected, with its ring, over no number of the row above.
+        assert.equal((await underRing(p, '.hand')).numbers, 0, `the ring of ${tile} lies over a number`);
       }
       assert.equal(await saved(p), before);
       await tap('6z'); await p.waitForFunction((key, was) => localStorage.getItem(key) !== was, {}, SAVE_KEY, before);
-      assert.equal(JSON.parse(await saved(p)).commands.at(-1).tile, '6z'); assert.deepEqual(p.problems, []);
+      assert.equal(JSON.parse(await saved(p)).commands.at(-1).tile, '6z');
+      // The tile that comes to lie where the finger pressed is not raised: nobody selected it.
+      await p.waitForSelector('.hand button.tile:not(:disabled), .call-options button:not(:disabled), .screen');
+      await p.waitForFunction(() => !document.querySelector('.hand').getAnimations({ subtree:true }).some(motion => motion instanceof CSSTransition));
+      assert.deepEqual(await p.$$eval('.hand .tile', tiles => tiles.filter(tile => getComputedStyle(tile).transform !== 'none').map(tile => tile.dataset.tile)), []);
+      assert.deepEqual(p.problems, []);
     });
   }
   for (const [width, height] of [[320,568],[375,667],[390,844],[568,320],[844,390],[1440,1000]]) {

@@ -8,7 +8,7 @@ import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
-import { browserChecks, launchChrome, openPanel } from './browser-harness.mjs';
+import { browserChecks, launchChrome, openPanel, ownPress } from './browser-harness.mjs';
 import { createFixtureHandler } from './static-fixture-server.mjs';
 import init, { Game } from '../src/wasm/riichi.js';
 import { MatchSession, SAVE_KEY, SETTINGS_KEY } from '../src/lib/session.js';
@@ -96,6 +96,7 @@ async function play(p, turns = 5) {
     if (await p.$('.screen')) break;
     const before = await saved(p);
     const call = await p.$('.call-options [data-choice=ron],.call-options [data-choice=tsumo],.call-options [data-choice=pass]');
+    await ownPress();
     if (call) await call.click();
     else { await p.click('.hand button:not(:disabled)'); await p.click('.confirm-discard .primary'); }
     await p.waitForFunction((key,n) => JSON.parse(localStorage.getItem(key)).commands.length > n, {}, SAVE_KEY, before.commands.length);

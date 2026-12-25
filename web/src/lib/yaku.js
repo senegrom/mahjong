@@ -12,6 +12,8 @@
  * no tiles rather than lighting the whole hand.
  */
 
+import { tileWords } from './tiles.js';
+
 /** One sentence each, in the terms the rules use. */
 export const YAKU_NOTES = Object.freeze({
   'Riichi': 'Declared ready with a concealed hand, betting 1,000 points on it.',
@@ -83,6 +85,16 @@ function called(win) {
 }
 
 const everything = win => [...concealed(win), ...called(win)];
+
+const TIMES = ['', '', ' twice', ' three times', ' four times'];
+/** The names of the tiles at `places` (tilesFor), for a player who does not
+ * see them lifted: "east wind three times", or "the whole hand". */
+export function litWords(places, win) {
+  const all = everything(win), lit = all.filter(({ at }) => places.has(at)), counts = new Map();
+  if (lit.length === all.length) return 'the whole hand';
+  for (const { tile } of lit) counts.set(tile, (counts.get(tile) ?? 0) + 1);
+  return [...counts].map(([tile, count]) => `${tileWords(tile)}${TIMES[count]}`).join(', ');
+}
 const placesOf = parts => parts.flatMap(part => part.tiles).map(place => place.at);
 const numbersOf = run => run.faces.map(rank).join('-');
 

@@ -91,7 +91,7 @@
         <p>Trained against the hands themselves, from the discards and calls it can see. A number is how many copies of that tile it expects the seat to be holding.</p>
         {#each reads as belief (belief.seat)}
           <div class="belief">
-            <span class="who">{seats?.[belief.seat] ?? belief.relative}{#if belief.held != null}<em>{belief.held} tiles</em>{/if}</span>
+            <span class="who">{seats?.[belief.seat] ?? belief.relative}{#if belief.held != null}<em>{belief.held} tile{belief.held === 1 ? '' : 's'}</em>{/if}</span>
             <span class="guesses">
               {#each belief.top as entry (entry.tile)}
                 <span class="guess"><Tile tile={entry.tile} size="tiny" dora={dora.includes(entry.tile)} /><strong>{copies(entry)}</strong></span>
