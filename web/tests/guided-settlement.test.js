@@ -308,15 +308,18 @@ test("a real table's final standings are the played game's: places, ties, bonuse
   // A bet left between two leaders: 500 to each, beside half of the 20,000.
   assert.deepEqual(placed([-5000, 47000, 47000, 30000], 1).map(row => [row.seat, row.place, row.tied, row.uma, row.total]), [
     ['south', 1, true, 10500, 27500], ['west', 1, true, 10500, 27500], ['north', 3, false, -5000, -5000], ['east', 4, false, -15000, -50000]]);
-  // Whole games played here, two ended with bets on the table and one by joint winners.
+  // Whole games played here, two ended with bets on the table and one by joint
+  // winners. The player takes every win and riichi and otherwise throws what it
+  // drew, against the yardstick, so that the games stay the same.
   let leftover = 0, joint = 0;
-  for (const seed of [1, 28, 49, 51]) {
-    const game = new Game(seed, 'club');
+  for (const seed of [1, 7, 12, 686]) {
+    const game = new Game(seed, 'club'); game.play_former_club();
     try {
       while (!game.game_is_over()) {
         game.advance();
         if (game.hand_is_over()) { game.next_hand(); continue; }
-        const { kind, tile } = game.agent_pick('club');
+        const choices = game.choices(), first = (...kinds) => choices.find(choice => kinds.includes(choice.kind)), { drawn } = game.view().seats[0];
+        const { kind, tile } = first('ron', 'tsumo', 'riichi') ?? first('pass') ?? choices.find(choice => choice.kind === 'discard' && choice.tile === drawn) ?? first('discard');
         game.choose(kind, tile ?? null);
       }
       const view = game.view(), winds = ['east', 'south', 'west', 'north'];

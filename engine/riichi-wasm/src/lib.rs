@@ -4872,6 +4872,9 @@ mod last_hand_tests {
         let mut asked = Asked::default();
         for seed in WHOLE_GAMES {
             let mut game = Game::new(seed as f64, Some("neural".into()));
+            // The yardstick's games are always the same, and the rare cases
+            // asked for below were found in them.
+            game.play_former_club();
             // What the player's decisions of the hand were answered live.
             let mut live: Vec<(Vec<u8>, u8, Vec<u8>)> = Vec::new();
             let mut questions = 0;
