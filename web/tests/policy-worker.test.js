@@ -92,6 +92,17 @@ test('queued decisions load the network once, run one at a time and answer in or
   assert.ok(h.tensors.every(tensor => tensor.disposed), 'all input and output tensors must be disposed');
 });
 
+test('asked only to load the network, before anybody has a question, the worker runs nothing and is ready for the first', async () => {
+  const h = harness();
+  await h.send(1, MODEL, { warm: true, planes: undefined, mask: undefined });
+  assert.deepEqual([h.loads, h.runs, h.tensors], [[MODEL], [], []]);
+  assert.deepEqual(h.messages.map(message => ({ ...message })), [{ id: 1, progress: 'loading the network' }, { id: 1, progress: 'starting the network' },
+    { id: 1, progress: 'network ready', ready: true }, { id: 1, warm: true }]);
+  await h.send(2);
+  assert.deepEqual([h.loads, h.runs], [[MODEL], [MODEL]], 'loaded once');
+  assert.equal(h.messages.at(-1).action, 1);
+});
+
 test('a packed network is widened in the worker, whether fetched or handed by the page, and a plain one is not', async () => {
   const h = harness();
   await h.send(1);

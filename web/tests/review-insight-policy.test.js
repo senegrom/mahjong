@@ -199,16 +199,18 @@ test('a search needs spells of asking apart from the notes\' and from the worker
  * signal fails at once either way, as policy.js fails it. `answer()` lets the
  * request under way finish, answered as the recorded run answered the
  * questions named (`asked`), and `fail(error)` fails it, as a worker reset
- * fails every request. `sent` counts the requests it was given, and
- * `deepest` the most it held at once. */
+ * fails every request. `sent` counts the requests it was given, `deepest`
+ * the most it held at once, and `dropped` says whether anybody still waits
+ * for the one under way, as the page is told it (gpu-batches.js). */
 function workerOfPasses({ asked } = {}) {
   const recorded = recordedNetwork({ asked }), waiting = [];
   let deepest = 0;
   return {
     get sent() { return recorded.sizes.length + waiting.length; },
     get deepest() { return deepest; },
-    analyzeBatch: (positions, signal) => new Promise((resolve, reject) => {
-      const request = { positions, resolve, reject };
+    get dropped() { return waiting[0].dropped(); },
+    analyzeBatch: (positions, signal, dropped) => new Promise((resolve, reject) => {
+      const request = { positions, resolve, reject, dropped };
       waiting.push(request);
       deepest = Math.max(deepest, waiting.length);
       signal?.addEventListener('abort', () => {
@@ -280,8 +282,10 @@ test('a review batch stopped by its signal holds the passes back until the worke
   const table = { planes: analysis.agent_observation_mortal(), mask: analysis.agent_mask_mortal() };
   analysis.free();
   const reviewed = reviewBatch([table], stop.signal);
+  assert.equal(worker.dropped, false);
   stop.abort();
   await assert.rejects(reviewed, { name: 'AbortError' });
+  assert.equal(worker.dropped, true);
   const why = insight.why(questionOf(reviewedDecision(), entry.position));
   for (let count = 0; count < 20; count++) await turn();
   assert.deepEqual([worker.sent, batches.gate() instanceof Promise], [1, true], 'the stopped batch runs on, and the Why line waits');
@@ -301,8 +305,10 @@ test('a search stopped while its pass is with the worker holds the review back u
   const worker = workerOfPasses(), { insight, notes, asking } = insightOf(worker), review = anyGate(notes, asking), stop = new AbortController();
   const search = insight.search(questionOf(reviewedDecision(), entry.position), { signal: stop.signal });
   await until(() => worker.sent === 1, 'the first pass is with the worker');
+  assert.equal(worker.dropped, false);
   stop.abort();
   await assert.rejects(search, { name: 'AbortError' });
+  assert.equal(worker.dropped, true, 'nobody waits for it, and the pass says so, though it is sent without the signal');
   assert.ok(review() instanceof Promise, 'the review waits while the pass runs');
   worker.answer();
   await until(() => review() === null, 'the review goes on once the pass is answered');

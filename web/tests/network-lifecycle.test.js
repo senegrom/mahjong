@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { createHash, webcrypto } from 'node:crypto';
 import { serviceWorkerTemplate } from '../scripts/offline-build.mjs';
 import { networkCacheName, verifiedNetworkBytes } from '../src/lib/network-transfer.js';
+import { cacheStorage } from './fixtures/cache-storage.js';
 
 const template = await serviceWorkerTemplate();
 const scope = 'https://test.invalid/mahjong/';
@@ -24,10 +25,10 @@ function cacheStorageFixture() {
     return stores.get(name);
   } };
 }
-function worker(caches, generation, { broken = false } = {}) {
+function worker(caches, generation, { broken = false, more = {} } = {}) {
   const events = {}, calls = [];
   const body = `weights-${generation}`, url = `https://model.invalid/g${generation}`;
-  const files = { 'index.html': `shell-${generation}`, 'ort/runtime.wasm': 'runtime' };
+  const files = { 'index.html': `shell-${generation}`, 'ort/runtime.wasm': 'runtime', ...more };
   // Each version lists one network, the default its page plays.
   const network = { version: `0.1.${generation}`, origin: 'https://model.invalid', object: `g${generation}`, bytes: body.length, sha256: digest(body) };
   const config = { version: String(generation), hasModel: true, networkCacheVersion: 2, networks: [network],
@@ -43,9 +44,9 @@ function worker(caches, generation, { broken = false } = {}) {
     },
   });
   async function event(name) { let pending; events[name]({ waitUntil(value) { pending = value; } }); await pending; }
-  async function message(type) {
+  async function message(type, more = {}) {
     let pending, reply;
-    events.message({ origin: new URL(scope).origin, data: { type }, ports: [{ postMessage(value) { if (!value.progress) reply = value; } }], waitUntil(value) { pending = value; } });
+    events.message({ origin: new URL(scope).origin, data: { type, ...more }, ports: [{ postMessage(value) { if (!value.progress) reply = value; } }], waitUntil(value) { pending = value; } });
     await pending;
     if (reply.error) throw new Error(reply.error);
     return reply.value;
@@ -62,7 +63,7 @@ function worker(caches, generation, { broken = false } = {}) {
   }
   return { url, network, config, calls, registration, install: () => event('install'), activate: () => event('activate'), save,
     download: async () => { await message('MAHJONG_PREPARE_AI'); await save(); return message('MAHJONG_NETWORK_SAVED'); },
-    saved: () => message('MAHJONG_NETWORK_SAVED'), status: () => message('MAHJONG_STATUS') };
+    saved: () => message('MAHJONG_NETWORK_SAVED'), status: () => message('MAHJONG_STATUS'), makeRoom: more => message('MAHJONG_MAKE_ROOM', { url, bytes: body.length, ...more }) };
 }
 
 test('the active worker keeps its network and the previous one, pruning after a save or an activation', async () => {
@@ -132,6 +133,61 @@ test('failed model upgrade cannot replace retention metadata or remove working m
   assert.ok(await cache.match('https://model.invalid/g2'));
   assert.equal(await cache.match(bad.url), undefined);
   assert.equal((await bad.status()).aiReady, false);
+});
+
+test('asked to make room, the worker lets every network but the one named go, not while a newer version installs or waits, and nothing without a name', async () => {
+  const caches = cacheStorageFixture(), cache = await caches.open(networkCacheName(scope));
+  for (const n of [1, 2]) { const w = worker(caches, n); await w.install(); await w.activate(); await w.download(); }
+  const third = worker(caches, 3); await third.install(); await third.activate();
+  const held = async () => (await cache.keys()).map(key => key.url).filter(url => url.startsWith('https://model.')), both = await held();
+  assert.equal(both.length, 2);
+  for (const state of ['installing', 'waiting']) {
+    third.registration[state] = {};
+    assert.equal(await third.makeRoom(), false, state);
+    third.registration[state] = null;
+  }
+  for (const wrong of [{ url: undefined }, { url: '' }, { bytes: undefined }, { bytes: 0 }]) assert.equal(await third.makeRoom(wrong), false, JSON.stringify(wrong));
+  assert.deepEqual(await held(), both);
+  assert.equal(await third.makeRoom(), true);
+  assert.deepEqual(await held(), []);
+  assert.equal(await third.makeRoom(), false, 'nothing is left to go');
+});
+
+test('a new version\'s files take the room of what is kept of a cut-off download, from its last piece on and no more than they need, and never a network\'s', async () => {
+  // Writes that began within a few milliseconds end at once: the files are refused together.
+  let due = null;
+  const writing = () => (due ??= new Promise(done => setTimeout(() => { due = null; done(); }, 5)));
+  const caches = cacheStorage({ room: 1000, writing }), cache = await caches.open(networkCacheName(scope));
+  const first = worker(caches, 1); await first.install(); await first.activate(); await first.download();
+  const networks = () => caches.held(networkCacheName(scope)).filter(url => url.startsWith('https://model.'));
+  // Written in this order, as by two downloads.
+  const pieces = [0, 1, 2].map(index => `https://model.invalid/g2?piece=${index}`);
+  for (const index of [1, 2, 0]) await cache.put(pieces[index], new Response(new Uint8Array(40)));
+  caches.room = caches.used() + 2;
+  // Its four files are all refused at once, and one piece holds them.
+  const second = worker(caches, 2, { more: { 'a.js': 'a', 'b.js': 'bb', 'c.js': 'ccc' } }); await second.install();
+  assert.deepEqual([(await second.status()).coreReady, networks().sort()], [true, [first.url, pieces[0], pieces[1]].sort()]);
+  // A larger one takes as many as it has to.
+  caches.room = caches.used() + 2;
+  const third = worker(caches, 3, { more: { 'a.js': 'a'.repeat(60) } }); await third.install();
+  assert.deepEqual([(await third.status()).coreReady, networks()], [true, [first.url]]);
+  // With nothing of that kind left it is refused as before, and the network that plays stays.
+  caches.room = caches.used() + 2;
+  const fourth = worker(caches, 4);
+  await assert.rejects(fourth.install(), /The game is not saved offline: this device has too little free storage for it\./);
+  assert.deepEqual(networks(), [first.url]);
+  // That is not its last word: the next piece's room is taken again.
+  caches.room = 1000;
+  await cache.put(pieces[0], new Response(new Uint8Array(40)));
+  caches.room = caches.used() + 2;
+  await fourth.install();
+  assert.deepEqual([(await fourth.status()).coreReady, networks()], [true, [first.url]]);
+  // Only for the game: beside the runtime, which without its network is of no use, they stay.
+  const other = cacheStorage({ room: 1000 }), bare = worker(other, 1); await bare.install(); await bare.activate();
+  await (await other.open(networkCacheName(scope))).put(pieces[0], new Response(new Uint8Array(10)));
+  other.room = other.used() + 'requested'.length;
+  await assert.rejects(bare.download(), /The AI runtime is not saved offline/);
+  assert.ok(other.held(networkCacheName(scope)).includes(pieces[0]));
 });
 
 test('activation skips model pruning while a newer registration is waiting', async () => {

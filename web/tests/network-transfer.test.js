@@ -7,6 +7,7 @@ import vm from 'node:vm';
 import { SILENT_MS, TURN_MS, WAITING_MS, hasStoredNetwork, heldBytes, networkCacheName, storedNetworkBytes, validateNetwork,
   verifiedNetworkBytes } from '../src/lib/network-transfer.js';
 import { RESUME, verifiedDownload } from '../src/lib/network-cache.js';
+import { suspendable } from './fixtures/suspended-page.js';
 
 /** Runs the garbage collector now, so that a test can ask what is still
  * held. Node exposes it to a context made after the flag is set, which needs
@@ -100,7 +101,9 @@ test('all cache failures allow verified online bytes, but never claim durability
     assert.equal(f.fetches(), 1);
     if (fault === 'put' || fault === 'open') {
       assert.equal(await hasStoredNetwork(url, expect), false);
-      await assert.rejects(verifiedNetworkBytes({ url, expect, requireStored: true }), { name: 'NetworkStorageError' });
+      // Said once, in the page's words: no cache to open was said twice over.
+      await assert.rejects(verifiedNetworkBytes({ url, expect, requireStored: true }), { name: 'NetworkStorageError',
+        message: `The network is not saved offline: ${fault === 'put' ? 'this device has too little free storage for it' : 'this browser would not keep it'}.` });
     }
   });
 });
@@ -603,6 +606,26 @@ test('a body that ends short is a break too, and the total deadline ends every a
   const slow = host(t, Array.from({ length: 10 }, () => () => new Response(breaking(packed.slice(0, 2)))));
   await assert.rejects(verifiedNetworkBytes({ url: halfUrl, expect: half, timeouts: { pauseMs: 200, idleMs: 5000, totalMs: 60 } }), /timed out/);
   assert.equal(slow.fetches(), 1, 'the deadline fell in the pause, and nothing was asked after it');
+});
+
+test('a computer asleep ends no download, however long the night: it goes on from the bytes in hand', async t => {
+  for (const hours of [2, 3.1, 8]) await t.test(`${hours} hours`, async t => {
+    const page = suspendable();
+    t.mock.method(Date, 'now', page.now);
+    t.mock.method(globalThis, 'setTimeout', page.setTimeout);
+    t.mock.method(globalThis, 'clearTimeout', page.clearTimeout);
+    // Ten bytes, and the lid is closed: nothing more comes of that request.
+    const h = host(t, [() => new Response(new ReadableStream({ start(controller) { controller.enqueue(packed.slice(0, 10)); },
+      pull: () => new Promise(() => {}) })), () => part(10, 16)]);
+    const asked = verifiedNetworkBytes({ url: halfUrl, expect: half });
+    asked.catch(() => {});
+    await turns();
+    page.away(hours * 3600000);
+    await turns();
+    page.pass(RESUME.pauseMs);
+    assert.deepEqual(await asked, packed);
+    assert.deepEqual(h.asked, [null, 'bytes=10-']);
+  });
 });
 
 test('a refusal, an overrun, or a host that cannot be reached before any byte came is said at once, not asked again', async t => {

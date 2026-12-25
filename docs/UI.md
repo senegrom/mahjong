@@ -1380,7 +1380,7 @@ it has. The review needs the network: while it
 cannot be reached the screen says so and waits ("Waiting until Trained AI can
 be reached.", as a review not yet asked for starts by itself once it can be;
 once asked for, "Trained AI cannot be reached right now.", and **Continue**
-comes back when it can).
+comes back when it can; in a browser that cannot run it, just that).
 
 ## Verification
 

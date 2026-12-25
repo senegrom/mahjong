@@ -52,7 +52,7 @@ export class MatchStore {
   }
 
   warn() {
-    this.onWarning('This browser cannot safely save shared matches. You can play in this window, but keep it open to avoid losing progress.');
+    this.onWarning('This browser cannot save your match. You can play in this window, but keep it open to avoid losing progress.');
   }
 
   conflict(message = 'Another window has saved a newer match. Reload the latest match here before continuing.') {

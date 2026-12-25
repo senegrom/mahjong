@@ -5,13 +5,15 @@ import { setImmediate } from 'node:timers/promises';
 import { policyWeights } from '../src/lib/policy-weights.js';
 import { MEMORY_LIMITS_MIB, nextMemoryLimit } from '../src/lib/memory-budget.js';
 import { MANIFEST, networkUrl } from '../src/lib/trained-network.js';
-import { BATCH, GPU_BATCH, batchFor, batchMostFor } from '../src/lib/game-review.js';
+import { Asking, BATCH, GPU_BATCH, batchFor, batchMostFor } from '../src/lib/game-review.js';
+import { countedBatches } from '../src/lib/review-insight-policy.js';
 import { BRING_UP_MS, CARD_BATCH_MS, DECLINE_LASTS_MS, RUNTIME_MS, TIMED_POSITIONS, TIMED_RUNS, WASM_PASS, WEIGHT_BOUND, agreement,
   fastEnough, median, mobileDevice, timedOrder, webgpuAdapter, webgpuWanted } from '../src/lib/webgpu.js';
 import { CARD_AT_WORK, cardBatches } from '../src/lib/gpu-batches.js';
 import { deadline } from '../src/lib/awake.js';
 import { resolveObjectURL } from 'node:buffer';
 import { loadModule } from './fixtures/load-module.js';
+import { suspendable } from './fixtures/suspended-page.js';
 import { packNetwork, unpackNetwork } from '../src/lib/network-pack.js';
 
 const READY = { ...MANIFEST, webgpu: true };
@@ -99,15 +101,16 @@ test('the card is timed on a hand\'s worth of positions, the sample\'s own again
   assert.deepEqual(timedOrder(20), Array.from({ length: 20 }, (_, index) => index));
 });
 
-/** A clock that moves only when a test moves it, for every timer the card's
- * module uses. */
+/** A clock that moves only when a test moves it, for every deadline of the
+ * card's module: one the page is awake by throughout. */
 function clock() {
   let now = 0, last = 0;
   const timers = new Map();
   return {
     now: () => now,
-    setTimeout: (fn, ms) => { timers.set(++last, { at: now + ms, fn }); return last; },
-    clearTimeout: id => { timers.delete(id); },
+    deadline: (ms, fn) => { timers.set(++last, { at: now + ms, fn }); return last; },
+    clearInterval: id => { timers.delete(id); },
+    watchAway: () => () => false,
     pass(ms) { now += ms; },
     advance(ms) {
       const end = now + ms;
@@ -134,10 +137,11 @@ const OTHER = { ...READY, version: '0.1.9999', object: `models/g9999/${'e'.repea
  * its call of that number, the first being 1; the card answers its requests
  * as `answer(message)` says, after `cardMs` (null for no answer), and says
  * that its runtime is in hand as soon as it is asked to open a network,
- * unless `fetched` is false. `play` changes the network the page plays. */
+ * unless `fetched` is false. `play` changes the network the page plays.
+ * `page` is a clock the page may be away by (suspended-page.js). */
 function setup({ storage = memoryStorage(), search = '', nav = desktop(), network = READY, runtime = 'ort-webgpu/aaaa/',
-  wasmMs = 1000, cardMs = 50, answer, today = TODAY, fetched = true } = {}) {
-  const time = clock(), workers = [], wasmCalls = [], warnings = [], runtimes = [], works = [], playing = { network };
+  wasmMs = 1000, cardMs = 50, answer, today = TODAY, fetched = true, page = null } = {}) {
+  const time = page ? { ...page, pass: page.skip } : clock(), workers = [], wasmCalls = [], warnings = [], runtimes = [], works = [], playing = { network };
   const reply = answer ?? (message => (message.open ? { opened: true }
     : { analyses: Array.from({ length: message.count }, plainAnswer), ms: cardMs }));
   class FakeWorker {
@@ -155,7 +159,7 @@ function setup({ storage = memoryStorage(), search = '', nav = desktop(), networ
     terminate() { this.terminated = true; }
   }
   const card = cardBatches({ createWorker: () => new FakeWorker(), storage, search, navigator: nav, network: () => playing.network,
-    runtime, scope: 'https://test.invalid/mahjong/', now: time.now, setTimeout: time.setTimeout, clearTimeout: time.clearTimeout,
+    runtime, scope: 'https://test.invalid/mahjong/', now: time.now, deadline: time.deadline, clearInterval: time.clearInterval, watchAway: time.watchAway,
     today: () => today, warn: message => warnings.push(message), onRuntime: value => runtimes.push(value),
     onWork: working => works.push(working) });
   const wasm = async (positions, signal) => {
@@ -166,7 +170,7 @@ function setup({ storage = memoryStorage(), search = '', nav = desktop(), networ
     return positions.map(asked => ({ ...plainAnswer(), of: asked.planes[0] }));
   };
   const ask = (count, signal) => card.analyze(Array.from({ length: count }, (_, index) => position(index)), signal, wasm);
-  return { card, ask, time, workers, wasmCalls, warnings, runtimes, works, storage, play: next => { playing.network = next; } };
+  return { card, ask, wasm, time, workers, wasmCalls, warnings, runtimes, works, storage, play: next => { playing.network = next; } };
 }
 function memoryStorage() {
   const entries = new Map();
@@ -440,6 +444,72 @@ test('a bring-up that takes longer than its 60 seconds is declined', async () =>
   assert.equal(s.storage.entries.size, 1);
 });
 
+test('time the computer sleeps is none of the card\'s: it serves after a night in its bring-up or inside a batch, and one that is lost by it is only this visit\'s', async t => {
+  const NIGHT = 8 * 3600000, ran = message => ({ analyses: Array.from({ length: message.count }, plainAnswer) });
+  /** A card whose worker says what the test has it say, on a page that may be away. */
+  const visit = (options = {}) => {
+    const page = suspendable();
+    let hold = false;
+    const s = setup({ page, fetched: false, answer: message => (message.open || hold ? null : ran(message)), ...options });
+    const say = data => { s.workers[0].onmessage({ data: { id: s.workers[0].messages.at(-1).id, ...data } }); return settle(); };
+    return { ...s, page, say, hold: value => { hold = value; } };
+  };
+  await t.test('while its runtime is fetched, and while it opens the network', async () => {
+    const s = visit();
+    await bringUp(s);
+    s.page.pass(3000); s.page.away(NIGHT); s.page.pass(3000);
+    assert.equal(s.card.state(), 'starting');
+    await s.say({ fetched: true });
+    s.page.pass(3000); s.page.away(NIGHT); s.page.pass(3000);
+    await s.say({ opened: true });
+    assert.equal(s.card.state(), 'ready');
+    assert.deepEqual([s.warnings, s.storage.entries.size, s.page.running()], [[], 0, 0]);
+    // And inside a batch it runs.
+    s.hold(true);
+    const before = s.wasmCalls.length, asked = s.ask(16);
+    await settle();
+    s.page.pass(1000); s.page.away(NIGHT); s.page.pass(1000);
+    const batch = s.workers[0].messages.at(-1);
+    await s.say(ran(batch));
+    assert.equal((await asked).length, 16);
+    assert.deepEqual([s.card.state(), s.wasmCalls.length], ['ready', before], 'answered by the card');
+    // Awake, a batch still has its ten seconds and no more.
+    const late = s.ask(16);
+    await settle();
+    s.page.pass(CARD_BATCH_MS);
+    assert.equal((await late).length, 16);
+    assert.equal(s.card.state(), 'declined');
+  });
+  await t.test('lost by it, or hanging after it', async () => {
+    for (const [name, ends] of [['lost', s => s.say({ error: 'the network could not be opened on the card: device lost', remember: true })],
+      ['hangs', async s => { s.page.pass(BRING_UP_MS); await settle(); }]]) {
+      const s = visit();
+      await bringUp(s);
+      await s.say({ fetched: true });
+      s.page.pass(3000); s.page.away(NIGHT);
+      await ends(s);
+      assert.equal(s.card.state(), 'declined', name);
+      assert.deepEqual([s.storage.entries.size, s.page.running()], [0, 0], `${name}: nothing lasting is said of the device`);
+      const next = setup({ storage: s.storage });
+      await bringUp(next);
+      assert.equal(next.card.state(), 'ready', `${name}: the next visit tries again`);
+    }
+    // With the page awake throughout, either is kept.
+    const awake = visit();
+    await bringUp(awake);
+    await awake.say({ fetched: true });
+    awake.page.pass(3000);
+    await awake.say({ error: 'the network could not be opened on the card: device lost', remember: true });
+    assert.equal(awake.storage.entries.size, 1);
+    // Another network played in the middle of it: nothing of the old bring-up runs on.
+    const other = visit();
+    await bringUp(other);
+    other.play(OTHER);
+    await other.ask(8);
+    assert.deepEqual([other.card.state(), other.page.running()], ['untried', 0]);
+  });
+});
+
 test('fetching the runtime is the connection\'s time: its own ten minutes, the 60 seconds only from there, and out of it nothing is remembered', async () => {
   // The worker has not said that its runtime is in hand: the bring-up's 60 seconds do not run yet.
   const slow = setup({ fetched: false, answer: message => (message.open ? null : { analyses: Array.from({ length: message.count }, plainAnswer) }) });
@@ -681,11 +751,39 @@ test('a batch sized for the card goes back to WebAssembly in passes of WebAssemb
   await s.ask(8);
   await s.ask(1);
   assert.deepEqual(s.wasmCalls.slice(before), [8, 1]);
-  // A caller who stops in the second pass is asked no third.
+  // A caller who stops in the second pass is asked no third: the page sends a review's batches without their
+  // signal, and hands on only whether anybody still waits (countedBatches).
+  const spells = new Asking(), sent = countedBatches((positions, signal, dropped) => {
+    assert.equal(signal, undefined);
+    return s.card.analyze(positions, signal, s.wasm, dropped);
+  }, spells);
   before = s.wasmCalls.length;
   stopAt = before + 2;
-  await assert.rejects(s.ask(64, stop.signal), { name: 'AbortError' });
+  await assert.rejects(sent(Array.from({ length: 64 }, (_, index) => position(index)), stop.signal), { name: 'AbortError' });
+  await spells.gate();
   assert.equal(s.wasmCalls.length, before + 2);
+});
+
+test('a review stopped while its batch hangs on the card has no pass begun for it on WebAssembly, and the next one waits only until the card is given up', async () => {
+  for (const count of [20, 8]) {
+    let hanging = false;
+    const s = setup({ answer: message => (message.open ? { opened: true } : hanging ? null
+      : { analyses: Array.from({ length: message.count }, plainAnswer) }) });
+    await bringUp(s);
+    hanging = true;
+    const spells = new Asking(), stop = new AbortController(), before = s.wasmCalls.length;
+    const sent = countedBatches((positions, signal, dropped) => s.card.analyze(positions, signal, s.wasm, dropped), spells);
+    const stopped = sent(Array.from({ length: count }, (_, index) => position(index)), stop.signal);
+    await settle();
+    stop.abort();
+    await assert.rejects(stopped, { name: 'AbortError' });
+    s.time.advance(CARD_BATCH_MS);
+    await settle();
+    assert.equal(s.card.state(), 'declined');
+    assert.deepEqual([s.wasmCalls.length - before, spells.gate()], [0, null], `${count} positions`);
+    // One nobody stopped is answered there as ever.
+    assert.equal((await sent(Array.from({ length: count }, (_, index) => position(index)))).length, count);
+  }
 });
 
 test('a caller who stops waiting is not a failure of the card, and a reset drops waiting batches but keeps the card', async () => {
@@ -721,14 +819,15 @@ test('storage that throws breaks nothing', async () => {
   assert.equal((await slow.ask(8)).length, 8);
 });
 
-test('the page\'s own card marks its root while it works, and says which runtime a review\'s batches run on', async () => {
-  const time = clock(), marks = [], heard = [], workers = [];
+test('the page\'s own card marks its root while it works, says which runtime a review\'s batches run on, and is timed by the clock that stops while the page is away', async () => {
+  const time = suspendable(), marks = [], heard = [], workers = [];
   class Worker {
     constructor(url, options) { this.url = String(url); this.options = options; workers.push(this); }
     postMessage(message) {
       if (message.open) Promise.resolve().then(() => this.onmessage?.({ data: { id: message.id, fetched: true } }));
       Promise.resolve().then(() => {
-        if (!message.open) time.pass(50);
+        if (!message.open) time.skip(50);
+        if (message.count === 32) time.away(3600000);
         this.onmessage?.({ data: message.open ? { id: message.id, opened: true }
           : { id: message.id, analyses: Array.from({ length: message.count }, plainAnswer), ms: 50 } });
       });
@@ -738,12 +837,12 @@ test('the page\'s own card marks its root while it works, and says which runtime
   const api = loadModule('gpu-batches.js', {
     document: { baseURI: 'https://test.invalid/mahjong/index.html', documentElement: { toggleAttribute: (name, on) => marks.push([name, on]) } },
     localStorage: memoryStorage(), location: { search: '' }, navigator: desktop(), console: { warn: message => heard.push(message) },
-    performance: { now: time.now }, setTimeout: time.setTimeout, clearTimeout: time.clearTimeout, Date: { now: () => TODAY },
+    performance: { now: time.now }, deadline: time.deadline, clearInterval: time.clearInterval, watchAway: time.watchAway, Date: { now: () => TODAY },
     URL, URLSearchParams, DOMException, Worker, Promise, Float32Array, Array,
     networkUrl, playedNetwork: () => READY, __WEBGPU_RUNTIME_DIRECTORY__: 'ort-webgpu/aaaa/',
     BRING_UP_MS, CARD_BATCH_MS, DECLINE_LASTS_MS, RUNTIME_MS, TIMED_RUNS, WASM_PASS, agreement, fastEnough, median, timedOrder, webgpuWanted,
   }, ['batchesOnCard', 'policyRuntime', 'reportRuntime', 'CARD_AT_WORK']);
-  const wasm = async positions => { time.pass(1000); return positions.map(plainAnswer); };
+  const wasm = async positions => { time.skip(1000); return positions.map(plainAnswer); };
   const ask = count => api.batchesOnCard(Array.from({ length: count }, (_, index) => position(index)), undefined, wasm);
   api.reportRuntime(value => heard.push(value));
   assert.equal(api.policyRuntime(), 'wasm');
@@ -758,10 +857,15 @@ test('the page\'s own card marks its root while it works, and says which runtime
   marks.length = 0;
   assert.equal((await ask(64)).length, 64);
   assert.deepEqual(marks, [['data-card-at-work', true], ['data-card-at-work', false]]);
+  // The lid closed for an hour inside a batch: the card goes on serving.
+  assert.equal((await ask(32)).length, 32);
+  assert.equal(api.policyRuntime(), 'webgpu');
+  // What nobody waits for is not begun on WebAssembly.
+  await assert.rejects(api.batchesOnCard([position(0)], undefined, wasm, () => true), { name: 'AbortError' });
 });
 
 test('the page sends single decisions to its WebAssembly worker alone, and batches through the card', async t => {
-  const workers = [], routed = [], resets = [];
+  const workers = [], routed = [], droppeds = [], resets = [];
   class Worker {
     constructor() { this.messages = []; workers.push(this); }
     postMessage(message) { this.messages.push(message); }
@@ -772,7 +876,7 @@ test('the page sends single decisions to its WebAssembly worker alone, and batch
     MEMORY_LIMITS_MIB, nextMemoryLimit, networkUrl, playedNetwork: () => READY, __RUNTIME_DIRECTORY__: 'ort/0123abcd/',
     navigator: { onLine: true }, networkIsStored: async () => false, prepareNetwork: async () => null, refreshOffline: async () => null,
     networkReleased: () => {}, networkHeld: () => {},
-    batchesOnCard: (positions, signal, wasm) => { routed.push(positions.length); return wasm(positions, signal); },
+    batchesOnCard: (positions, signal, wasm, dropped) => { routed.push(positions.length); droppeds.push(dropped); return wasm(positions, signal); },
     resetCard: reason => resets.push(reason),
   }, ['analyzePolicy', 'analyzeBatch', 'resetPolicy']);
   t.after(() => api.resetPolicy());
@@ -786,10 +890,11 @@ test('the page sends single decisions to its WebAssembly worker alone, and batch
   await answered(api.analyzePolicy(new Float32Array(34), [1, 1]), () => ({ analysis: { action: 0 } }));
   assert.deepEqual(routed, [], 'no single decision is offered to the card');
   const positions = [0, 1].map(index => ({ planes: new Float32Array(34).fill(index), mask: [1, 1] }));
-  const batch = await answered(api.analyzeBatch(positions),
+  const nobody = () => true;
+  const batch = await answered(api.analyzeBatch(positions, undefined, nobody),
     message => ({ analyses: Array.from({ length: message.count }, () => policyWeights([1, 0], [1, 1])) }));
   assert.equal(batch.length, 2);
-  assert.deepEqual(routed, [2]);
+  assert.deepEqual([routed, droppeds], [[2], [nobody]]);
   // A reset drops the callers waiting on the card as it drops the worker's, with its reason.
   const left = new Error('The match was left');
   api.resetPolicy(left);

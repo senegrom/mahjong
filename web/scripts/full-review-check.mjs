@@ -1203,7 +1203,7 @@ try{
  // match is first read, and is spoken from a status line already in the page.
  await check('the warning that the match cannot be kept safely is spoken from a status line already in the page',async()=>{
   const p=await open(initial,{reduced:true,statusLines:true,locks:false});
-  const words=/^This browser cannot safely save shared matches/;
+  const words=/^This browser cannot save your match/;
   await p.waitForFunction(source=>[...document.querySelectorAll('[role="status"]')].some(el=>new RegExp(source).test(el.textContent.trim())),
    {timeout:10000},words.source);
   const frames=await waited(p,words);

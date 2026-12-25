@@ -4,12 +4,14 @@ import { readFileSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
 import vm from 'node:vm';
 import { MessageChannel } from 'node:worker_threads';
+import v8 from 'node:v8';
 import { parse } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import { componentLoader } from './fixtures/load-component.js';
 import { loadModule } from './fixtures/load-module.js';
-import { unmarked } from './fixtures/markup-text.js';
-import { heldBytes } from '../src/lib/network-cache.js';
+import { text, unmarked } from './fixtures/markup-text.js';
+import { bytesBeside, heldBytes, storageError } from '../src/lib/network-cache.js';
+import { CANNOT_RUN } from '../src/lib/trained-support.js';
 
 // The offline panel itself, and the game's bar over it, to read what a state
 // says to the player.
@@ -59,7 +61,7 @@ function fakeWorker({ calls, asked, network, stored, info, faults, label = '' })
 // the page plays, and `pick` the version its player picked, if any.
 function coordinator({ coreReady = false, aiReady = false, aiRequested = false, failCore = false, failAi = false,
   registered = true, held = true, storageFailure = false, online = true, waiting = null, installs = false,
-  updating = null, controlled = true, impatient = false, network = NETWORK, pick } = {}) {
+  updating = null, controlled = true, impatient = false, network = NETWORK, pick, runs = true } = {}) {
   const calls = [], asked = [], saves = [], stored = new Set(held || aiReady ? [network.url] : []);
   const info = { coreReady, runtime: aiReady, aiRequested, hasModel: true };
   // transfer, when set, is the network's transfer itself: it may fail or be
@@ -77,9 +79,11 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
     removeEventListener: (_, listener) => changes.delete(listener) });
   const nextWorker = info => Object.assign(new EventTarget(), { state: 'installed' }, fakeWorker({ calls, asked, network: info.network ?? NEXT, stored, faults: {},
     info: { coreReady: true, runtime: false, hasModel: true, ...info }, label: 'next:' }));
+  // How often the site was asked for a new version, on the page's own clock.
+  let looks = 0, now = 0;
   const registration = { scope: 'https://test.invalid/mahjong/', active: installs ? null : active,
     installing: installs || updating ? installer() : null,
-    addEventListener() {}, async update() {}, waiting: waiting && nextWorker(waiting) };
+    addEventListener() {}, async update() { looks++; if (faults.update) throw faults.update; }, waiting: waiting && nextWorker(waiting) };
   function finishInstall(state = 'activated') {
     registration.installing.state = state;
     registration.installing = null;
@@ -112,6 +116,16 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
       return registration;
     },
   });
+  /** The player deletes the site's data under the open page: nothing is
+   * saved, no worker is registered, and the one the page holds is redundant.
+   * Registering again gives another. */
+  function deleteData() {
+    registration.active.state = 'redundant';
+    registered = false;
+    stored.clear();
+    Object.assign(info, { coreReady: false, runtime: false, aiRequested: false });
+    registration.active = serviceWorker.controller = fakeWorker({ calls, asked, network, stored, info, faults, label: 'again:' });
+  }
   /** The worker's clients.claim(): it takes control of the page. */
   function claim() {
     serviceWorker.controller = active;
@@ -153,21 +167,22 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
   // offline.js's imports, network-store.js and the page's choice of network
   // in trained-network.js, are stood in for here.
   const api = loadModule('offline.js', { document: { baseURI: 'https://test.invalid/mahjong/' }, navigator,
-    URL, MessageChannel, setTimeout: wait, clearTimeout: clear, caches: {}, isSecureContext: true,
+    URL, MessageChannel, setTimeout: wait, clearTimeout: clear, Date: { now: () => now }, caches: {}, isSecureContext: true,
     // Its clocks that stop while the page is away (awake.js) are the same waits here.
     deadline: (ms, fn) => wait(fn, ms), awakeFor: (ms, fn) => wait(fn, ms), clearInterval: clear,
     addEventListener: (type, listener) => { if (type === 'online') reconnects.push(listener); },
-    networkUrl: entry => entry.url, playedNetwork: () => network, pickedVersion: () => pick, heldBytes,
+    networkUrl: entry => entry.url, playedNetwork: () => network, pickedVersion: () => pick, bytesBeside: async given => faults.beside ?? bytesBeside(given), heldBytes, storageError,
+    RUNS_TRAINED: runs, CANNOT_RUN,
     // The page's own record of a saved network: a header check, never a read.
     networkIsStored: async (url = network.url) => stored.has(url),
     // The page's download: verified, then stored durably, or it throws.
     // With faults.turn, another window is at the network first: the save
     // hears that it waits, and waits until the test lets it go.
-    networkBytes: async ({ url = network.url, expect, requireStored, onProgress, onWaiting } = {}) => {
+    networkBytes: async ({ url = network.url, expect, requireStored, onProgress, onWaiting, mayKeep } = {}) => {
       saves.push({ url, expect: expect && { ...expect }, requireStored });
       if (faults.turn) { onWaiting?.(); await faults.turn; }
       if (faults.network) throw faults.network;
-      await faults.transfer?.(url);
+      await faults.transfer?.(url, mayKeep);
       onProgress?.({ bytes: 1, total: 2 });
       stored.add(url);
       return new Uint8Array(1);
@@ -176,9 +191,12 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
   /** The connection is back, as the browser tells the page. */
   const reconnect = () => { navigator.onLine = true; for (const listener of reconnects) listener(); };
   return { api, calls, asked, info, faults, stored, saves, navigator, retries, offers, waited, reconnect, state: () => latest,
-    registrations: () => registrations, finishInstall, finishUpdate, installFailed, claim, waiting: () => registration.waiting, takeOver };
+    looks: () => looks, pass: ms => { now += ms; },
+    registrations: () => registrations, finishInstall, finishUpdate, installFailed, claim, deleteData, waiting: () => registration.waiting, takeOver };
 }
 const settle = async () => { for (let i = 0; i < 20; i++) await setImmediate(); };
+/** Runs the garbage collector now (network-transfer.test.js). */
+const collect = (() => { v8.setFlagsFromString('--expose-gc'); return vm.runInNewContext('gc'); })();
 /** How a browser fails a registration whose sw.js it could not fetch, and
  * one the player's settings do not allow. */
 const UNFETCHED = new TypeError('Failed to register a ServiceWorker: An unknown error occurred when fetching the script.');
@@ -232,6 +250,30 @@ test('an interrupted first registration retries on reconnect without an AI downl
   assert.equal(c.registrations(), 2);
   assert.equal(c.state().coreReady, true);
   assert.equal(c.calls.includes('MAHJONG_PREPARE_AI'), false);
+});
+
+test('data deleted while the page is open is noticed as the player comes back: nothing is said to be saved, and the game is saved again by itself', async () => {
+  const c = coordinator({ coreReady: true, held: false });
+  await c.api.startOffline();
+  await c.api.prepareOfflineAi();
+  assert.match(panel(c.state()), /Offline: game \+ AI ready/);
+  assert.equal(c.saves.length, 1);
+  c.deleteData();
+  const said = [];
+  c.api.watchOffline(value => said.push(value));
+  said.length = 0;
+  await c.api.refreshOffline();
+  assert.match(panel(said[0]), /Offline: not ready/, 'at once');
+  assert.equal(c.registrations(), 1);
+  assert.deepEqual(c.calls.filter(call => call.startsWith('again:') && call !== 'again:MAHJONG_STATUS'), ['again:MAHJONG_PREPARE_CORE']);
+  assert.match(panel(c.state()), /Offline: game ready.*Fully saved on this device/s);
+  await settle();
+  assert.equal(c.state().network, 'none');
+  assert.equal(c.saves.length, 1, 'the network waits until Trained is asked for again: its 59 MB may be what was to go');
+  // Not taken for one that went for another window's by what is kept of its own download, cut off since.
+  c.faults.beside = 8;
+  assert.equal((await c.api.prepareOfflineAi()).aiReady, true);
+  assert.equal(c.saves.length, 2);
 });
 
 test('a first visit whose connection fails is not told that storage is unavailable: it is not saved yet, and tried again as a failed install is', async () => {
@@ -348,8 +390,9 @@ test('each failed install waits twice as long as the last before the next, up to
   assert.deepEqual(waited, [5000, 10000, 20000, 40000, 80000, 160000, 300000, 300000]);
 });
 
+const NO_ROOM = 'The game is not saved offline: this device has too little free storage for it.';
 test('a first install that storage refused says so, and is neither tried again nor told to reconnect', async () => {
-  const why = 'The game is not saved offline: Quota exceeded.';
+  const why = NO_ROOM;
   // The worker's word and its end reach the page in either order.
   for (const order of ['said first', 'gone first']) {
     const c = coordinator({ registered: false, coreReady: true, installs: true });
@@ -364,7 +407,7 @@ test('a first install that storage refused says so, and is neither tried again n
       c.installFailed(why, true);
     }
     assert.equal(c.state().coreWarning, why, order);
-    assert.match(panel(c.state()), /The game is not saved offline: Quota exceeded\./);
+    assert.match(panel(c.state()), /The game is not saved offline: this device has too little free storage for it\./);
     assert.deepEqual(c.retries, [], `${order}: another attempt would be refused the same`);
   }
   // A failure that is not storage's, or word from another project's worker, changes nothing: it is tried again.
@@ -384,9 +427,9 @@ test('a repair that storage refuses says what was refused, without asking for a 
   const c = coordinator({ coreReady: true });
   await c.api.startOffline();
   c.info.coreReady = false;
-  c.faults.core = { error: 'The game is not saved offline: Quota exceeded.', storage: true };
+  c.faults.core = { error: 'The game is not saved offline: this browser would not keep it.', storage: true };
   await c.api.refreshOffline();
-  assert.equal(c.state().coreWarning, 'The game is not saved offline: Quota exceeded.');
+  assert.equal(c.state().coreWarning, 'The game is not saved offline: this browser would not keep it.');
   assert.equal(c.state().coreReady, false);
   // A lost connection is still told as one.
   c.faults.core = true;
@@ -398,8 +441,11 @@ test('storage that refuses the trained AI leaves online play, and nobody is told
   // The runtime, by the worker; the network, by the page; no room for the network at all.
   for (const [options, arrange, said] of [
     [{ failAi: true, storageFailure: true }, () => {}, /^AI interrupted Online play is still available\.$/],
-    [{ held: false }, c => { c.faults.network = Object.assign(new Error('The network is not saved offline: Quota exceeded.'), { name: 'NetworkStorageError' }); },
-      /^The network is not saved offline: Quota exceeded\. Online play is still available\.$/],
+    [{ held: false }, c => { c.faults.network = storageError(new DOMException('An attempt was made to break through the security policy of the user agent.', 'SecurityError')); },
+      /^The network is not saved offline: this browser would not keep it\. Online play is still available\.$/],
+    // Safari's own words have no full stop, and the next sentence ran into them.
+    [{ held: false }, c => { c.faults.network = storageError(new DOMException('Quota exceeded', 'QuotaExceededError')); },
+      /^The network is not saved offline: this device has too little free storage for it\. Online play is still available\.$/],
     [{ held: false }, c => { c.navigator.storage.estimate = async () => ({ quota: 1000, usage: 1000 }); },
       /^The network is not saved offline: this device has too little free storage for it\. Online play is still available\.$/],
   ]) {
@@ -460,6 +506,58 @@ test('a new version is offered only once its Trained AI is saved, or could not b
   assert.deepEqual(club.saves, []);
 });
 
+test('a page that stays open looks for a new version as the player comes back to it, every ten minutes at most, and at once where it could not before', async () => {
+  const MINUTE = 60000;
+  const back = async c => { await c.api.refreshOffline(); await settle(); return c.looks(); };
+  const c = coordinator({ coreReady: true });
+  await c.api.startOffline(); await settle();
+  assert.equal(c.looks(), 1, 'as it starts');
+  c.pass(10 * MINUTE - 1);
+  assert.equal(await back(c), 1);
+  c.pass(1);
+  assert.equal(await back(c), 2);
+  assert.equal(await back(c), 2, 'ten minutes from that look');
+  // The new version's own download is cut off, and says so: it is looked for again without a wait.
+  c.installFailed('Download failed: assets/index-1.js (no connection)', false);
+  assert.equal(await back(c), 3);
+  assert.equal(await back(c), 3);
+  // One that storage refused would be downloaded at each return only to be refused again: the next load looks for it.
+  c.installFailed(NO_ROOM, true);
+  for (let hours = 0; hours < 3; hours++) { c.pass(60 * MINUTE); assert.equal(await back(c), 3); }
+  // Not so a first install, tried again with room made since: that page has not looked yet.
+  const full = coordinator({ registered: false, coreReady: true, installs: true });
+  for (const state of ['redundant', 'activated']) {
+    const started = full.api.startOffline();
+    await until(() => full.state().installing, 'the install runs');
+    if (state === 'redundant') full.installFailed(NO_ROOM, true);
+    full.finishInstall(state);
+    await started; await settle();
+  }
+  assert.deepEqual([full.state().coreReady, full.looks()], [true, 1]);
+  // Opened offline, the page has looked for nothing: the first return with a connection does.
+  const tunnel = coordinator({ coreReady: true, online: false });
+  await tunnel.api.startOffline();
+  assert.equal(await back(tunnel), 0);
+  tunnel.navigator.onLine = true;
+  assert.equal(await back(tunnel), 1);
+  // A look that failed is none.
+  tunnel.pass(10 * MINUTE);
+  tunnel.faults.update = new TypeError('Failed to fetch');
+  assert.equal(await back(tunnel), 2);
+  tunnel.faults.update = null;
+  assert.equal(await back(tunnel), 3);
+  assert.equal(await back(tunnel), 3);
+});
+
+test('Trained AI that could not be saved has the page look for a new version, whose files the site may have in place of these', async () => {
+  const c = coordinator({ coreReady: true, failAi: true });
+  await c.api.startOffline(); await settle();
+  c.pass(10 * 60000);
+  await assert.rejects(c.api.prepareOfflineAi(), /AI interrupted/);
+  await settle();
+  assert.equal(c.looks(), 2);
+});
+
 test('what a new version plays that was offered without it is saved once there is a connection again', async () => {
   const asked = { coreReady: true, aiReady: true, aiRequested: true, waiting: { aiRequested: true } };
   // Offline, the waiting version is asked nothing yet, and is offered.
@@ -478,6 +576,25 @@ test('what a new version plays that was offered without it is saved once there i
   cut.faults.network = null;
   for (let times = 0; times < 2; times++) { cut.reconnect(); await until(() => cut.stored.has(NEXT.url), 'saved'); await settle(); }
   assert.equal(cut.saves.filter(({ url }) => url === NEXT.url).length, 2, 'the one that failed and the one that did');
+});
+
+test('what storage refused for a waiting version is not downloaded again at every return of the connection', async () => {
+  for (const part of ['network', 'ai']) {
+    const c = coordinator({ coreReady: true, aiReady: true, aiRequested: true, waiting: { aiRequested: true } });
+    // Room for this version's network and not for another beside it; or not even for the few megabytes of runtime.
+    const next = c.waiting(), post = next.postMessage;
+    if (part === 'network') c.faults.network = storageError(new DOMException('Quota exceeded.', 'QuotaExceededError'), new Uint8Array(117));
+    else next.postMessage = (message, [port]) => {
+      if (message.type !== 'MAHJONG_PREPARE_AI') return post(message, [port]);
+      c.calls.push('next:refused');
+      port.postMessage({ error: 'The AI runtime is not saved offline: this device has too little free storage for it.', storage: true });
+    };
+    await c.api.startOffline();
+    await until(() => c.state().updateReady, 'offered all the same');
+    for (let times = 0; times < 4; times++) { c.reconnect(); await settle(); }
+    assert.equal(part === 'network' ? c.saves.length : c.calls.filter(call => call === 'next:refused').length, 1, part);
+    assert.equal(c.state().phase, 'ready', 'and nothing is said of it: the version that runs has its own');
+  }
 });
 
 test('a newer version that takes the place of one offered, or of one still being saved, is offered once its own Trained AI is saved', async () => {
@@ -560,7 +677,9 @@ test('Update asks first, and says of each mode what the new version keeps and wh
     `Switch to Trained 0.1.2610? The page reloads to load it, and the watched game ends.${TABLE} Offline, it plays only if it was saved on this device.`);
   assert.equal(networkQuestion('0.1.2610', 'guided', { unsaved: true, left }), `Switch to Trained 0.1.2610? The page reloads to load it. This browser cannot save your game: it ends.${TABLE}`);
   // What Trained AI loses is said whatever is played.
-  assert.equal(updateQuestion('guided', { downloading: true }), "Load the new version now? The guided game is kept. Trained AI's download starts afresh.");
+  assert.equal(updateQuestion('guided', { downloading: true, network: { packing: undefined } }), "Load the new version now? The guided game is kept. Trained AI's download starts afresh.");
+  // But for a packed network, whose bytes the next page goes on from.
+  assert.equal(updateQuestion('guided', { downloading: true, network: { packing: 'half' } }), 'Load the new version now? The guided game is kept.');
   assert.equal(updateQuestion('play', { offline: true }), 'Load the new version now? Your match is kept. Offline, Trained AI plays only if the new version has saved it.');
 });
 
@@ -589,7 +708,8 @@ test('the page asks before an update by what it holds, and says a refusal over w
   // One that could not be saved and was left for another mode goes with the page as well, though the match is kept.
   assert.deepEqual(await question({ leftUnsaved: () => ['physical table'] }), ['Your match is kept. Your physical table could not be saved: it ends.']);
   for (const downloading of [{ offline: { network: 'downloading' } }, { workerNote: 'downloading the trained network (59 MB) 12%' }]) {
-    assert.deepEqual(await question(downloading), ["Your match is kept. Trained AI's download starts afresh."], JSON.stringify(downloading));
+    const whole = { updateQuestion: (mode, held) => updateQuestion(mode, { ...held, network: {} }) };
+    assert.deepEqual(await question({ ...downloading, ...whole }), ["Your match is kept. Trained AI's download starts afresh."], JSON.stringify(downloading));
   }
   const away = { navigator: { onLine: false } };
   assert.deepEqual(await question(away), ['Your match is kept. Offline, Trained AI plays only if the new version has saved it.']);
@@ -703,6 +823,20 @@ test('a first visit saves its network at once, beside the install, and the runti
   // The start's own word, checking and then ready, never stood over the save's.
   const said = phases.slice(phases.indexOf('ai'));
   assert.deepEqual([...new Set(said)], ['ai', 'ready']);
+});
+
+test('no part of the network takes room before the game is saved, which a first visit does beside it', async () => {
+  const c = coordinator({ registered: false, coreReady: true, installs: true, held: false });
+  let mayKeep, release;
+  c.faults.transfer = (_url, may) => { mayKeep = may; return new Promise(done => { release = done; }); };
+  const job = c.api.prepareOfflineAi();
+  await until(() => mayKeep, 'the download is under way');
+  assert.equal(mayKeep(), false);
+  c.finishInstall('activated');
+  await until(() => c.state().coreReady, 'the game is saved');
+  assert.equal(mayKeep(), true);
+  release();
+  assert.equal((await job).aiReady, true);
 });
 
 test('the two parts of a save finish in either order, and it is whole only when both are done', async () => {
@@ -836,6 +970,27 @@ test('where nothing can be saved the page leaves the network to the opponent\'s 
   }
 });
 
+test('a browser that cannot run Trained AI says so and fetches nothing of it, whoever asks', async () => {
+  // A newcomer, whose table is Trained; and a player an earlier version saved it for, with a new version waiting.
+  for (const saved of [false, true]) {
+    const c = coordinator({ coreReady: true, aiReady: saved, aiRequested: saved, held: saved, runs: false, waiting: saved && { aiRequested: true } });
+    const seen = [];
+    c.api.watchOffline(value => seen.push(value));
+    assert.equal(await c.api.prepareOfflineAi(), null);
+    await c.api.startOffline(); await settle();
+    await assert.rejects(c.api.prepareNetwork(), /^Error: This browser cannot run Trained AI\.$/);
+    assert.equal(await c.api.prepareOfflineAi({ byPlayer: true }), null);
+    await c.api.refreshOffline(); await settle();
+    c.reconnect(); await settle();
+    assert.deepEqual([c.saves, c.calls.filter(call => call.endsWith('MAHJONG_PREPARE_AI'))], [[], []]);
+    for (const state of seen) {
+      assert.match(text(panel(state)), /Trained AI — optional\. This browser cannot run Trained AI\./);
+      assert.doesNotMatch(panel(state), /AI ready|data-download-ai/, 'nothing to press that cannot help');
+    }
+    assert.match(panel(c.state()), /Offline: game ready.*Fully saved on this device/s);
+  }
+});
+
 test('a page download that fails is incomplete and a storage failure is only an offline warning', async () => {
   const c = coordinator({ coreReady: true, held: false });
   await c.api.startOffline();
@@ -960,6 +1115,18 @@ test('bytes storage refused are handed on for online play, not downloaded again'
   assert.equal(c.saves.length, 1);
 });
 
+test('a browser told to keep nothing for the site, which refuses every question of it, still has the page fetch the network for its opponents', async () => {
+  // Chrome's setting: service workers and Cache Storage are there by name, and answer with a refusal.
+  const c = coordinator({ registered: false, held: false }), bytes = new Uint8Array(116);
+  const denied = async () => { throw new DOMException('The user denied permission to use Service Worker.', 'NotSupportedError'); };
+  Object.assign(c.navigator.serviceWorker, { getRegistration: denied, register: denied });
+  c.faults.network = storageError(new DOMException('An attempt was made to break through the security policy of the user agent.', 'SecurityError'), bytes);
+  assert.equal((await c.api.prepareNetwork()).unstoredNetwork, bytes);
+  await settle();
+  assert.deepEqual([c.saves.length, c.state().network, c.state().phase], [1, 'ready', 'incomplete']);
+  assert.equal(c.state().warning, 'The network is not saved offline: this browser would not keep it. Online play is still available.');
+});
+
 test('a save storage refused is not tried again by itself, at every new game or worker, only at the player\'s word', async () => {
   const bytes = new Uint8Array(116);
   const c = coordinator({ coreReady: true, held: false });
@@ -976,9 +1143,12 @@ test('a save storage refused is not tried again by itself, at every new game or 
   assert.equal(await c.api.prepareNetwork(), null, 'a new worker fetches for itself');
   await settle();
   assert.deepEqual([c.saves.length, c.state().network, c.state().phase], [1, 'ready', 'incomplete']);
-  // Once that worker is gone, so are the bytes.
+  // Once that worker is gone, so are the bytes: the next has it all to fetch,
+  // which the page still says once the player is back from another app.
   c.api.networkReleased();
-  assert.equal(c.state().network, 'none');
+  assert.equal(c.state().network, 'refused');
+  await c.api.refreshOffline(); await settle();
+  assert.equal(c.state().network, 'refused');
   assert.equal(await c.api.prepareOfflineAi(), null);
   assert.equal(c.saves.length, 1);
   // The player's own press tries again, and a save that then works is whole.
@@ -1139,7 +1309,7 @@ test('a network that could not be had is none, and a runtime that failed after i
   await full.api.startOffline();
   assert.equal(await full.api.prepareNetwork(), null);
   await settle();
-  assert.equal(full.state().network, 'none');
+  assert.equal(full.state().network, 'refused');
 });
 
 test('bytes storage refused are ready only while the opponent\'s worker that took them lasts', async () => {
@@ -1153,20 +1323,38 @@ test('bytes storage refused are ready only while the opponent\'s worker that too
   await settle();
   assert.equal(c.state().network, 'ready');
   c.api.networkReleased();
-  assert.equal(c.state().network, 'none');
+  assert.equal(c.state().network, 'refused');
   // Asked for by nobody who would play it: gone with the job.
   const d = coordinator({ coreReady: true, held: false });
   await d.api.startOffline();
   d.faults.network = refusal();
   assert.equal((await d.api.prepareOfflineAi()).unstoredNetwork, bytes);
   await settle();
-  assert.equal(d.state().network, 'none');
+  assert.equal(d.state().network, 'refused');
   // A stored network is not let go with a worker.
   const e = coordinator({ coreReady: true, held: true });
   await e.api.startOffline();
   await settle();
   e.api.networkReleased();
   assert.equal(e.state().network, 'ready');
+});
+
+test('the page keeps no byte of a network storage refused once nothing will use it', async () => {
+  // Club at the table: the player pressed Download trained AI, and no opponent asks for what storage refused.
+  const c = coordinator({ coreReady: true, held: false });
+  await c.api.startOffline();
+  const held = (() => {
+    const bytes = new Uint8Array(116);
+    c.faults.network = storageError(new DOMException('Quota exceeded.', 'QuotaExceededError'), bytes);
+    return new WeakRef(bytes);
+  })();
+  assert.equal((await c.api.prepareOfflineAi({ byPlayer: true })).aiReady, false);
+  c.faults.network = null;
+  await settle();
+  collect();
+  await settle();
+  assert.equal(held.deref(), undefined);
+  assert.equal(c.state().network, 'refused');
 });
 
 test('where nothing can be saved the network is left at none, for the opponent\'s worker to fetch', async () => {

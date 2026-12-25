@@ -354,17 +354,20 @@ test('a file that fails costs the attempt no other file, and the next one fetche
   assert.deepEqual(Object.fromEntries(w.counts), { 'index.html': 1, 'app.js': 1, [failing]: 2 });
 });
 test('quota errors cannot be misreported as successfully saved offline', async () => {
-  const caches = { async open() { return { async match() {}, async put() { throw new Error('QuotaExceededError'); } }; } };
   // Each refusal names what was refused: a full device refuses the game's
-  // files before it ever comes to the network.
-  const w = worker({ caches }); await assert.rejects(w.install(), /^NetworkStorageError: The game is not saved offline: QuotaExceededError$/);
-  assert.equal((await status(w)).coreReady, false);
-  await assert.rejects(download(w), /^Error: Trained AI is not saved offline: QuotaExceededError$/);
-  // The runtime, where the request for it could still be kept.
-  const marked = { async open() { return { async match() {}, async put(request) {
-    if (!String(request.url ?? request).includes('__offline_meta__')) throw new Error('QuotaExceededError');
-  } }; } };
-  await assert.rejects(download(worker({ caches: marked })), /^Error: The AI runtime is not saved offline: QuotaExceededError$/);
+  // files before it ever comes to the network. Never in the browser's own words.
+  for (const [refusal, why] of [[new DOMException('Quota exceeded.', 'QuotaExceededError'), 'this device has too little free storage for it'],
+    [new DOMException('Unexpected internal error.', 'UnknownError'), 'this browser would not keep it']]) {
+    const caches = { async open() { return { async match() {}, async put() { throw refusal; } }; } };
+    const w = worker({ caches }); await assert.rejects(w.install(), new RegExp(`^NetworkStorageError: The game is not saved offline: ${why}\\.$`));
+    assert.equal((await status(w)).coreReady, false);
+    await assert.rejects(download(w), new RegExp(`^Error: Trained AI is not saved offline: ${why}\\.$`));
+    // The runtime, where the request for it could still be kept.
+    const marked = { async open() { return { async match() {}, async put(request) {
+      if (!String(request.url ?? request).includes('__offline_meta__')) throw refusal;
+    } }; } };
+    await assert.rejects(download(worker({ caches: marked })), new RegExp(`^Error: The AI runtime is not saved offline: ${why}\\.$`));
+  }
 });
 test('a worker whose install fails tells its own pages why, and whether storage refused it', async () => {
   const posts = [];
@@ -375,9 +378,9 @@ test('a worker whose install fails tells its own pages why, and whether storage 
   } };
   // No room: storage refuses every write.
   const full = { async open() { return { async match() {}, async put() { throw new DOMException('Quota exceeded.', 'QuotaExceededError'); } }; } };
-  await assert.rejects(worker({ caches: full, clients }).install(), /The game is not saved offline: Quota exceeded\./);
+  await assert.rejects(worker({ caches: full, clients }).install(), /The game is not saved offline: this device has too little free storage for it\./);
   assert.deepEqual(posts.map(([url]) => url), [base, `${base}?mode=watch`], 'another project on the origin is not told');
-  assert.deepEqual(posts[0][1], { type: 'MAHJONG_INSTALL_FAILED', error: 'The game is not saved offline: Quota exceeded.', storage: true });
+  assert.deepEqual(posts[0][1], { type: 'MAHJONG_INSTALL_FAILED', error: 'The game is not saved offline: this device has too little free storage for it.', storage: true });
   // A file the server refuses is no matter of storage.
   posts.length = 0;
   const refusing = worker({ clients, network: name => new Response(bodies[name], { status: name === 'app.js' ? 503 : 200 }) });

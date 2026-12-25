@@ -237,8 +237,8 @@ test('a new game after a stand-in: the chosen table where the network is at hand
   const rows = [
     ['saved on this device', { network: 'ready' }, false],
     ['storage refused, the bytes held for the worker', { network: 'ready' }, false],
-    ['storage refused, no bytes held, nothing fetching', { network: 'none' }, false],
-    ['storage refused, no bytes held, the worker fetching', { network: 'none', workerNote: 'downloading the network 40%' }, true],
+    ['storage refused, no bytes held, nothing fetching', { network: 'refused' }, false],
+    ['storage refused, no bytes held, the worker fetching', { network: 'refused', workerNote: 'downloading the network 40%' }, true],
     ['nothing can be saved, the worker loaded', { network: 'none', workerLoaded: true }, false],
     ['nothing can be saved, the worker loading', { network: 'none', workerNote: 'downloading the network 12%' }, true],
     ['nothing can be saved, the worker gone', { network: 'none' }, false],

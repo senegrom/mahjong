@@ -4,6 +4,7 @@
 import { networkReleased, prepareNetwork, refreshOffline } from './offline.js';
 import { networkIsStored } from './network-store.js';
 import { networkUrl, playedNetwork } from './trained-network.js';
+import { RUNS_TRAINED } from './trained-support.js';
 import { MEMORY_LIMITS_MIB, nextMemoryLimit } from './memory-budget.js';
 import { batchesOnCard, resetCard } from './gpu-batches.js';
 import { networkHeld } from './network-held.js';
@@ -52,14 +53,25 @@ let onLoading = null;
 // opening was closed too. A mark stands from a worker's start until it has
 // answered once, or is let go, as when the page is left in the ordinary way: a
 // page that finds it as it loads leaves its first question to the player's
-// Retry, or to Club.
+// Retry, or to Club. It is down where the page may be closed for any other
+// reason: between a start nobody asked for yet (warmPolicy) and the first
+// question, while the player thinks, and while the page is out of sight.
 const STARTING_KEY = 'riichi.trained.starting.v1';
 const CLOSED_STARTING = 'This page closed while Trained AI was starting.';
+let starting = false;
 function markStarting(on) {
-  try { if (on) localStorage.setItem(STARTING_KEY, '1'); else localStorage.removeItem(STARTING_KEY); } catch { /* Not remembered, then. */ }
+  starting = on;
+  try { if (on && document.visibilityState !== 'hidden') localStorage.setItem(STARTING_KEY, '1'); else localStorage.removeItem(STARTING_KEY); } catch { /* Not remembered, then. */ }
 }
-let closedStarting = false;
-try { closedStarting = localStorage.getItem(STARTING_KEY) !== null; } catch { /* Nothing is remembered here. */ }
+document.addEventListener?.('visibilitychange', () => { if (starting) markStarting(true); });
+const marked = () => { try { return localStorage.getItem(STARTING_KEY) !== null; } catch { return false; /* Nothing is remembered here. */ } };
+let closedStarting = marked();
+/** Whether the page before this one was closed as the network started. A mark
+ * found as this one loaded, and gone since, was another window's. */
+const foundClosed = () => (closedStarting &&= marked());
+// Whether this worker has answered a question, and whether a start nobody had
+// asked for has failed in this page.
+let proven = false, warmFailed = false;
 
 export function reportProgress(callback) { onProgress = callback; }
 
@@ -155,12 +167,13 @@ function ensureWorker() {
   const current = new Worker(new URL('./policy.worker.js', import.meta.url), { type: 'module' });
   worker = current;
   loaded = false;
+  proven = false;
   networkHeld(false);
   markStarting(true);
   stillLoading(current);
   current.onmessage = ({ data }) => {
     if (worker !== current) return;
-    const { id, action, analysis, analyses, error, progress, ready, memory } = data;
+    const { id, action, analysis, analyses, error, progress, ready, memory, warm } = data;
     const pending = waiting.get(id);
     // Initialization and memory failures poison ORT inside this worker. All
     // modes need a fresh runtime on retry, including after a cancelled call.
@@ -210,8 +223,10 @@ function ensureWorker() {
     // on to its next request now, so the requests still waiting, none of them
     // begun yet, are timed from here. This one is settled first, so that it
     // counts in none of their backstops.
-    markStarting(false);
+    proven ||= !warm;
     pending?.resolve(analyses ?? analysis ?? action);
+    // A question that came while the network was loaded for none is the first.
+    if (proven || !waiting.size) markStarting(false);
     networkLoaded();
   };
   current.onerror = (event) => {
@@ -224,6 +239,7 @@ function ensureWorker() {
 }
 
 export async function modelIsAvailable() {
+  if (!RUNS_TRAINED) return false;
   // Loaded, it plays on whatever is stored or can be reached.
   if (networkInWorker()) return true;
   try {
@@ -249,15 +265,30 @@ export function analyzePolicy(planes, mask, signal) {
   return requestPolicy(planes, mask, DECISION_MS, signal);
 }
 
+/** Has the worker load the network before anybody asks it anything, for a
+ * table with a Trained seat and the network at hand, or refused by storage and
+ * that worker's to download (App): the second or more that takes, far more on
+ * a phone, then lies behind the player's own thinking and not behind their
+ * first tile. It is a request like any other, so that it is handed bytes
+ * storage refused and is given more memory where the first ceiling is too low,
+ * but one that fails says nothing: the first question asks again, and says
+ * why. Nothing is started where a worker is there or on its way, where the
+ * page was closed as one started, nor again once this failed. */
+export function warmPolicy() {
+  if (worker || preparation || foundClosed() || warmFailed) return;
+  requestPolicy(null, null, DECISION_MS).catch(error => { warmFailed ||= error?.name !== 'AbortError'; });
+}
+
 /** The best legal move and weights of several positions, asked in one
  * forward pass, in the order given: what a whole-game review asks of the
  * network. Each position is `{ planes, mask }`. The deadline grows with the
  * batch, since a slow phone takes a good part of a second a position. Once
  * the graphics card has shown that it answers as this worker does, faster,
- * batches of two or more go to it instead (gpu-batches.js). */
-export function analyzeBatch(positions, signal) {
+ * batches of two or more go to it instead (gpu-batches.js), whose `dropped`
+ * a caller that keeps its signal back hands on. */
+export function analyzeBatch(positions, signal, dropped) {
   if (!positions.length) return Promise.resolve([]);
-  return batchesOnCard(positions, signal, batchOnWasm);
+  return batchesOnCard(positions, signal, batchOnWasm, dropped);
 }
 
 function batchOnWasm(positions, signal) {
@@ -269,14 +300,14 @@ function batchOnWasm(positions, signal) {
 }
 
 async function requestPolicy(planes, mask, timeout, signal, count) {
-  if (closedStarting) { closedStarting = false; throw new Error(CLOSED_STARTING); }
+  if (foundClosed()) { closedStarting = false; throw new Error(CLOSED_STARTING); }
   // Prepare once before any deadline starts. Cache eviction or a failed
   // persistence retry must not gate a network already resident in ORT.
   if (signal?.aborted) throw new DOMException('Match changed', 'AbortError');
   // A transferred observation cannot be replayed after a memory-limit retry.
   // Retain this small snapshot until the decision settles; send a copy below.
-  planes = planes.slice();
-  mask = Array.from(mask);
+  planes = planes?.slice();
+  mask = Array.from(mask ?? []);
   const owner = generation;
   const prepared = preparePolicy();
   if (signal) {
@@ -292,7 +323,8 @@ async function requestPolicy(planes, mask, timeout, signal, count) {
   return new Promise((resolve, reject) => {
     const id = nextId++;
     // A match that ends drops its own request and no more: the worker,
-    // with the runtime and the model loaded, stays for the next match.
+    // with the runtime and the model loaded, stays for the next match, unless
+    // no seat of that one asks it (App, start).
     const abort = () => {
       finish(reject, new DOMException('Match changed', 'AbortError'));
       // Drop queued work for an edited physical position or a closed match.
@@ -319,12 +351,13 @@ async function requestPolicy(planes, mask, timeout, signal, count) {
     // worker loads it again first.
     const dispatch = () => {
       clearInterval(timer);
-      const copy = planes.slice();
+      const copy = planes?.slice();
       const target = ensureWorker();
+      if (copy && !proven) markStarting(true);
       const message = { id, url: networkUrl(playedNetwork()), runtimeBase: runtimeBase(),
-        scope: new URL('./', document.baseURI).href, planes: copy, mask, details: true, memoryLimitMiB };
+        scope: new URL('./', document.baseURI).href, memoryLimitMiB, ...(copy ? { planes: copy, mask, details: true } : { warm: true }) };
       if (count) message.count = count;
-      const transfer = [copy.buffer];
+      const transfer = copy ? [copy.buffer] : [];
       // A fresh worker is handed bytes storage refused rather than fetch them.
       if (unstored && !loaded) {
         message.network = unstored;

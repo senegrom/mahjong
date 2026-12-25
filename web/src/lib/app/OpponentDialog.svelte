@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Opponent, OpponentDialogProps } from './types';
   import { opponentName, OPPONENT_TYPES, OPPONENT_POSITIONS } from '../opponents.js';
+  import { CANNOT_RUN, RUNS_TRAINED } from '../trained-support.js';
 
   // Only the draft is editable here. App confirms replacement of the current
   // match before promoting these assignments to the active opponents.
@@ -32,7 +33,7 @@
       </label>
     {/each}
   </div>
-  {#if !trainedAvailable && !opponents.includes('neural')}<p class="custom-help">The trained network is not available right now.</p>{/if}
+  {#if !trainedAvailable && !opponents.includes('neural')}<p class="custom-help">{RUNS_TRAINED ? 'The trained network is not available right now.' : CANNOT_RUN}</p>{/if}
   <div class="custom-actions">
     <button class="app-control" onclick={() => customDialog?.close()}>Cancel</button>
     <button class="app-control primary" onclick={startCustomTable} disabled={!ready || Boolean(saveConflict)}>Start custom game</button>

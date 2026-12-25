@@ -34,6 +34,9 @@ export interface DiscardAnalyser { discard_hint(tile: Tile): DiscardHint }
 export interface PendingOpponent { player: number; position: string }
 export interface OfflineState {
   supported?: boolean | null;
+  /** False where this browser cannot run Trained AI (trained-support.js):
+   * `warning` says so, and nothing of it is offered or fetched. */
+  runsTrained?: boolean;
   coreReady: boolean; aiReady: boolean; hasModel: boolean;
   /** 'ai' while a trained save runs, from the moment a Trained player is
    * chosen until the network and its runtime are both saved, and 'incomplete'
@@ -58,10 +61,11 @@ export interface OfflineState {
   installing?: boolean;
   /** Where the trained network itself stands, apart from the whole save
    * (`phase`), which also waits for the runtime:
-   * - 'none': no network asked for, or the ask failed; or the page leaves it
-   *   to the opponent's worker to fetch (nothing can be saved here, storage
-   *   had no room for it, or bytes storage refused have gone with the
-   *   worker that took them).
+   * - 'none': no network asked for, or the ask failed; or nothing can be
+   *   saved here, and the page leaves it to the opponent's worker to fetch.
+   * - 'refused': the page leaves it to that worker because storage had no
+   *   room for it or refused it on an earlier visit, or because the bytes it
+   *   refused on this one have gone with the worker that took them.
    * - 'waiting': asked for, and waiting its turn behind another window's or
    *   worker's download of it.
    * - 'downloading': its bytes are arriving, and `progress` is the percent
@@ -73,7 +77,7 @@ export interface OfflineState {
    * Set by offline.js at every turn: the start's look at what is stored, each
    * save, its failure and retry. A pick of another network reloads the page,
    * which starts again from 'none'. */
-  network?: 'none' | 'waiting' | 'downloading' | 'ready';
+  network?: 'none' | 'refused' | 'waiting' | 'downloading' | 'ready';
 }
 export interface OfflineStatusProps {
   offline: OfflineState; downloadAi: () => void; open?: boolean;

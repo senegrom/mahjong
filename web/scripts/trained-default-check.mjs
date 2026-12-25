@@ -68,6 +68,9 @@ const chosenClub = { ...previousDefaults, version: 6, reviewHideMove: false, rev
 
 const cases = browserChecks();
 let browser;
+// While set, a page is opened as in a browser whose WebAssembly lacks what
+// Trained AI's runtime needs.
+let withoutSimd = false;
 // Trained AI's worker, stood in for by one that says it downloads the
 // network and holds every question until the page releases it ({ release }),
 // then answers each, as ever after, with the last legal move.
@@ -126,6 +129,7 @@ async function open({ mode = 'play', link = mode === 'play' ? '' : `?mode=${mode
       return worker;
     };
   }, { prompt: PROMPT, standIn, code: STAND_IN });
+  if (withoutSimd) await page.evaluateOnNewDocument(() => { WebAssembly.validate = () => false; });
   await page.evaluateOnNewDocument(({ url, reachable, saved, hold }) => {
     for (const [key, value] of Object.entries(saved)) if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
     const realFetch = window.fetch;
@@ -231,6 +235,29 @@ try {
     await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).difficulty === 'club', {}, SETTINGS_KEY);
     assert.deepEqual((await settings(page)).opponents, ['club', 'club', 'club'], 'the player\'s fallback is the table they now have');
     assert.equal(await page.$eval('select[aria-label="Opponents"]', el => el.value), 'club');
+    assert.deepEqual(page.problems, []);
+  });
+
+  await check('a browser that cannot run Trained AI says so at its first move, fetches nothing of it, and offers Club without a Retry', async () => {
+    withoutSimd = true;
+    const page = await open().finally(() => { withoutSimd = false; });
+    await page.waitForSelector('.board');
+    await page.waitForFunction(() => document.querySelector('.failure, .hand button[data-hand-index]:not(:disabled)'), { timeout: 60000 });
+    if (!await page.$('.failure')) await page.click('.hand button[data-hand-index]:not(:disabled)');
+    await page.waitForSelector('.failure .recovery-actions', { timeout: 60000 });
+    assert.equal(await page.$eval('.failure [role="alert"]', el => el.textContent), 'This browser cannot run Trained AI.');
+    assert.deepEqual((await page.$$eval('.failure .recovery-actions button', buttons => buttons.map(button => button.textContent.trim()))).map(words => words.replace(/left|opposite|right/, '…')),
+      ['Use Club for … opponent only', 'Continue with Club opponents', 'New game']);
+    // Once the game is saved, neither the network nor the runtime has been asked for, and the section offers no download.
+    await page.waitForFunction(() => document.querySelector('[data-offline-status]')?.textContent === 'Offline: game ready', { timeout: 120000 });
+    assert.match(await page.$eval('[data-ai-status]', el => el.textContent), /This browser cannot run Trained AI\.$/);
+    assert.equal(await page.$('[data-download-ai]'), null);
+    assert.equal(await page.evaluate(() => window.networkDownloads), 0);
+    for (const url of ai) assert.equal(requested.get(url) ?? 0, 0, `fetched for nothing: ${url}`);
+    await page.screenshot({ path: resolve(output, 'trained-default-cannot-run.png'), fullPage: true });
+    await clickButton(page, '.failure .recovery-actions', 'Continue with Club opponents');
+    await page.waitForFunction(() => !document.querySelector('.failure') && document.querySelector('.hand button[data-hand-index]:not(:disabled), .call-options button:not(:disabled)'), { timeout: 45000 });
+    assert.deepEqual((await settings(page)).opponents, ['club', 'club', 'club']);
     assert.deepEqual(page.problems, []);
   });
 

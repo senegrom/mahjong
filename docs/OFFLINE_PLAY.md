@@ -77,11 +77,12 @@ tried again by itself while the page stays open and connected: after five
 seconds, then twice as long each time, up to five minutes, each attempt
 keeping the files it finished. Offline, a reconnect starts it instead. An
 install or a repair that storage refused, for want of room or otherwise, is
-not told as a lost connection: the line says what was refused and what the
-browser said of it ("The game is not saved offline: …"), as the install's
-worker told the page before it went, and such an install is not tried again
-by itself. The same holds for the trained AI, whose line names the runtime
-or the network and says that online play is still available. The
+not told as a lost connection: the line says what was refused, and that the
+device has too little free storage for it or that the browser would not keep
+it ("The game is not saved offline: …"), never in the browser's own words, as
+the install's worker told the page before it went, and such an install is not
+tried again by itself. The same holds for the trained AI, whose line names the
+runtime or the network and says that online play is still available. The
 optional download/retry button requests only the trained AI package, not an
 already complete game or its graphics.
 
@@ -115,6 +116,18 @@ one. A page that plays a picked network and finds it saved already tells the
 worker once, so that a pick made before picks were remembered, and never
 downloaded since, is kept like any other.
 
+On a device with no room for one network more the others go for the one the
+page plays: where storage refuses it, once it has arrived and been checked, the
+worker lets go of every other network, picks included, and the page saves it
+again. After a release with a new default the old one would otherwise fill the
+room the new one needs for good, and neither would play offline. Nothing goes
+before the new one is in hand, nor for one that would not fit all the same, nor
+while a newer version waits, whose page may play any of them; and a waiting
+version's network never takes the room of the one being played. A second window
+that is still open and plays the one that went does not save it again by itself,
+only at the player's press: the two would take the room from each other by turns,
+a whole download each time.
+
 Loading the network into the opponent's worker is its own phase. The worker is
 asked only once the page has the network in hand, so the two never fetch it
 side by side, and it does not wait for the runtime to be saved, which it loads
@@ -124,7 +137,18 @@ downloads it itself, showing its
 progress. That phase has no fixed deadline: it ends when the worker has reported
 nothing for two minutes. The 20-second deadline for a move starts only once the
 network is loaded and the worker begins that move. A Retry after a failed start
-tries offline saving again.
+tries offline saving again. A match under way with a Trained seat has the worker
+load the network as soon as it is at hand, or, where storage refused it, begin
+to download it as the page opens, while the player still thinks about the first
+tile, rather than once that tile is thrown. Nothing asks for it early at the end
+of a game, for a table without a Trained seat or in another mode, once the
+opponents have failed and the table offers Retry or Club, nor in a page that
+finds that the last one was closed, in the player's sight, as the network
+started; and one that fails says nothing, since the first move asks again. A new
+match without a Trained seat lets the worker go, and the 400 MB it holds with
+it, where the network and its runtime are both saved: the hand's notes or a
+review that ask Trained AI start it again from there, at the cost of that one
+load.
 
 On a desktop whose reviews run on its graphics card (see [WebGPU on
 desktops](ONNX_RUNTIME.md#webgpu-on-desktops)), the WebGPU runtime's 29.9 MB
@@ -141,7 +165,8 @@ network itself (59 MB packed, over 100 MB for a network published whole),
 because a browser cuts a service worker's work short after a few minutes, too
 soon for the network on a slow link (see [cache lifetime and
 upgrades](ONNX_RUNTIME.md#cache-lifetime-and-upgrades)). A page has no such
-deadline: a transfer that keeps receiving bytes may take up to three hours.
+deadline: a transfer that keeps receiving bytes may take up to three hours,
+which begin again where a computer asleep has overrun them.
 A packed network's transfer that has received bytes and then stalls for a
 minute, whose connection drops, or whose host cannot answer just now (408, 429
 or 5xx), keeps them and asks for the rest after a
@@ -151,7 +176,16 @@ bytes come again; the whole file's digest still decides. One that fails
 before any byte arrived is said at once and offers Club, as before. One
 that fails after its pauses, and any stall of a network published whole,
 which its host stores gzipped and cannot serve in part, fails and can be
-retried, from the start.
+retried. Once the game itself is saved, what has arrived of a packed network is
+kept as it comes, a piece of
+eight megabytes at a time beside the networks, so that a retry, and a page
+opened again after it was closed in the middle or let go by a phone, ask only
+for the rest. The pieces go before the whole is saved, which may find no room
+beside them, and wherever the whole does not fit its digest, so that a wrong
+byte among them costs one download and never the next. They go too where storage
+refuses a file of the game beside them, a new version's above all, the last one
+first and no more than the file needs, and the download goes on from the others.
+A network published whole starts from its first byte each time.
 Every percentage and size said of the network is of what is downloaded, the
 packed file where the network is packed, and never goes back.
 The two are saved side by side, in either order. The page begins the network
@@ -166,7 +200,7 @@ saved. The table speaks only of the network itself: it shows the percentage
 while the network downloads, says so while another window's download of it
 goes first, and says nothing once the network is in hand, when the opponent
 plays though the runtime may still be saving. The offline state says where
-the network stands apart from the whole save (`network`: none, waiting,
+the network stands apart from the whole save (`network`: none, refused, waiting,
 downloading or ready; see `OfflineState` in `web/src/lib/app/types.ts`), and
 a returning player's saved network is ready from the start. A network that
 cannot be fetched fails the Trained opponent at once; a runtime that cannot
@@ -235,18 +269,27 @@ after seven days without a visit, though not from the Home Screen app; no web ap
 can guarantee retention after the operating system deletes its data. Readiness
 is checked
 against CacheStorage at startup and when the app returns to the foreground,
-not inferred from a flag in the saved match. Unsupported storage is explicitly
+not inferred from a flag in the saved match: website data deleted while the app
+is open is noticed then, and the game is saved again by itself. Unsupported storage is explicitly
 labelled online-only. Saved matches remain a separate, unchanged mechanism.
-When the browser reports too little free storage for the network, the page does
-not download it only to have it refused; the opponent's worker fetches it once
-for the session. When storage refuses a network the page has already verified,
-those bytes go to the worker instead of being downloaded again. A network
-that storage refused in this page is not saved again by itself, at the next
-new game or worker or for a waiting update: only the player's own press of
-the offline panel's download button, or a reload, tries again. A refusal of
+When the browser reports too little free storage for the network, what would go
+for it counted as free, the page does not download it only to have it refused;
+the opponent's worker fetches it once for the session. Chrome never reports too
+little: it tells every page that there are ten gigabytes. When storage refuses
+a network the page has already verified, those bytes go to the worker instead
+of being downloaded again. A network that storage refused is not downloaded to
+be saved again by itself, at the next new game or worker or for a waiting
+update, nor on a later visit, which says as before why it is not saved: the
+page remembers the refusal, and only the player's own press of the offline
+panel's download button tries again. A Trained opponent plays all the same, on
+the network its own worker fetches for the session and saves should there be
+room by then, which ends the refusal. One that others could not go for while a
+newer version waited is tried again once none does. A waiting version's network
+that storage refused beside the one being played is not downloaded again
+either; its own page tries it once it runs. A refusal of
 the runtime alone, beside a network that is stored, is tried again at the
 next ask, as it always was: it costs a few megabytes, not the network. Until then the
-network is 'ready' while the worker holds the bytes it was handed, and 'none'
+network is 'ready' while the worker holds the bytes it was handed, and 'refused'
 once that worker is gone, when the next worker fetches it for itself.
 These checks never read the network again: they read the size and digest
 recorded when the network was verified and stored. The network is checked in
@@ -257,23 +300,28 @@ memory](ONNX_RUNTIME.md#verification-and-memory)).
 
 The page is loaded from its saved copy, so a version published since does not
 show, however often it is reloaded. The browser looks for one as the page
-loads, and the page asks again once it has started. An update installs beside
-the version that runs, with the game and graphics alone, never the network, and
-on a slow link it resumes over several attempts like a first install. Then it
-waits, and a button, **Update**, comes into the game's bar, in every mode,
-whether the browser found it before the page began to watch for one or after.
+loads, and the page asks again once it has started, whenever the player comes
+back to it or the connection does, and where Trained AI could not be saved,
+every ten minutes at most: a page may stay open for days, and one opened
+offline has not asked yet. A page whose storage refused the new version asks no
+more, since each time would download it only to have it refused; the next one
+does. An update installs beside the version that runs, with
+the game and graphics alone, never the network, and on a slow link, or one that
+breaks, it resumes over several attempts like a first install. Then it waits,
+and a button, **Update**, comes into the game's bar, in every mode, whether the
+browser found it before the page began to watch for one or after.
 Nothing under the bar moves, so that no press meant for a tile lands on another,
 and a screen reader hears **A new version is ready.** Nothing changes by itself.
 
 Pressed, **Update** asks first, and says what the new version keeps and what it
 does not: a match, a guided game and a physical table come back as they were; a
 watched game ends, and the physical table's undo history starts afresh, as do
-Trained AI's review of the match, whose answers the page alone holds, and a
-download of its network still under way. Where the browser saves nothing, in
-Play or in the mode on the screen, it says that instead. A table or guided game
-that could not be saved and was left for another mode it names beside that, as
-ending, and an offline player who has Trained AI is told that it plays only if
-the new version has saved it.
+Trained AI's review of the match, whose answers the page alone holds, and the
+download, still under way, of a network published whole. Where the browser
+saves nothing, in Play or in the mode on the screen, it says that instead. A
+table or guided game that could not be saved and was left for another mode it
+names beside that, as ending, and an offline player who has Trained AI is told
+that it plays only if the new version has saved it.
 Then the waiting version takes over, the button reads **Updating…**, and the
 page loads again in the mode it was in. The files of the version it replaces go
 with that version's worker, so the waiting version counts the site's windows
@@ -285,10 +333,11 @@ page, and is put aside before **Update** can be pressed.
 
 When Trained AI was ever requested, the update's runtime and network are saved
 while you play, and the update is offered only once they are, or could not be,
-or after half an hour with the page awake: taken before, it would fetch them
-again from the start. Where the connection failed that save, it is tried again
-once there is one. If it does not finish, the update saves them itself once it
-starts, with the status panel showing progress (see [cache lifetime and
+or after half an hour with the page awake: taken before, it would have the rest
+of them still to fetch, and all of a network published whole. Where the
+connection failed that save, it is tried again once there is one. If it does not
+finish, the update saves them itself once it starts, with the status panel
+showing progress (see [cache lifetime and
 upgrades](ONNX_RUNTIME.md#cache-lifetime-and-upgrades)). The update plays the
 network you picked while it still lists it, and its own default otherwise. An
 update that makes a new network the default forgets every earlier pick and
@@ -297,8 +346,9 @@ otherwise the update saves it once it runs while connected. Until the network
 it plays is saved, **Offline: game ready** is shown and Trained opponents need
 a connection. So take an update before a flight, not on it, and check for
 **Offline: game + AI ready** after it. The previous network stays stored until
-the new one is saved. No downloaded model is replaced merely because a newer UI
-was published.
+the new one is saved, or, where there is no room for both, until it has
+arrived. No downloaded model is replaced merely because a newer UI was
+published.
 
 ## Verification
 
@@ -325,7 +375,10 @@ assertions remain part of verification.
 through the model worker's code from a stand-in bucket and builds the site
 listing it packed: the first download is cut twice and must resume by byte
 ranges, store the packed file and play, the opponents' worker widening it,
-and a page opened again plays from what is stored with the bucket refusing.
+and a page opened again plays from what is stored with the bucket refusing. A
+page closed in the middle of the download is followed by one that asks for the
+rest alone, and where Chrome's storage is held to room for one network, the one
+an earlier version left goes for the one the page plays.
 `scripts/network-picker-check.mjs` picks each listed network but the default
 in the production build and then the default again, and checks that each page
 asks for its own network's address alone, names it, and that the real service
