@@ -4,19 +4,26 @@ import { PHYSICAL_KEY, emptyPosition, parsePhysical, pickedAgent } from './physi
 // also holds a cross-window lock and compares the exact record it started from.
 let pending = Promise.resolve();
 // The newest draft of each kind handed in here, by its format's key, and once
-// a save has failed, `{ storage, from, noun }`: `from` is the record that the
+// a save has failed, `{ storage, from, format }`: `from` is the record that the
 // draft follows. The save that failed can be an older draft's, or an editor's
 // before this one, with others still waiting behind it. An editor and its
 // store go as the player looks at another mode, and then only these have what
 // the player was told an open window keeps.
 const newest = new Map(), unsaved = new Map();
+/** Whether two records hold the same table, whatever agent is kept beside it:
+ * a pick in another window is no change of the table. No record is an empty one. */
+const sameTable = ({ parse, empty }, one, other) => {
+  if (one === other) return true;
+  const [a, b] = [one, other].map(record => (record === null ? empty() : parse(record)));
+  return Boolean(a && b) && JSON.stringify(a) === JSON.stringify(b);
+};
 /** What this window alone has typed in, by its format's `noun`: a page that
  * loads again has lost it. Nothing is lost where the record holds the same, as
  * after an edit undone again, or where another window has written it since:
  * read() does not hand that draft back. */
-export const leftUnsaved = () => [...unsaved].filter(([key, { storage, from }]) => {
-  try { return newest.get(key) !== from && (storage?.getItem(key) ?? null) === from; } catch { return true; }
-}).map(([, { noun }]) => noun);
+export const leftUnsaved = () => [...unsaved].filter(([key, { storage, from, format }]) => {
+  try { return newest.get(key) !== from && sameTable(format, storage?.getItem(key) ?? null, from); } catch { return true; }
+}).map(([, { format }]) => format.noun ?? NOUN);
 const LOCK = 'riichi.physical-table.writer';
 // What the store's messages call what it keeps: its format's `noun`. The
 // guided game shares the store, and used to rewrite these sentences as it
@@ -93,7 +100,7 @@ export class PhysicalStore {
    * another window has saved, and not where the record holds the same. */
   draft() {
     const kept = unsaved.get(this.format.key), text = newest.get(this.format.key);
-    return kept?.storage === this.storage && (kept.from === this.expected || this.pickedElsewhere(kept.from)) && text !== kept.from && this.format.parse(text) ? text : null;
+    return kept?.storage === this.storage && sameTable(this.format, kept.from, this.expected) && text !== kept.from && this.format.parse(text) ? text : null;
   }
 
   /** Waits for this window's queued saves, for as long as is reasonable.
@@ -118,8 +125,7 @@ export class PhysicalStore {
   /** Whether another window's `record` holds the very table this window's
    * does: only an agent was picked there, beside it. */
   pickedElsewhere(record) {
-    const { parse, empty } = this.format, theirs = parse(record);
-    return Boolean(theirs) && JSON.stringify(theirs) === JSON.stringify(this.expected === null ? empty() : parse(this.expected));
+    return record !== null && sameTable(this.format, record, this.expected);
   }
 
   save(position, { clearUnreadable = false, agent = null } = {}) {
@@ -140,7 +146,7 @@ export class PhysicalStore {
     let stalled = false;
     newest.set(this.format.key, text);
     const keep = () => {
-      if (unsaved.get(this.format.key)?.storage !== this.storage) unsaved.set(this.format.key, { storage: this.storage, from: this.expected, noun: this.format.noun ?? NOUN });
+      if (unsaved.get(this.format.key)?.storage !== this.storage) unsaved.set(this.format.key, { storage: this.storage, from: this.expected, format: this.format });
     };
     const write = async () => {
       if (retry) {

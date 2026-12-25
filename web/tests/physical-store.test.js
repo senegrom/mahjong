@@ -481,6 +481,34 @@ test('the store knows of a draft that goes with the page, for as long as only th
   }
 });
 
+test('a table this window could not save is still its own once another window has picked an agent beside it', async () => {
+  // Saved before or never: the pick writes a record of the very table this window's draft follows.
+  for (const saved of [null, { ...emptyPosition(), wall: 60 }]) {
+    const { PhysicalStore, leftUnsaved } = await import(`../src/lib/physical-store.js?picked-${Boolean(saved)}`);
+    const env = environment(saved && encoded(saved)), refuse = env.storage.setItem; let room = false;
+    env.storage.setItem = (key, value) => { if (!room) throw new DOMException('full', 'QuotaExceededError'); refuse(key, value); };
+    const conflicts = [], first = new PhysicalStore(env.storage, env.locks, { onConflict: words => conflicts.push(words) });
+    const typed = { ...await first.read(), wall: 44 };
+    assert.equal(await first.save(typed), false);
+    assert.deepEqual(leftUnsaved(), ['physical table']);
+    env.values.set(PHYSICAL_KEY, JSON.stringify({ version: 1, position: saved ?? emptyPosition(), agent: 'club' }));
+    first.changed({ key: PHYSICAL_KEY, storageArea: env.storage });
+    assert.deepEqual([conflicts, leftUnsaved()], [[], ['physical table']], 'a page that loads again would lose it');
+    first.close();
+    const again = new PhysicalStore(env.storage, env.locks, {});
+    assert.equal((await again.read()).wall, 44, 'it comes back after a look at another mode');
+    room = true;
+    assert.equal(await again.save(typed), true);
+    assert.deepEqual([parsePhysical(env.storage.getItem(PHYSICAL_KEY)).wall, leftUnsaved()], [44, []]);
+    // A table that was changed there is that window's, and not taken back.
+    room = false; assert.equal(await again.save({ ...typed, wall: 43 }), false);
+    env.values.set(PHYSICAL_KEY, encoded({ ...typed, wall: 50 }));
+    assert.deepEqual(leftUnsaved(), []);
+    again.close();
+    assert.equal((await new PhysicalStore(env.storage, env.locks, {}).read()).wall, 50);
+  }
+});
+
 test("the store's sentences name what it keeps: the physical table, or what its format calls itself", async () => {
   const game = { key: PHYSICAL_KEY, lock: 'riichi.physical-table.writer', noun: 'guided game', empty: emptyPosition,
     parse: text => JSON.parse(text).position, encode: encoded };
