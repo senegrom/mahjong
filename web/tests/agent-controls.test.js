@@ -422,10 +422,11 @@ test("the guide brings a refusal, and a settlement's answer, into view: each com
 test('a refused correction is said by the guide, and goes with a step, an Undo or another choice', async () => {
   const { source, ast } = component('../src/lib/GuidedPlay.svelte'), at = node => source.slice(node.start, node.end);
   const written = name => at(find(ast.instance, node => node.type === 'FunctionDeclaration' && node.id?.name === name));
-  const shown = [], state = { blocked: false, fixPlace: 1, fixWhich: '', fixChii: null, fixRefusal: null, fixLine: { scrollIntoView(how) { shown.push(how.block); } },
+  const shown = [], landed = [], state = { blocked: false, fixPlace: 1, fixWhich: '', fixChii: null, fixRefusal: null, fixLine: { scrollIntoView(how) { shown.push(how.block); } },
     position: { indicators: [], players: [{}, { discards: [{ tile: '9m' }] }] }, game: { log: ['one', 'two'] }, snapshot: () => state.game, validate: null, settle_physical: null,
     choicesOf: null, tick: async () => {}, repeatedClick, guidedEvent() { throw new Error('Undo to enter the discard on offer again'); } };
-  const context = vm.createContext(state), correct = vm.runInContext(`${written('refuseFix')}\n${written('correct')}\ncorrect`, context);
+  Object.assign(state, { state: { stage: 'responses' }, closed: false, promptHeading: 'the heading', land: (...where) => landed.push(where) });
+  const context = vm.createContext(state), correct = vm.runInContext(`${written('refuseFix')}\n${written('arrive')}\n${written('correct')}\ncorrect`, context);
   const settled = () => new Promise(resolve => setImmediate(resolve)), said = () => state.fixRefusal && [state.fixRefusal.at, state.fixRefusal.words];
   // The palette is told nothing: its own line stayed until it was pressed again.
   assert.equal(correct('9p'), undefined); await settled();
@@ -443,6 +444,13 @@ test('a refused correction is said by the guide, and goes with a step, an Undo o
   const clears = find(ast.instance, node => node.type === 'CallExpression' && node.callee?.name === '$effect' && at(node).includes('fixKey')).arguments[0];
   vm.runInContext(`let fixKey = ''; (${at(clears)})()`, context);
   assert.equal(state.fixRefusal, null);
+  // One that is taken leaves focus on its palette, unless the question changes with it: then the page goes on to the new one.
+  state.guidedEvent = () => { state.state = { stage: state.next }; return state.game; };
+  for (const [next, went] of [['responses', []], ['decision', [['the heading', true]]]]) {
+    Object.assign(state, { next, fixPlace: 1, fixWhich: '0', state: { stage: 'responses' } }); landed.length = 0;
+    correct('9p', { detail: 1 }); await settled();
+    assert.deepEqual([landed, state.fixWhich, said()], [went, '', null], next);
+  }
 });
 
 /** The page's own effect that restores the saved match as Play is first

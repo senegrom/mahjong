@@ -223,11 +223,12 @@
       fixWhich = ''; fixSelect?.focus({ preventScroll: true });
     } catch (error) { void refuseFix(error, 'riichi'); }
   }
-  // Focus stays on the palette, which the correction leaves in place; a double
-  // click's second press corrects nothing more (step).
+  // Focus stays on the palette, which the correction leaves in place, but where
+  // the question changes with it: the tile on offer can be taken after all, or
+  // no longer. A double click's second press corrects nothing more (step).
   function correct(tile, press) {
     if (blocked || repeatedClick(press)) return;
-    const which = Number(fixWhich), event = fixPlace === 'hand'
+    const asked = state.stage, which = Number(fixWhich), event = fixPlace === 'hand'
       ? fixWhich === 'drawn' ? { type: 'correct', from: position.drawn, tile, drawn: true } : { type: 'correct', from: fixWhich, tile }
       : fixPlace === 'dora' ? { type: 'correct', indicator: which, from: position.indicators[which], tile }
       : fixChii !== null ? { type: 'correct', seat: fixChii, set: which, from: position.players[fixChii]?.melds[which]?.tile, tile }
@@ -236,6 +237,7 @@
       if (fixWhich === '') throw new Error('Choose the tile to correct first');
       game = guidedEvent(snapshot(), event, validate, settle_physical, choicesOf);
       fixWhich = '';
+      if (state.stage !== asked) void arrive();
     } catch (error) { void refuseFix(error, 'tile'); }
   }
   // A step or Undo can take away what Where and Which have chosen: a seat's

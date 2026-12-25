@@ -418,6 +418,26 @@ try {
     assert.equal(await page.$eval('.guided-result h4.answer', el => el.textContent), 'Settlement preview');
     assert.deepEqual(page.problems, []);
   });
+  await check('on a phone a correction that lets the hand take the tile on offer goes to the question it opens', async context => {
+    const page = await open(context, 390);
+    await page.setViewport({ width: 390, height: 664, deviceScaleFactor: 1, hasTouch: true });
+    // North's south wind was entered as a west wind, so the guide passed on East's, which completes the hand.
+    let game = emptyGuided('club');
+    game.state.position.seat = 3;
+    game = guidedEvent(game, { type: 'setup' });
+    game.state.position.players[3].hand = parseTiles('123m456p789s1113z');
+    for (const event of [{ type: 'hand' }, { type: 'indicator', tile: '7z' }]) game = guidedEvent(game, event);
+    await openSaved(page, game);
+    await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' });
+    await tile(page, '2z'); await stage(page, 'responses');
+    await page.click('.remembered .correct > summary'); await page.click('.correct .tile-entry summary');
+    await page.select('[aria-label="The tile to correct"]', '3z');
+    await page.click('.correct .palette button[data-tile="2z"]');
+    await choice(page); await inSight(page, '.guide-prompt h3', '.record-best', '.recommendation');
+    assert.equal(await onHeading(page), true, 'focus goes on to the question too');
+    assert.match(await page.$eval('.recommendation', el => el.textContent), /wins on the discard/);
+    assert.deepEqual(page.problems, []);
+  });
   await check('a double click on a palette records one entry', async context => {
     const page = await open(context);
     let game = guidedEvent(emptyGuided('club'), { type: 'setup' });

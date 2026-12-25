@@ -385,7 +385,8 @@ Each step draws the next prompt in place of the one that was pressed, and the
 control that had focus goes with it. Focus is handed on to the new prompt's
 heading, which says what the guide asks now and is what a screen reader reads
 next, rather than falling to the page; a refused step leaves it where it was
-pressed. The page moves with it, by as little as shows the heading below the
+pressed, and so does **Correct a tile**, unless the question changes with the
+correction. The page moves with it, by as little as shows the heading below the
 game's bar, for a tap as for a press by keyboard: the next prompt is of
 another height, and Safari, which unlike Chrome does not follow that by
 itself, left the question above the screen, often with its button. The line
