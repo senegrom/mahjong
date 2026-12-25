@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import init, { Game, PhysicalAnalysis } from '../src/wasm/riichi.js';
 import { analysisOf, emptyPosition, parseTiles, recordDiscard, withCount } from '../src/lib/physical-position.js';
+import { MatchReview } from '../src/lib/game-review.js';
 import { MatchSession } from '../src/lib/session.js';
 
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
@@ -123,8 +124,10 @@ function played(options, seed, turns, preset = 'club') {
   return match;
 }
 
+const fixture = name => readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8');
+
 test('a match dealt with the former Club ends with it, and a new one is saved as today\'s', () => {
-  const saved = readFileSync(new URL('./fixtures/former-club-save.json', import.meta.url), 'utf8');
+  const saved = fixture('former-club-save');
   assert.equal(JSON.parse(saved).format, 7);
   const match = MatchSession.restore(Game, saved, {});
   try {
@@ -140,4 +143,24 @@ test('a match dealt with the former Club ends with it, and a new one is saved as
     const again = MatchSession.restore(Game, JSON.stringify(kept), {});
     try { assert.equal(again.formerClub, false); assert.equal(again.stateKey(), today.stateKey()); } finally { again.dispose(); }
   } finally { today.dispose(); }
+});
+
+test('Trained seats of an older match, given to Club, get the Club of its time', () => {
+  // Saved by the page of that time, three Trained opponents and then Club.
+  const saved = fixture('former-handover-save'), match = MatchSession.restore(Game, saved, {});
+  try { assert.equal(match.snapshot().format, 7); } finally { match.dispose(); }
+  assert.throws(() => MatchSession.restore(Game, JSON.stringify({ ...JSON.parse(saved), format: 8 }), {}), Error);
+});
+
+test('an older match is reviewed as it was played, with the Club of its time', async () => {
+  const match = played({ formerClub: true }, 11, 2000), snapshot = match.snapshot(); match.dispose();
+  assert.throws(() => MatchSession.restore(Game, JSON.stringify({ ...snapshot, format: 8 }), {}), Error, 'today\'s Club plays it otherwise');
+  const analyzeBatch = async positions => positions.map(({ mask }) => { const action = Array.from(mask).findIndex(Boolean); return { action, weights: Array.from(mask, (_, at) => Number(at === action)) }; });
+  const review = new MatchReview(Game, snapshot, { analyzeBatch });
+  try {
+    review.review();
+    while (review.busy) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(review.failure, '');
+    assert.ok(review.over && review.complete && review.decisions.length > 100);
+  } finally { review.dispose(); }
 });

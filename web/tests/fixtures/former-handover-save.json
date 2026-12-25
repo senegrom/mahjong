@@ -1,0 +1,22 @@
+{
+ "version": 1,
+ "format": 7,
+ "seed": 16,
+ "difficulty": "neural",
+ "opponents": [
+  "neural",
+  "neural",
+  "neural"
+ ],
+ "commands": [
+  {
+   "type": "club"
+  },
+  {
+   "type": "choose",
+   "kind": "discard",
+   "tile": "4s"
+  }
+ ],
+ "state": "[{\"round\":\"east\",\"kyoku\":1,\"hands_played\":0,\"counters\":0,\"riichi_sticks\":0,\"wall\":61,\"dora_indicators\":[\"8s\"],\"seats\":[{\"player\":3,\"controller\":\"human\",\"seat\":\"north\",\"hand_size\":14,\"hand\":[\"7m\",\"8m\",\"1p\",\"2p\",\"8p\",\"2s\",\"2s\",\"2s\",\"4s\",\"9s\",\"1z\",\"3z\",\"5z\"],\"drawn\":\"5p\",\"melds\":[],\"discards\":[{\"tile\":\"4s\",\"drawn\":true,\"riichi\":false,\"claimed\":false}],\"score\":30000,\"riichi\":false,\"turn\":true},{\"player\":0,\"controller\":\"club\",\"seat\":\"east\",\"hand_size\":10,\"hand\":[],\"melds\":[{\"kind\":\"pon\",\"tiles\":[\"7z\",\"7z\",\"7z\"],\"from\":\"right\",\"claimed_tile\":\"7z\"}],\"discards\":[{\"tile\":\"5z\",\"drawn\":false,\"riichi\":false,\"claimed\":false},{\"tile\":\"3z\",\"drawn\":false,\"riichi\":false,\"claimed\":false},{\"tile\":\"3p\",\"drawn\":false,\"riichi\":false,\"claimed\":false}],\"score\":30000,\"riichi\":false,\"turn\":false},{\"player\":1,\"controller\":\"club\",\"seat\":\"south\",\"hand_size\":13,\"hand\":[],\"melds\":[],\"discards\":[{\"tile\":\"7z\",\"drawn\":false,\"riichi\":false,\"claimed\":true},{\"tile\":\"1s\",\"drawn\":true,\"riichi\":false,\"claimed\":false},{\"tile\":\"2z\",\"drawn\":false,\"riichi\":false,\"claimed\":false}],\"score\":30000,\"riichi\":false,\"turn\":false},{\"player\":2,\"controller\":\"club\",\"seat\":\"west\",\"hand_size\":13,\"hand\":[],\"melds\":[],\"discards\":[{\"tile\":\"9p\",\"drawn\":false,\"riichi\":false,\"claimed\":false},{\"tile\":\"8m\",\"drawn\":false,\"riichi\":false,\"claimed\":false}],\"score\":30000,\"riichi\":false,\"turn\":false}],\"phase\":\"act\",\"dora_types\":[\"9s\"],\"waits\":[],\"waits_left\":[],\"dora\":[\"9s\"],\"shanten\":4,\"furiten\":false,\"safe\":[]},[{\"kind\":\"discard\",\"tile\":\"7m\",\"label\":\"discards the 7 characters\"},{\"kind\":\"discard\",\"tile\":\"8m\",\"label\":\"discards the 8 characters\"},{\"kind\":\"discard\",\"tile\":\"1p\",\"label\":\"discards the 1 circles\"},{\"kind\":\"discard\",\"tile\":\"2p\",\"label\":\"discards the 2 circles\"},{\"kind\":\"discard\",\"tile\":\"5p\",\"label\":\"discards the 5 circles\"},{\"kind\":\"discard\",\"tile\":\"8p\",\"label\":\"discards the 8 circles\"},{\"kind\":\"discard\",\"tile\":\"2s\",\"label\":\"discards the 2 bamboo\"},{\"kind\":\"discard\",\"tile\":\"4s\",\"label\":\"discards the 4 bamboo\"},{\"kind\":\"discard\",\"tile\":\"9s\",\"label\":\"discards the 9 bamboo\"},{\"kind\":\"discard\",\"tile\":\"1z\",\"label\":\"discards the east wind\"},{\"kind\":\"discard\",\"tile\":\"3z\",\"label\":\"discards the west wind\"},{\"kind\":\"discard\",\"tile\":\"5z\",\"label\":\"discards the white dragon\"}],false]"
+}

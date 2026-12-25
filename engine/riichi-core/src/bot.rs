@@ -63,6 +63,11 @@ impl Style {
 
     /// The club player people meet, across the table and as an adviser: the
     /// yardstick's play, and an opened hand that keeps a yaku in reach.
+    ///
+    /// Its moves are not in a saved match but made again from the seed, and so
+    /// are the beginner's. A change to how either plays needs a new save
+    /// format, with the player as it was kept for the matches of the one
+    /// before, as the yardstick is.
     pub fn club() -> Style {
         Style {
             minds_yaku: true,
@@ -667,9 +672,16 @@ mod tests {
     /// Plays a whole game with four bots, which exercises the engine as much
     /// as it does the bot.
     fn play_a_game(seed: u64) -> Table {
+        play_a_game_of(Style::yardstick(), seed, |_| ())
+    }
+
+    /// The same with four players of one style, each hand shown as it ends.
+    fn play_a_game_of(style: Style, seed: u64, mut ended: impl FnMut(&Hand)) -> Table {
         let mut table = Table::new();
         let mut rng = Rng::from_seed(seed);
-        let mut bots: Vec<Bot> = (0..4).map(|index| Bot::new(seed + index)).collect();
+        let mut bots: Vec<Bot> = (0..4)
+            .map(|index| Bot::with_style(seed + index, style))
+            .collect();
         let mut guard = 0;
         while !table.finished {
             guard += 1;
@@ -704,8 +716,27 @@ mod tests {
                 }
             }
             table.finish(&hand);
+            ended(&hand);
         }
         table
+    }
+
+    /// Every move of the games `seeds` with four players of one style, as one
+    /// number (FNV-1a over the log).
+    fn moves_of(style: Style, seeds: std::ops::Range<u64>) -> u64 {
+        let mut digest = 0xcbf2_9ce4_8422_2325_u64;
+        for seed in seeds {
+            play_a_game_of(style, seed, |hand| {
+                for byte in hand
+                    .log
+                    .iter()
+                    .flat_map(|event| event.to_json([0, 1, 2, 3]).into_bytes())
+                {
+                    digest = (digest ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+                }
+            });
+        }
+        digest
     }
 
     #[test]
@@ -733,6 +764,28 @@ mod tests {
                 (14, [20100, 31800, 52300, 15800]),
                 (9, [41300, 25300, 27900, 25500]),
                 (10, [19800, 26500, 34400, 39300])
+            ]
+        );
+    }
+
+    /// A match in progress is saved without the moves of its built-in players:
+    /// they are made again from the seed as it is opened. So where one of them
+    /// comes to do a single thing otherwise, the matches it sits in are
+    /// refused, unless the save format is raised and the player of the format
+    /// before is kept beside it, as Club's was on 24 December 2026
+    /// (`MatchSession.dealt` in web/src/lib/session.js). Do both before
+    /// writing other numbers here.
+    #[test]
+    fn the_players_of_saved_matches_play_as_they_did() {
+        let moves = [
+            ("Beginner", moves_of(Style::beginner(), 1..5)),
+            ("Club", moves_of(Style::club(), 1..9)),
+        ];
+        assert_eq!(
+            moves,
+            [
+                ("Beginner", 14034772497433447338),
+                ("Club", 9881118877707700170)
             ]
         );
     }
