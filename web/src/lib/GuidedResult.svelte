@@ -55,6 +55,7 @@
   // How many tiles a revealed hand's field takes: without its sets, and
   // without the tile it won on, which the scorer's own count takes in.
   const standing = player => 13 - 3 * player.melds.length;
+  const wanted = player => `${standing(player)} tile${standing(player) === 1 ? '' : 's'}`;
   let unfinished = $derived(p.players.findIndex((player, i) => !player.hand.length && (draw ? tenpai[i] : selected[i]) && hands[i].length !== standing(player)));
   /** @type {PhysicalSettlementInput} */
   let input = $derived({
@@ -78,7 +79,7 @@
   let answer = $state(null);
   async function calculate() {
     try {
-      if (unfinished >= 0) throw new Error(`${WINDS[unfinished]} needs ${standing(p.players[unfinished])} tiles here, and has ${hands[unfinished].length}`);
+      if (unfinished >= 0) throw new Error(`${WINDS[unfinished]} needs ${wanted(p.players[unfinished])} here, and has ${hands[unfinished].length}`);
       preview = settle_physical(JSON.parse(JSON.stringify(ending)), JSON.parse(inputKey)); failure = '';
     } catch (error) { failure = error.message ?? String(error); preview = null; }
     await tick();
@@ -121,7 +122,7 @@
         {#if player.hand.length}<p>{WINDS[i]}: using the recorded concealed hand.</p>
         {:else}<TileEntry label={`${WINDS[i]} revealed concealed hand`} tiles={hands[i]} limit={standing(player)}
           expanded onchange={tiles => { hands[i] = tiles; }} />
-          <p>Enter {standing(player)} tile{standing(player) === 1 ? '' : 's'}, excluding {draw ? '' : 'the winning tile and '}all called sets.</p>
+          <p>Enter {wanted(player)}, excluding {draw ? '' : 'the winning tile and '}all called sets.</p>
         {/if}
       {/if}
     {/each}

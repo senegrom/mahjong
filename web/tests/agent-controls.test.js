@@ -405,11 +405,14 @@ test("the guide brings a refusal, and a settlement's answer, into view: each com
     return vm.runInContext(form.source.slice(code.start, code.end), result.context);
   };
   Object.assign(result, { WINDS: ['East', 'South', 'West', 'North'], draw: false, selected: [true, true, false, false], tenpai: [false, false, true, false],
-    p: { players: [{ hand: ['1m'], melds: [] }, { hand: [], melds: [{}] }, { hand: [], melds: [] }, { hand: [], melds: [] }] }, hands: [[], Array(9).fill('2m'), [], []] });
-  result.context = vm.createContext(result); result.standing = given('standing'); result.unfinished = given('unfinished');
+    p: { players: [{ hand: ['1m'], melds: [] }, { hand: [], melds: [{}] }, { hand: [], melds: [] }, { hand: [], melds: [{}, {}, {}, {}] }] }, hands: [[], Array(9).fill('2m'), [], []] });
+  result.context = vm.createContext(result); for (const name of ['standing', 'wanted', 'unfinished']) result[name] = given(name);
   await calculate();
   assert.deepEqual([result.failure, result.preview], ['South needs 10 tiles here, and has 9', null]);
   result.hands[1].push('2m'); assert.equal(given('unfinished'), -1, 'a whole hand, and one the guide has recorded');
+  // One tile, beside four called sets, is asked for as one.
+  result.selected[3] = true; result.unfinished = given('unfinished'); await calculate();
+  assert.equal(result.failure, 'North needs 1 tile here, and has 0');
   result.draw = true; assert.equal(given('unfinished'), 2, 'at a draw the hands declared ready');
   for (const [path, held, count] of [['../src/lib/GuidedPlay.svelte', 'failureLine', 1], ['../src/lib/GuidedResult.svelte', 'answer', 2]]) {
     assert.equal(component(path).source.split(`bind:this={${held}}`).length - 1, count, path);
