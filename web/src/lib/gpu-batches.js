@@ -18,7 +18,8 @@
  *    has shown, over the sample and the batches it answers meanwhile.
  *    Having the runtime in hand, 30 MB fetched the first time, has
  *    RUNTIME_MS, which is the connection's time; from there the bring-up
- *    has BRING_UP_MS. Anything else declines the card.
+ *    has BRING_UP_MS. Anything else declines the card. These times, and a
+ *    batch's below, count only while the page is awake (awake.js).
  *  - Ready, the card answers every batch of two or more positions, one at a
  *    time, each within CARD_BATCH_MS, and policyRuntime() says 'webgpu', so
  *    a review asks bigger batches (batchMostFor). A batch that fails or runs
@@ -34,10 +35,10 @@
  *    could not fetch, or not within RUNTIME_MS, a network not saved on this
  *    device, and a worker that did not load, one that fails before it has
  *    said anything, decline the card for this visit only. So does whatever
- *    fails once the card serves: the device has passed by then, and a card
- *    lost over a sleep, or busy with another program, says nothing lasting
- *    of it. `?gpu=off` never tries. Why the card was declined is said in
- *    the console once.
+ *    fails once the card serves, or in a bring-up the page was away in: a
+ *    card lost over a sleep, or busy with another program, says nothing
+ *    lasting of the device. `?gpu=off` never tries. Why the card was
+ *    declined is said in the console once.
  *
  * While the card runs a batch the page is told (`onWork`), and holds still
  * whatever it paints again every frame, a dora's sheen (Tile.svelte). The
@@ -48,6 +49,7 @@
  * dora in view, 12 November 2026).
  */
 /* global __WEBGPU_RUNTIME_DIRECTORY__ */
+import { deadline, watchAway } from './awake.js';
 import { networkUrl, playedNetwork } from './trained-network.js';
 import { BRING_UP_MS, CARD_BATCH_MS, DECLINE_LASTS_MS, RUNTIME_MS, TIMED_RUNS, WASM_PASS, agreement, fastEnough, median, timedOrder, webgpuWanted } from './webgpu.js';
 
@@ -74,18 +76,22 @@ function laid(positions) {
  * tests: `createWorker()` starts the card's worker, `storage` is
  * localStorage (or null), `search` the address's query, `navigator` the
  * browser's, `network()` the manifest entry the page plays, `runtime` the
- * WebGPU runtime's folder, `scope` the page's folder, `now` and the timers,
- * `today()` the date in milliseconds, `warn` the console's,
+ * WebGPU runtime's folder, `scope` the page's folder, `now` and the clocks
+ * that stop while the page is away, `today()` the date in milliseconds,
+ * `warn` the console's,
  * `onRuntime(runtime)` hears each change of runtime(), and
  * `onWork(working)` hears the card begin a run and end its last. */
 export function cardBatches({ createWorker, storage = null, search = '', navigator, network, runtime: folder, scope,
-  now = () => performance.now(), setTimeout: later = setTimeout, clearTimeout: cancel = clearTimeout,
+  now = () => performance.now(), deadline: within = deadline, clearInterval: cancel = clearInterval, watchAway: watch = watchAway,
   today = () => Date.now(), warn = () => {}, onRuntime = () => {}, onWork = () => {} }) {
   const query = new URLSearchParams(search).get('gpu');
   const key = `mahjong-webgpu-declined:${new URL('./', scope).pathname}`;
   // `tried` is the network the card is being brought up for, or serves.
   let state = 'untried', worker = null, tried = null, answeredBatches = 0, nextId = 0, generation = 0;
   let bringUp = null, cardTurn = Promise.resolve(), running = 0, least = Infinity;
+  // Whether the page was away while the card was brought up, asked as that ends.
+  let absence = null;
+  const wasAway = () => { const was = absence?.() ?? false; absence = null; return was; };
   // Requests with the card's worker, and callers waiting on the card, whom a reset drops.
   const pending = new Map(), dropping = new Set();
 
@@ -114,15 +120,16 @@ export function cardBatches({ createWorker, storage = null, search = '', navigat
 
   /** Declines the card for `reason`, for the rest of this visit. It is
    * remembered across visits only where `remembers` says the reason is the
-   * device's and the card was still being brought up: once it has served,
-   * the device has passed, and what fails then says nothing lasting of it. */
+   * device's and the card was still being brought up, with the page awake
+   * throughout: once it has served, the device has passed, and what fails
+   * then, or after a sleep, says nothing lasting of it. */
   function decline(reason, remembers) {
     if (state === 'declined') return;
-    const was = state, entry = tried ?? network();
+    const was = state, entry = tried ?? network(), slept = wasAway();
     state = 'declined';
     if (bringUp) { cancel(bringUp); bringUp = null; }
     endWorker();
-    if (remembers && was !== 'ready') remember(reason, entry);
+    if (remembers && was !== 'ready' && !slept) remember(reason, entry);
     warn(`Trained AI reviews on WebAssembly: ${reason}`);
     if (was === 'ready') onRuntime('wasm');
   }
@@ -171,16 +178,17 @@ export function cardBatches({ createWorker, storage = null, search = '', navigat
 
   /** The bring-up's time from now: `ms`, out of which the card is declined
    * for `reason`, remembered or not. */
-  function within(ms, reason, remembers) {
+  function bringUpWithin(ms, reason, remembers) {
     if (bringUp) cancel(bringUp);
-    bringUp = later(() => { bringUp = null; decline(reason, remembers); }, ms);
+    bringUp = within(ms, () => { bringUp = null; decline(reason, remembers); });
   }
 
   async function start(sample) {
     state = 'starting';
+    absence = watch();
     // Until the worker has the runtime in hand the time is the connection's,
     // 30 MB fetched the first time: out of it, nothing is said of the device.
-    within(RUNTIME_MS, `fetching the WebGPU runtime took longer than ${RUNTIME_MS / 60000} minutes`, false);
+    bringUpWithin(RUNTIME_MS, `fetching the WebGPU runtime took longer than ${RUNTIME_MS / 60000} minutes`, false);
     let mine = null;
     try {
       const played = network();
@@ -189,7 +197,7 @@ export function cardBatches({ createWorker, storage = null, search = '', navigat
       mine = worker;
       await call({ open: { url: networkUrl(played), expect: { bytes: played.bytes, sha256: played.sha256,
         ...(played.packing ? { packing: played.packing, storedBytes: played.storedBytes } : {}) }, scope, webgpu: new URL(folder, scope).href } },
-        () => within(BRING_UP_MS, `bringing the card up took longer than ${BRING_UP_MS / 1000} s`, true));
+        () => bringUpWithin(BRING_UP_MS, `bringing the card up took longer than ${BRING_UP_MS / 1000} s`, true));
       const order = timedOrder(sample.positions.length);
       const batch = laid(order.map(index => sample.positions[index])), expected = order.map(index => sample.answers[index]);
       const times = [];
@@ -207,6 +215,7 @@ export function cardBatches({ createWorker, storage = null, search = '', navigat
       if (state !== 'starting') return;
       cancel(bringUp);
       bringUp = null;
+      wasAway();
       state = 'ready';
       onRuntime('webgpu');
     } catch (error) {
@@ -243,11 +252,11 @@ export function cardBatches({ createWorker, storage = null, search = '', navigat
       if (signal?.aborted) return reject(abortError());
       if (owner !== generation) return reject(new Dropped(abortError()));
       if (state !== 'ready') return reject(new CardFailure('the card was declined meanwhile'));
-      const timer = later(() => {
+      const timer = within(CARD_BATCH_MS, () => {
         const failure = new CardFailure(`a batch took longer than ${CARD_BATCH_MS / 1000} s on the card`);
         decline(failure.message, failure.remember);
         reject(failure);
-      }, CARD_BATCH_MS);
+      });
       run(laid(positions)).then(({ analyses }) => {
         cancel(timer);
         if (owner !== generation) reject(new Dropped(abortError()));
@@ -266,8 +275,10 @@ export function cardBatches({ createWorker, storage = null, search = '', navigat
 
   return {
     /** The answers to `positions`, as policy.js's analyzeBatch gives them,
-     * `wasm(positions, signal)` being the WebAssembly worker's path. */
-    async analyze(positions, signal, wasm) {
+     * `wasm(positions, signal)` being the WebAssembly worker's path.
+     * `dropped()` says whether nobody waits for them any more, for a caller
+     * that sends its batch without its signal (countedBatches). */
+    async analyze(positions, signal, wasm, dropped = () => false) {
       if (tried && networkUrl(tried) !== networkUrl(network())) {
         // Another network is played than the card was brought up for, or is
         // being: the card starts over for it. The old bring-up's time stops
@@ -276,6 +287,7 @@ export function cardBatches({ createWorker, storage = null, search = '', navigat
         // hears that batches run there again.
         const was = state;
         if (bringUp) { cancel(bringUp); bringUp = null; }
+        wasAway();
         endWorker();
         state = 'untried';
         answeredBatches = 0;
@@ -291,15 +303,15 @@ export function cardBatches({ createWorker, storage = null, search = '', navigat
           if (state === 'ready') decline(error.message, error.remember);
         }
       }
-      const began = now();
-      let answers;
-      if (positions.length <= WASM_PASS) answers = await wasm(positions, signal);
-      else {
-        // A batch sized for the card is asked of WebAssembly in passes of
-        // its own size, one after another: whatever waits behind a pass in
-        // its worker, a move among it, waits no longer than behind any other.
-        answers = [];
-        for (let from = 0; from < positions.length; from += WASM_PASS) answers.push(...await wasm(positions.slice(from, from + WASM_PASS), signal));
+      // A batch sized for the card is asked of WebAssembly in passes of its
+      // own size, one after another: whatever waits behind a pass in its
+      // worker, a move among it, waits no longer than behind any other. None
+      // is begun for nobody: a batch the card gave back, ten seconds after it
+      // was sent where the card hangs, may have been stopped since.
+      const began = now(), answers = [];
+      for (let from = 0; from < positions.length; from += WASM_PASS) {
+        if (dropped()) throw abortError();
+        answers.push(...await wasm(positions.slice(from, from + WASM_PASS), signal));
       }
       consider(positions, answers, now() - began);
       return answers;
@@ -336,7 +348,7 @@ function card() {
 }
 
 /** policy.js's analyzeBatch: on the card once it is ready, else `wasm`. */
-export const batchesOnCard = (positions, signal, wasm) => card().analyze(positions, signal, wasm);
+export const batchesOnCard = (positions, signal, wasm, dropped) => card().analyze(positions, signal, wasm, dropped);
 /** policy.js's resetPolicy: callers waiting on the card hear `reason`. */
 export const resetCard = reason => page?.reset(reason);
 /** Where a review's batches run: 'webgpu' once the card is ready, 'wasm'

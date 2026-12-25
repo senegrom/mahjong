@@ -53,7 +53,8 @@ rather than two or three. With it, only the first note can queue behind a
 batch, the one already sent, whichever was opened first, and the notes after
 it behind none. The next deal's Trained opponents go first another way:
 **Next hand** stops the review, so only their first move can queue behind the
-batch already sent. The notes say they have stopped however they stop:
+batch already sent, or behind the pass of eight under way where the graphics
+card has given one back. The notes say they have stopped however they stop:
 answered, failed, out of time, closed, left for another mode, or turned to
 Club; and a review stopped or closed while it waits stops waiting at once.
 
@@ -208,7 +209,7 @@ between hands.
     this browser is not keeping the settings, so the trained network picker
     cannot load another network. On a phone the picker sits in the settings'
     dialog, and while that is open this line is not heard (see below);
-  - the warning below it that this browser cannot safely save shared matches;
+  - the warning below it that this browser cannot save the match;
   - the result's own line after its buttons, which says why the hand's review
     could not be built, why the hand or the game could not be saved from the
     result, and why the game could not be replayed for review: the game so

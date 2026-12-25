@@ -127,13 +127,14 @@ function unlessStopped(promise, signal) {
  * as a running review would. One stopped before it is sent is not sent. The
  * batches it carries go to a worker with nothing to do, as the review's and
  * the passes wait at their gates, so none waits in its queue for a cancel to
- * drop. */
+ * drop. Only one the graphics card gives back is asked again, in passes, and
+ * no further pass is begun once nobody waits (`dropped`, gpu-batches.js). */
 export function countedBatches(analyzeBatch, batches) {
-  return (positions, signal) => {
+  return (positions, signal, dropped = () => Boolean(signal?.aborted)) => {
     if (signal?.aborted) return Promise.reject(stopped());
     const end = batches.begin();
     let answer;
-    try { answer = Promise.resolve(analyzeBatch(positions)); } catch (error) { answer = Promise.reject(error); }
+    try { answer = Promise.resolve(analyzeBatch(positions, undefined, dropped)); } catch (error) { answer = Promise.reject(error); }
     answer.then(end, end);
     return signal ? unlessStopped(answer, signal) : answer;
   };
@@ -164,7 +165,7 @@ export function trainedAsk({ PhysicalAnalysis, analyzeBatch, gate = () => null, 
     const request = async tables => {
       for (let shut = gate(); shut; shut = gate()) await unlessStopped(shut, signal);
       if (signal?.aborted) throw stopped();
-      const pass = Promise.resolve(analyzeBatch(tables.map(({ planes, mask }) => ({ planes, mask }))));
+      const pass = Promise.resolve(analyzeBatch(tables.map(({ planes, mask }) => ({ planes, mask })), undefined, () => Boolean(signal?.aborted)));
       sent(pass);
       const replies = await unlessStopped(pass, signal);
       if (signal?.aborted) throw stopped();

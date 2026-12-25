@@ -1,5 +1,6 @@
 import { SEAT_NAMES, TILE_TYPES, runTiles, sequenceWords, tileWords } from './tiles.js';
 import { playedNetwork } from './trained-network.js';
+import { CANNOT_RUN, RUNS_TRAINED } from './trained-support.js';
 
 /** What the page says while it starts, which waits for two things at once:
  * the engine and the selected face's tile graphics. `tiles` is how many of
@@ -37,10 +38,11 @@ export function networkQuestion(version, mode, { unsaved = false, left = [], rev
  * match, which is the page's alone, where there is one (`reviewed`). A
  * browser that saves no match (`unsaved`) keeps nothing in any mode, and one
  * that could not save a table left for another mode loses that (`left`). The
- * bytes of a network under way (`downloading`) are the page's alone too, and
- * a new version may play a network it could not save yet, which an offline
- * player who has Trained now would miss (`offline`). */
-export function updateQuestion(mode, { unsaved = false, left = [], reviewed = false, downloading = false, offline = false } = {}) {
+ * bytes under way (`downloading`) of a `network` published whole are the
+ * page's alone too, where a packed one's are kept as they come, and a new
+ * version may play a network it could not save yet, which an offline player
+ * who has Trained now would miss (`offline`). */
+export function updateQuestion(mode, { unsaved = false, left = [], reviewed = false, downloading = false, offline = false, network = playedNetwork() } = {}) {
   const what = {
     play: 'Your match is kept.',
     watch: 'The watched game ends.',
@@ -48,7 +50,7 @@ export function updateQuestion(mode, { unsaved = false, left = [], reviewed = fa
     guided: 'The guided game is kept.',
   }[mode];
   return `Load the new version now? ${unsaved ? GAME_ENDS
-    : `${what}${reviewed ? ` ${REVIEW_AFRESH}` : ''}`}${leftEnds(left, mode)}${downloading ? " Trained AI's download starts afresh." : ''}${
+    : `${what}${reviewed ? ` ${REVIEW_AFRESH}` : ''}`}${leftEnds(left, mode)}${downloading && !network.packing ? " Trained AI's download starts afresh." : ''}${
     offline ? ' Offline, Trained AI plays only if the new version has saved it.' : ''}`;
 }
 
@@ -354,12 +356,13 @@ export const REVIEW_WIDE = '(min-width: 1100px) and (min-height: 600px)';
 export const TAG_SAID = Object.freeze({ You: 'your move', Now: 'your pick', AI: "Trained AI's choice" });
 
 /** Why Club reviews a hand in Trained AI's place: the network cannot be
- * reached now, or, once the match has no engine (another window took it
- * over), there is no hand left to put to Trained AI. */
-export function reviewFallbackNote(engine) {
-  return engine
-    ? 'The trained network is not available right now, so Club reviews this hand. Trained AI takes over again once the network can be reached.'
-    : 'This hand can no longer be put to Trained AI, so Club reviews it.';
+ * reached now, or this browser cannot run it at all, or, once the match has
+ * no engine (another window took it over), there is no hand left to put to
+ * Trained AI. */
+export function reviewFallbackNote(engine, runs = RUNS_TRAINED) {
+  if (!engine) return 'This hand can no longer be put to Trained AI, so Club reviews it.';
+  return runs ? 'The trained network is not available right now, so Club reviews this hand. Trained AI takes over again once the network can be reached.'
+    : `${CANNOT_RUN} Club reviews this hand.`;
 }
 
 /** The digit a keydown means, or null: the one it types, with Shift too, where

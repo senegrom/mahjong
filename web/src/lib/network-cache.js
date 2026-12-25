@@ -37,9 +37,11 @@ export const RESUME = Object.freeze({ attempts: 5, pauseMs: 2000 });
  * whoever catches this, and never a claim that anything was stored. `what`
  * names what was refused, the network unless the service worker says
  * otherwise of a file of its own: a full device refuses the game's files
- * before it ever comes to the network. */
+ * before it ever comes to the network. What the browser says of it itself,
+ * "Quota exceeded.", means nothing to a player, and is kept as the cause. */
 export function storageError(cause, bytes, what = 'The network') {
-  const error = new Error(`${what} is not saved offline: ${cause?.message ?? cause ?? 'storage unavailable'}`);
+  const error = new Error(`${what} is not saved offline: ${cause?.name === 'QuotaExceededError'
+    ? 'this device has too little free storage for it.' : 'this browser would not keep it.'}`, { cause });
   error.name = 'NetworkStorageError';
   if (bytes) error.bytes = bytes;
   return error;
@@ -64,6 +66,15 @@ export async function digestOf(bytes) {
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
+/** An entry's headers alone, or undefined for none, its body let go unread:
+ * in Chrome an entry that is deleted keeps its room for as long as an answer
+ * of it is about, until the collector finds it. */
+async function headersOf(cache, request) {
+  const held = await cache.match(request);
+  held?.body?.cancel().catch(() => {});
+  return held?.headers;
+}
+
 /** Whether an entry records this exact identity. Every writer hashes the bytes
  * before storing them under these headers, as the service worker does for its
  * own files, and the object is content-addressed and immutable. The body is
@@ -71,9 +82,9 @@ export async function digestOf(bytes) {
 async function recorded(cache, url, expect) {
   if (!cache) return false;
   try {
-    const held = await cache.match(url);
-    return held?.headers.get('X-Mahjong-SHA256') === expect.sha256
-      && Number(held.headers.get('Content-Length')) === heldBytes(expect);
+    const headers = await headersOf(cache, url);
+    return headers?.get('X-Mahjong-SHA256') === expect.sha256
+      && Number(headers.get('Content-Length')) === heldBytes(expect);
   } catch { return false; }
 }
 
@@ -103,7 +114,10 @@ export async function hasStoredNetwork(url, expect, { scope } = {}) {
  * byte, up to `resume` such attempts, before it fails as it would have
  * without; an attempt that brings new bytes starts the count and the pauses
  * over. One that fails before any byte arrived is never asked again: it is
- * said at once, as for a network that cannot resume. One that breaks with
+ * said at once, as for a network that cannot resume. A caller that has the
+ * first `held` bytes in `into` already, kept from a page that was closed,
+ * has the first request ask for the rest. What is thrown says whether asking
+ * for the rest later may still do (`resumable`). One that breaks with
  * every byte in hand asks nothing more, and the digest decides. A 206 is taken
  * from where its Content-Range says it starts, at or before the bytes in
  * hand; one that starts after them, or whose Content-Range cannot be read or
@@ -117,14 +131,14 @@ export async function hasStoredNetwork(url, expect, { scope } = {}) {
  * SHA-256 of the whole decides, as ever, and the total deadline covers every
  * request and pause. Only a packed network is asked so: an object stored
  * gzipped has no byte range that means anything, and its host ignores one. */
-export async function verifiedDownload(url, expect, { init, idleMs, totalMs, onProgress, describe, resume = 0, pauseMs = RESUME.pauseMs }) {
-  const size = heldBytes(expect);
+export async function verifiedDownload(url, expect, { init, idleMs, totalMs, onProgress, describe, resume = 0, pauseMs = RESUME.pauseMs,
+  into = new Uint8Array(heldBytes(expect)), held = 0 }) {
   // Content-Length can be compressed; the expected size bounds decoded bytes.
-  const bytes = new Uint8Array(size);
+  const size = heldBytes(expect), bytes = into;
   let controller = null, idle, total, pause, reader = null, giveUp = null;
   // Why the wait under way ends: a deadline, or nothing yet. `overall` is the
   // total deadline's, which no further request survives.
-  let stopped = null, overall = null, seen = 0, shown = 0, last = null;
+  let stopped = null, overall = null, seen = held, shown = held, last = null;
   const end = error => { stopped = error; controller?.abort(error); giveUp?.(error); };
   const resetIdle = () => {
     clearTimeout(idle);
@@ -165,8 +179,9 @@ export async function verifiedDownload(url, expect, { init, idleMs, totalMs, onP
       const start = range ? Number(range[1]) : NaN;
       if (!range || Number(range[3]) !== size || !(start <= seen)) {
         // Not the rest of this object: the next request asks for the whole.
+        const whole = seen > 0;
         seen = 0;
-        throw Object.assign(new Error(describe('status', response.status)), { resumable: true });
+        throw Object.assign(new Error(describe('status', response.status)), { resumable: true, whole });
       }
       seen = start;
     } else if (!response.ok) {
@@ -195,7 +210,18 @@ export async function verifiedDownload(url, expect, { init, idleMs, totalMs, onP
     return response;
   };
   let wake = null;
-  if (totalMs) total = setTimeout(() => { overall = new Error(describe('timeout')); end(overall); wake?.(); }, totalMs);
+  // A computer asleep downloads nothing, and says nothing of the connection: a
+  // total deadline that goes off late, as it wakes, begins again, and the
+  // transfer goes on with the bytes in hand (awake.js, which this cannot use).
+  const bound = () => {
+    const due = Date.now() + totalMs;
+    total = setTimeout(() => {
+      if (Date.now() - due > 5000) { bound(); return; }
+      overall = Object.assign(new Error(describe('timeout')), { resumable: true }); end(overall); wake?.();
+    }, totalMs);
+  };
+  if (totalMs) bound();
+  if (held) said();
   try {
     let response;
     // `inRow` counts the attempts in a row that brought no byte not held
@@ -209,7 +235,9 @@ export async function verifiedDownload(url, expect, { init, idleMs, totalMs, onP
         // response's headers, all its caller reads of it, came whole.
         if (broke && seen === size) { response = last; stopped = overall; break; }
         if (shown > best) { best = shown; inRow = 0; }
-        if (!broke || !shown || inRow >= resume) throw overall ?? (error instanceof TypeError ? new Error(describe('connection'), { cause: error }) : error);
+        if (!broke || (shown === held && !error.whole) || inRow >= resume) {
+          throw overall ?? (error instanceof TypeError ? Object.assign(new Error(describe('connection'), { cause: error }), { resumable: true }) : error);
+        }
       }
       said();
       await new Promise(done => { wake = done; pause = setTimeout(done, pauseMs * 2 ** inRow); });
@@ -226,6 +254,66 @@ export async function verifiedDownload(url, expect, { init, idleMs, totalMs, onP
     clearTimeout(idle); clearTimeout(total); clearTimeout(pause);
     letGo();
   }
+}
+
+const retentionKey = scope => new URL('__network_retention__', scope).href;
+
+/** What the cache holds beside the network at `url`, each entry with its
+ * bytes: other networks, and what is kept of downloads cut short, this one's
+ * among them (network-transfer.js). */
+async function besides(cache, scope, url) {
+  const held = [];
+  for (const entry of await cache.keys()) {
+    if (entry.url === url || entry.url === retentionKey(scope)) continue;
+    held.push({ entry, bytes: Number((await headersOf(cache, entry))?.get('Content-Length')) || 0 });
+  }
+  return held;
+}
+
+/** How many bytes go as the network at `url` is written: what is kept of its
+ * own download, and with `others` every other network too (makeNetworkRoom). */
+export async function bytesBeside({ scope, url, others = false }) {
+  try {
+    const held = await besides(await networkCache(scope), scope, url);
+    return held.filter(({ entry }) => others || entry.url.startsWith(`${url}?`)).reduce((sum, { bytes }) => sum + bytes, 0);
+  } catch { return 0; }
+}
+
+/** Lets go of the last piece kept of a download cut short (network-transfer.js),
+ * for a file of the game that storage refuses beside it (service-worker.js):
+ * the download still goes on from those before. Answers whether there was one. */
+export async function dropPiece(scope) {
+  try {
+    const cache = await networkCache(scope), index = entry => Number(entry.url.split('?piece=')[1] ?? -1);
+    const [last] = (await cache.keys()).filter(entry => index(entry) >= 0).sort((a, b) => index(b) - index(a));
+    return Boolean(last && await cache.delete(last));
+  } catch { return false; }
+}
+
+/** Called by the active worker only, for a page that holds the network it
+ * plays verified, `bytes` long, which storage refused: lets go of every other
+ * one. After a release with a new default the old one filled the room that the
+ * new one needed, and was kept until the new one was stored. Picks go as well:
+ * such a release has the page forget a pick that the record still holds.
+ *
+ * Nothing goes for a network that would not fit all the same: what it needs
+ * beyond what the others hold is tried first, a byte at least, which a device
+ * that is full refuses too. Answers whether there is room now. */
+export async function makeNetworkRoom({ scope, url, bytes, canPrune = () => true }) {
+  if (!url || !(bytes > 0) || !canPrune()) return false;
+  try {
+    const cache = await networkCache(scope), others = await besides(cache, scope, url);
+    const freed = others.reduce((sum, other) => sum + other.bytes, 0);
+    if (!freed) return false;
+    const trial = new URL('__network_room__', scope).href;
+    await cache.put(trial, new Response(new Uint8Array(Math.max(1, bytes - freed))));
+    await cache.delete(trial);
+    for (const { entry } of others) {
+      if (!canPrune()) return false;
+      await cache.delete(entry);
+    }
+    return true;
+  } catch { return false; } // Refused, or not to be read: nothing goes.
 }
 
 /** Called by the active worker only: at activation, after the previous worker
@@ -252,7 +340,7 @@ export async function pruneNetworkCache({ scope, url, expect, listed = [], saved
   validateNetwork(expect);
   const cache = await networkCache(scope);
   if (!cache) return false;
-  const key = new URL('__network_retention__', scope).href;
+  const key = retentionKey(scope);
   try {
     const held = await cache.match(key);
     const old = held ? await held.json() : null;

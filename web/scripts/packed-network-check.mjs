@@ -7,7 +7,12 @@
  * ask for the rest each time, by a byte range the worker answers, store the
  * packed bytes under their own digest, and play: the opponents' worker reads
  * the stored packed file and widens it before the runtime opens it. A page
- * opened again with the bucket refusing plays from what is stored.
+ * opened again with the bucket refusing plays from what is stored. A page
+ * closed in the middle of the download leaves the next one the rest to ask
+ * for; and where Chrome's storage has room for one network and not for two,
+ * the one an earlier version left goes for the one the page plays. Where it
+ * has room for none, the opponents' worker downloads it at each visit, and
+ * begins while the player still thinks.
  *
  * The float32 network is MAHJONG_NETWORK's where that names one (the
  * published float32 file), else downloaded from the bucket as the page
@@ -134,12 +139,19 @@ const fixture = (() => {
   const session = new MatchSession(Game, 81, 'neural', { formerClub: true });
   try { session.advance(false); return session.snapshot(); } finally { session.dispose(); }
 })();
+/** A match at the player's own turn, before any opponent is asked. */
+const ownTurn = (() => {
+  for (let seed = 1; ; seed++) {
+    const session = new MatchSession(Game, seed, 'neural');
+    try { session.advance(false); if (!session.engine.needs_opponent_move() && session.choices.some(choice => choice.kind === 'discard')) return session.snapshot(); } finally { session.dispose(); }
+  }
+})();
 const { check, report } = browserChecks();
 const scratch = await mkdtemp(join(tmpdir(), 'mahjong-packed-network-'));
 const dist = join(scratch, 'dist');
 let browser, page, site, host;
 
-async function open(context, base) {
+async function open(context, base, match = fixture) {
   const opened = await context.newPage();
   opened.errors = [];
   opened.on('pageerror', error => opened.errors.push(error.message));
@@ -149,7 +161,7 @@ async function open(context, base) {
     if (!localStorage.getItem(saveKey)) localStorage.setItem(saveKey, JSON.stringify(snapshot));
     if (!localStorage.getItem(settingsKey)) localStorage.setItem(settingsKey, JSON.stringify({ version: 1, difficulty: 'neural',
       opponents: snapshot.opponents, hints: true, confirmDiscards: false, shortcuts: true }));
-  }, SAVE_KEY, SETTINGS_KEY, fixture);
+  }, SAVE_KEY, SETTINGS_KEY, match);
   await opened.goto(`${base}?opponents=neural`, { waitUntil: 'domcontentloaded' });
   await opened.waitForSelector('.hand', { timeout: 120000 });
   return opened;
@@ -175,6 +187,13 @@ async function play(target, moves) {
   assert.equal(await target.$('.failure'), null);
 }
 const opponentMoves = async target => (await saved(target)).commands.filter(command => command.type === 'opponent').length;
+/** What the page's cache of networks holds, by address: networks, and what is
+ * kept of one on its way. */
+const kept = target => target.evaluate(async () => {
+  const name = (await caches.keys()).find(each => each.startsWith('mahjong-network-v2:'));
+  return name ? (await (await caches.open(name)).keys()).map(entry => entry.url).filter(url => url.includes('/models/')) : [];
+});
+const aiReady = target => target.waitForFunction(() => /game \+ AI ready/.test(document.querySelector('[data-offline-status]')?.textContent), { timeout: 300000 });
 
 try {
   const { size, packed } = await float32Network();
@@ -236,6 +255,80 @@ try {
     assert.ok(await opponentMoves(page) > before, 'the trained opponents moved');
     assert.deepEqual(host.asked.slice(asked).filter(request => request.path === `/${key}`), []);
     assert.deepEqual(page.errors, []);
+  });
+
+  await check('a page closed in the middle of the download is followed by one that asks for the rest, and no piece of it stays', async () => {
+    const PIECE = 8 * 1024 * 1024, half = Math.floor(packed.length / 2), other = await browser.createBrowserContext();
+    host.state.refuse = false;
+    // Half of it, and then nothing more, however often it is asked for the rest.
+    host.cuts.push(...Array(8).fill(half));
+    const asked = host.asked.length, served = host.state.served;
+    let closed = await open(other, base);
+    for (let turn = 0; turn < 600 && (await kept(closed)).length < Math.floor(half / PIECE); turn++) await new Promise(done => setTimeout(done, 100));
+    assert.equal((await kept(closed)).length, Math.floor(half / PIECE));
+    await closed.close();
+    host.cuts.length = 0;
+    const before = host.asked.length;
+    closed = await open(other, base);
+    await aiReady(closed);
+    const gets = host.asked.slice(before).filter(request => request.method === 'GET' && request.path === `/${key}`);
+    assert.deepEqual(gets.map(request => request.range), [`bytes=${Math.floor(half / PIECE) * PIECE}-`], JSON.stringify(host.asked.slice(asked)));
+    assert.ok(host.state.served - served < packed.length + 2 * PIECE, `sent ${host.state.served - served} bytes of ${packed.length} in all`);
+    assert.deepEqual(await kept(closed), [`${hostOrigin}/${key}`]);
+    await play(closed, 4);
+    assert.deepEqual(closed.errors, []);
+    await other.close();
+  });
+
+  await check('where storage has room for one network and not for two, the one an earlier version left goes for the one the page plays', async () => {
+    const tight = await browser.createBrowserContext(), left = `${hostOrigin}/models/g1/${'1'.repeat(64)}`;
+    // The host refuses at first: the game is saved, and the network is not.
+    host.state.refuse = true;
+    const first = await open(tight, base);
+    await first.waitForSelector('[data-core-ready=true]', { timeout: 120000 });
+    await first.waitForFunction(() => /AI download incomplete/.test(document.querySelector('[data-ai-status]')?.textContent), { timeout: 120000 });
+    await first.evaluate(async (url, size) => {
+      const name = (await caches.keys()).find(each => each.startsWith('mahjong-network-v2:'));
+      await (await caches.open(name)).put(url, new Response(new Uint8Array(size), { headers: { 'Content-Length': String(size), 'X-Mahjong-SHA256': '1'.repeat(64) } }));
+    }, left, packed.length);
+    const usage = await first.evaluate(async () => (await navigator.storage.estimate()).usage);
+    // Kept for as long as the page that asked for it is open.
+    const holder = await tight.newPage(), devtools = await holder.createCDPSession();
+    await devtools.send('Storage.overrideQuotaForOrigin', { origin: new URL(base).origin, quotaSize: usage + 10e6 });
+    await first.bringToFront();
+    host.state.refuse = false;
+    await first.evaluate(() => document.querySelector('[data-download-ai]').click());
+    await aiReady(first);
+    assert.deepEqual(await kept(first), [`${hostOrigin}/${key}`]);
+    assert.deepEqual(first.errors, []);
+    await tight.close();
+  });
+
+  await check('where storage has no room for the network, a later visit begins its download while the player thinks, and the first tile does not ask for another', async () => {
+    const full = await browser.createBrowserContext(), gets = () => host.asked.filter(request => request.method === 'GET' && request.path === `/${key}`).length;
+    host.state.refuse = true;
+    let visit = await open(full, base, ownTurn);
+    await visit.waitForSelector('[data-core-ready=true]', { timeout: 120000 });
+    const usage = await visit.evaluate(async () => (await navigator.storage.estimate()).usage);
+    const holder = await full.newPage(), devtools = await holder.createCDPSession();
+    await devtools.send('Storage.overrideQuotaForOrigin', { origin: new URL(base).origin, quotaSize: usage + 20e6 });
+    await visit.bringToFront();
+    // The visit that finds it out, at the player's press.
+    host.state.refuse = false;
+    await visit.waitForSelector('[data-download-ai]:not([disabled])', { timeout: 120000 });
+    await visit.evaluate(() => document.querySelector('[data-download-ai]').click());
+    await visit.waitForFunction(() => /too little free storage/.test(document.querySelector('[data-ai-status]')?.textContent), { timeout: 300000 });
+    await visit.close();
+    const before = gets();
+    visit = await open(full, base, ownTurn);
+    for (let turn = 0; turn < 600 && gets() === before; turn++) await new Promise(done => setTimeout(done, 100));
+    assert.equal(gets(), before + 1, 'nothing was pressed');
+    assert.equal(await opponentMoves(visit), 0);
+    await play(visit, 4);
+    assert.ok(await opponentMoves(visit) > 0, 'the trained opponents moved');
+    assert.equal(gets(), before + 1, 'one download for the visit');
+    assert.deepEqual(visit.errors, []);
+    await full.close();
   });
 } finally {
   await browser?.close();

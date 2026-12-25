@@ -54,8 +54,10 @@ test('storage notifications invalidate a stale window before another move',async
  await a.run(()=>a.save(snapshot(1)));b.changed({key:SAVE_KEY,storageArea:env.storage});assert.equal(conflicts,1);
 });
 test('closed and unsupported windows cannot write shared saves',async()=>{
- const env=environment();let warnings=0;const a=new MatchStore(env.storage,null,{onWarning:()=>warnings++});a.read();await a.run(()=>a.save(snapshot()));
- assert.equal(env.storage.getItem(SAVE_KEY),null);assert.ok(warnings>0);
+ const env=environment();const warnings=[];const a=new MatchStore(env.storage,null,{onWarning:words=>warnings.push(words)});a.read();await a.run(()=>a.save(snapshot()));
+ assert.equal(env.storage.getItem(SAVE_KEY),null);
+ // The match is the player's own, and shared with nobody.
+ assert.deepEqual([...new Set(warnings)],['This browser cannot save your match. You can play in this window, but keep it open to avoid losing progress.']);
  const b=make(env);b.read();b.close();assert.equal(await b.run(()=>b.save(snapshot())),false);assert.equal(env.storage.getItem(SAVE_KEY),null);
 });
 test('reload reads the latest revision and permits continued play',async()=>{

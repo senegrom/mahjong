@@ -14,11 +14,11 @@ const NETWORK_URL = networkUrl(MANIFEST);
  * preparation; the page and its other imports are the same for every test. */
 const policy = globals => loadModule('policy.js', {
   document: { baseURI: 'https://test.invalid/mahjong/' }, URL, DOMException, clearInterval, deadline,
-  MEMORY_LIMITS_MIB, nextMemoryLimit, networkUrl, playedNetwork: () => MANIFEST, __RUNTIME_DIRECTORY__: 'ort/0123abcd/', navigator: { onLine: true },
+  MEMORY_LIMITS_MIB, nextMemoryLimit, networkUrl, playedNetwork: () => MANIFEST, RUNS_TRAINED: true, __RUNTIME_DIRECTORY__: 'ort/0123abcd/', navigator: { onLine: true },
   networkIsStored: async () => false, prepareNetwork: async () => null, refreshOffline: async () => null, networkReleased: () => {}, networkHeld: () => {},
   // Batches stay on WebAssembly here; the graphics card's routing has tests of its own (webgpu.test.js).
   batchesOnCard: (positions, signal, wasm) => wasm(positions, signal), resetCard: () => {}, ...globals,
-}, ['analyzePolicy', 'analyzeBatch', 'modelIsAvailable', 'networkInWorker', 'reportLoading', 'reportProgress', 'resetPolicy', 'LOADING_SILENCE_MS']);
+}, ['analyzePolicy', 'analyzeBatch', 'modelIsAvailable', 'networkInWorker', 'reportLoading', 'reportProgress', 'resetPolicy', 'warmPolicy', 'LOADING_SILENCE_MS']);
 
 test('a page that plays another listed network probes and asks for that one alone', async t => {
   const older = NETWORKS.find(network => network.version === '0.1.410');
@@ -65,6 +65,187 @@ test('a page closed while the network started leaves the next start to the playe
   const move = ask(refused); await setImmediate(); answer(); assert.equal(await move, 0);
 });
 
+/** A page's client with a worker that says what the test has it say, and the
+ * browser's storage, for the starts nobody asked for (warmPolicy). */
+function warmClient(t, { held = new Map(), prepareNetwork = async () => null, Worker: Given, ...globals } = {}) {
+  const workers = [];
+  class Worker {
+    constructor() { this.messages = []; this.transfers = []; this.terminated = false; workers.push(this); }
+    postMessage(message, transfer = []) { this.messages.push(message); this.transfers.push(transfer); }
+    terminate() { this.terminated = true; }
+    say(payload, at = -1) { this.onmessage({ data: { id: this.messages.at(at).id, ...payload } }); }
+  }
+  const localStorage = { getItem: key => held.get(key) ?? null, setItem: (key, value) => held.set(key, value), removeItem: key => held.delete(key) };
+  const api = policy({ Worker: Given ?? Worker, localStorage, prepareNetwork, ...globals });
+  t.after(() => api.resetPolicy());
+  return { api, workers, held, ask: () => api.analyzePolicy(new Float32Array(34), [1, 1]), warm: async () => { api.warmPolicy(); await setImmediate(); } };
+}
+const loaded = worker => { worker.say({ progress: 'starting the network' }, 0); worker.say({ progress: 'network ready', ready: true }, 0); worker.say({ warm: true }, 0); };
+
+test('the network is loaded while the player thinks: one worker, no question in it, and the first tile finds it ready', async t => {
+  const { api, workers, held, ask, warm } = warmClient(t);
+  await warm(); await warm();
+  assert.equal(workers.length, 1);
+  const [worker] = workers, [message] = worker.messages;
+  assert.deepEqual(Object.keys(message).sort(), ['id', 'memoryLimitMiB', 'runtimeBase', 'scope', 'url', 'warm']);
+  assert.equal(message.url, NETWORK_URL);
+  assert.equal(held.size, 1, 'a page closed by it is known as one closed while the network started');
+  loaded(worker);
+  assert.equal(api.networkInWorker(), true);
+  assert.equal(held.size, 0, 'and one let go later, while the player thinks, is not');
+  const move = ask();
+  await setImmediate();
+  assert.deepEqual([workers.length, worker.messages.length, held.size], [1, 2, 1], 'until the first answer the page may still be short of memory');
+  worker.say({ action: 1 });
+  assert.equal(await move, 1);
+  assert.equal(held.size, 0);
+  // Later questions set no mark, and nothing is started over.
+  const next = ask();
+  await setImmediate();
+  assert.equal(held.size, 0);
+  worker.say({ action: 0 });
+  await next; await warm();
+  assert.equal(worker.messages.length, 3);
+  // Let go, as for a match against Club, another is started for the next Trained table, and has yet to answer.
+  api.resetPolicy();
+  await warm();
+  loaded(workers[1]);
+  const first = ask();
+  await setImmediate();
+  assert.deepEqual([workers.length, held.size], [2, 1]);
+  workers[1].say({ action: 1 });
+  assert.equal(await first, 1);
+});
+
+test('a tile thrown while the network is loaded unasked waits for that worker, and its mark stands until it is answered', async t => {
+  const { workers, held, ask, warm } = warmClient(t);
+  await warm();
+  const move = ask();
+  await setImmediate();
+  const [worker] = workers;
+  assert.deepEqual([workers.length, worker.messages.length], [1, 2]);
+  loaded(worker);
+  assert.equal(held.size, 1);
+  worker.say({ action: 1 });
+  assert.equal(await move, 1);
+  assert.equal(held.size, 0);
+  // And nothing is started beside a question already on its way.
+  const other = warmClient(t), asked = other.ask();
+  await other.warm();
+  assert.deepEqual(other.workers.map(each => each.messages.length), [1]);
+  other.workers[0].say({ action: 0 });
+  assert.equal(await asked, 0);
+});
+
+test('a page that was closed as the network started starts nothing by itself, and still leaves the first question to the player', async t => {
+  const { workers, ask, warm } = warmClient(t, { held: new Map([['riichi.trained.starting.v1', '1']]) });
+  await warm();
+  assert.equal(workers.length, 0);
+  await assert.rejects(ask(), /^Error: This page closed while Trained AI was starting\.$/);
+  const retried = ask();
+  await setImmediate();
+  assert.equal(workers.length, 1);
+  workers[0].say({ action: 0 });
+  assert.equal(await retried, 0);
+});
+
+/** The page as its browser tells it: in sight, or left for another app. */
+function sight(visibilityState = 'visible') {
+  const page = Object.assign(new EventTarget(), { baseURI: 'https://test.invalid/mahjong/', visibilityState });
+  return { document: page, to(state) { page.visibilityState = state; page.dispatchEvent(new Event('visibilitychange')); } };
+}
+
+test('a page left as the network starts is not one the start closed: its mark stands only in the player\'s sight', async t => {
+  const { document, to } = sight(), { workers, held, ask, warm } = warmClient(t, { document });
+  await warm();
+  assert.equal(held.size, 1, 'closed now, it is the start that closed it');
+  to('hidden');
+  assert.equal(held.size, 0, 'from another app the player closes it, or the phone lets it go, for any reason');
+  to('visible');
+  assert.equal(held.size, 1, 'back, with the network still starting');
+  loaded(workers[0]);
+  for (const state of ['hidden', 'visible']) { to(state); assert.equal(held.size, 0, 'nothing starts while the player thinks'); }
+  // The first question, until it is answered; and nothing after it.
+  const move = ask();
+  await setImmediate();
+  to('hidden');
+  assert.equal(held.size, 0);
+  to('visible');
+  assert.equal(held.size, 1);
+  workers[0].say({ action: 1 });
+  assert.equal(await move, 1);
+  const next = ask();
+  await setImmediate();
+  to('hidden'); to('visible');
+  assert.equal(held.size, 0);
+  workers[0].say({ action: 0 });
+  await next;
+  // A first question dropped meanwhile is still worked on.
+  const dropped = sight(), third = warmClient(t, { document: dropped.document }), stop = new AbortController();
+  const cancelled = assert.rejects(third.api.analyzePolicy(new Float32Array(34), [1, 1], stop.signal), { name: 'AbortError' });
+  await setImmediate();
+  third.workers[0].say({ progress: 'network ready', ready: true });
+  dropped.to('hidden');
+  stop.abort();
+  await cancelled;
+  dropped.to('visible');
+  assert.equal(third.held.size, 1);
+  third.workers[0].say({ action: 1 }, 0);
+  assert.equal(third.held.size, 0);
+  // Left before it starts, as where the player looks away at once.
+  const away = sight('hidden'), other = warmClient(t, { document: away.document });
+  await other.warm();
+  assert.deepEqual([other.workers.length, other.held.size], [1, 0]);
+  away.to('visible');
+  assert.equal(other.held.size, 1);
+  // A page that found a closed one's mark, and has started nothing itself, takes it from nobody.
+  const later = sight(), found = warmClient(t, { document: later.document, held: new Map([['riichi.trained.starting.v1', '1']]) });
+  later.to('hidden'); later.to('visible');
+  assert.equal(found.held.size, 1);
+  await assert.rejects(found.ask(), /^Error: This page closed while Trained AI was starting\.$/);
+});
+
+test('a second window opened while the first one\'s network starts takes no closed page for it once that start is over', async t => {
+  const held = new Map(), first = warmClient(t, { held });
+  await first.warm();
+  const second = warmClient(t, { held }), third = warmClient(t, { held });
+  // As long as the mark stands nobody can tell the two apart.
+  await second.warm();
+  assert.equal(second.workers.length, 0);
+  loaded(first.workers[0]);
+  // The first goes on, and both others start as any window does: unasked, or by the first question.
+  await second.warm();
+  assert.equal(second.workers.length, 1);
+  loaded(second.workers[0]);
+  const move = third.ask();
+  await setImmediate();
+  assert.equal(third.workers.length, 1);
+  third.workers[0].say({ action: 1 });
+  assert.equal(await move, 1);
+});
+
+test('a start nobody asked for is handed bytes storage refused and more memory where it needs it, and one that fails is not tried again until a question is', async t => {
+  const bytes = new Uint8Array(8), refused = warmClient(t, { prepareNetwork: async () => ({ unstoredNetwork: bytes }) });
+  await refused.warm();
+  assert.equal(refused.workers[0].messages[0].network, bytes);
+  assert.deepEqual([...refused.workers[0].transfers[0]], [bytes.buffer]);
+  const { workers, ask, warm } = warmClient(t);
+  await warm();
+  const memory = limit => ({ error: 'Out of memory', memory: { kind: 'limit', requestedBytes: (MEMORY_LIMITS_MIB[limit] + 16) * 1048576, limitMiB: MEMORY_LIMITS_MIB[limit] } });
+  workers[0].say(memory(0));
+  assert.deepEqual([workers.length, workers[0].terminated, workers[1].messages[0].warm, workers[1].messages[0].memoryLimitMiB], [2, true, true, MEMORY_LIMITS_MIB[1]]);
+  // It fails for good: nothing is said, nothing started again, and the first question does, and says why.
+  workers[1].say({ error: "Trained AI's runtime could not be fetched from the site." });
+  await setImmediate();
+  await warm();
+  assert.equal(workers.length, 2);
+  const move = ask(), said = assert.rejects(move, /runtime could not be fetched/);
+  await setImmediate();
+  assert.equal(workers.length, 3);
+  workers[2].say({ error: "Trained AI's runtime could not be fetched from the site." });
+  await said;
+});
+
 test('offline, Trained is offered only when its runtime is saved as well as the network', async () => {
   // The opponent's worker can store the network by itself, before a service
   // worker controls the page, and then nothing saves the runtime that runs it.
@@ -77,6 +258,20 @@ test('offline, Trained is offered only when its runtime is saved as well as the 
   const online = policy({ networkIsStored: async () => true,
     refreshOffline: async () => { throw new Error('online needs no offline status'); } });
   assert.equal(await online.modelIsAvailable(), true);
+});
+
+test('Trained is not offered where the browser cannot run it, though it is stored, and its question makes no worker', async t => {
+  let workers = 0;
+  class Worker { constructor() { workers++; } }
+  for (const onLine of [true, false]) {
+    const api = policy({ Worker, RUNS_TRAINED: false, navigator: { onLine }, networkIsStored: async () => true, refreshOffline: async () => ({ aiReady: true }),
+      prepareNetwork: async () => { throw new Error('This browser cannot run Trained AI.'); } });
+    t.after(() => api.resetPolicy());
+    assert.equal(await api.modelIsAvailable(), false);
+    // Asked again, as by Retry, it says the same.
+    for (let times = 0; times < 2; times++) await assert.rejects(api.analyzePolicy(new Float32Array(34), [1]), /^Error: This browser cannot run Trained AI\.$/);
+  }
+  assert.equal(workers, 0);
 });
 
 test('Trained is offered while the worker holds the network, whatever is stored or can be reached', async t => {

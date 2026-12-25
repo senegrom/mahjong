@@ -5,6 +5,7 @@
   import ReviewIndex from './ReviewIndex.svelte';
   import ReviewStepBar from './ReviewStepBar.svelte';
   import ReviewTrend from './ReviewTrend.svelte';
+  import { CANNOT_RUN, RUNS_TRAINED } from './trained-support.js';
   import { FILTER_LABELS, agreement, decisionKey, filterCounts, handEntry, hiddenAt, landing, neighbour, noneSaid, playlist, revealing } from './game-review.js';
   import { REVIEW_WIDE, heldEnter, moveHandFocus, repeatedClick, reviewKey, showMarked, waitingNote } from './ui.js';
 
@@ -332,6 +333,7 @@
     if (status.failure) return `Review stopped: ${status.failure}`;
     if (status.complete) return `All hands reviewed: ${total} decision${total === 1 ? '' : 's'}.`;
     if (!trainedAvailable && !status.busy) {
+      if (!RUNS_TRAINED) return CANNOT_RUN;
       return status.requested ? 'Trained AI cannot be reached right now.' : 'Waiting until Trained AI can be reached.';
     }
     if (status.busy) return reviewing ? `Reviewing ${reviewing.name}…` : 'Reviewing your game…';

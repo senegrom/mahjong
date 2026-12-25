@@ -114,9 +114,55 @@ async function verifiedCached(cache, url, expect, { keepUnread = false } = {}) {
   return null;
 }
 
-/** A packed network is asked for the rest of itself after a break; any other
- * is stored gzipped by its host, where a range means nothing. */
-async function downloadNetwork(url, expect, onProgress, timeouts) {
+/** What has arrived of a packed network is kept as it comes, a piece to an
+ * entry of its own beside the networks, so that a page closed in the middle,
+ * or let go by a phone, costs the next one a piece at most and not the whole
+ * download again. Nothing but that download reads a piece, and the digest of
+ * the whole decides as ever. The pieces go before the whole is written, which
+ * may find no room beside them. `read` answers how many bytes are in hand,
+ * `keep` is told how many have arrived, and `drop` lets go of every piece. */
+const PIECE = 8 * 1024 * 1024;
+function piecesOf(cache, url, expect, size) {
+  const into = new Uint8Array(heldBytes(expect));
+  // Never the last bytes: with them the whole is there, and none is left to ask for.
+  const count = cache && expect.packing ? Math.ceil(into.length / size) - 1 : 0;
+  const key = index => `${url}?piece=${index}`;
+  let kept = 0, here = 0, writing = null;
+  return {
+    into,
+    async read() {
+      try {
+        for (; kept < count; kept++) {
+          const piece = new Uint8Array(await (await cache.match(key(kept)))?.arrayBuffer() ?? 0);
+          if (piece.length !== size) break;
+          into.set(piece, kept * size);
+        }
+        // Those behind one that has gone (dropPiece) are of no use.
+        for (let index = kept; index < count; index++) await cache.delete(key(index));
+      } catch { /* What cannot be read is downloaded. */ }
+      return kept * size;
+    },
+    // One write at a time, each followed by the next that has arrived: where
+    // the link outruns the storage fewer are kept, and the end waits for one
+    // at most. Storage that refuses one would refuse the next.
+    keep(arrived) {
+      here = arrived;
+      if (writing || kept >= count || here < (kept + 1) * size) return;
+      const piece = new Response(into.subarray(kept * size, (kept + 1) * size), { headers: { 'Content-Length': String(size) } });
+      writing = cache.put(key(kept), piece).then(() => { kept++; }, () => { kept = count; }).finally(() => { writing = null; this.keep(here); });
+    },
+    async drop() {
+      here = 0;
+      await writing;
+      await Promise.all(Array.from({ length: count }, (_, index) => cache.delete(key(index)).catch(() => {})));
+    },
+  };
+}
+
+/** A packed network is asked for the rest of itself after a break, or after
+ * the page was closed; any other is stored gzipped by its host, where a range
+ * means nothing. */
+async function downloadNetwork(url, expect, onProgress, timeouts, cache, pieceBytes, mayKeep) {
   const { totalMs, idleMs, pauseMs } = { ...NETWORK_TIMEOUTS, ...timeouts };
   if (![totalMs, idleMs, pauseMs].every(n => Number.isSafeInteger(n) && n > 0 && n <= 2 ** 31 - 1)) {
     throw new Error('Invalid network download deadline');
@@ -129,9 +175,19 @@ async function downloadNetwork(url, expect, onProgress, timeouts) {
     timeout: 'Network download timed out. Reconnect and retry.',
     connection: "No connection to the network's server.",
   })[kind];
-  const { bytes } = await verifiedDownload(url, expect, { init: { mode: 'cors' }, idleMs, totalMs, onProgress, describe,
-    resume: expect.packing ? RESUME.attempts : 0, pauseMs });
-  return bytes;
+  const pieces = piecesOf(cache, url, expect, pieceBytes), held = await pieces.read();
+  try {
+    await verifiedDownload(url, expect, { init: { mode: 'cors' }, idleMs, totalMs, describe, into: pieces.into, held,
+      onProgress: progress => { if (mayKeep()) pieces.keep(progress.bytes); onProgress?.(progress); },
+      resume: expect.packing ? RESUME.attempts : 0, pauseMs });
+  } catch (error) {
+    // Kept only where the rest may still be had: with a wrong byte among
+    // them, say, every later download would fail for good.
+    if (!error.resumable) await pieces.drop();
+    throw error;
+  }
+  await pieces.drop();
+  return pieces.into;
 }
 
 /** The verified bytes of the network stored at url in this scope's cache, or
@@ -151,27 +207,46 @@ export async function storedNetworkBytes({ url, expect, scope } = {}) {
  * `storeOnly` is for a caller that wants the network stored and not its
  * bytes, the page's save: one whose record is there already, written by the
  * window it waited for, say, is answered with null, neither read nor hashed
- * again only to be dropped. The bytes are those the identity names, which
+ * again only to be dropped. `makeRoom`, asked where storage refuses the
+ * network, answers whether it is worth another try: its bytes are in hand
+ * then, and not lost with whatever made room. `mayKeep` says whether what has
+ * arrived may take room yet, before the whole is there: not while something
+ * that matters more is being saved. The bytes are those the identity names, which
  * for a packed network are the packed file: only the workers that open a
  * network widen it (network-pack.js), never the page. */
 export async function verifiedNetworkBytes({ url, expect, onProgress, onWaiting,
-  requireStored = false, storeOnly = false, timeouts, scope } = {}) {
+  requireStored = false, storeOnly = false, makeRoom, mayKeep = () => true, timeouts, scope, pieceBytes = PIECE } = {}) {
   validateNetwork(expect);
   const cache = await networkCache(scope);
   return alone(`${networkCacheName(scope)}:${url}`, async alive => {
     if (storeOnly && await hasStoredNetwork(url, expect, { scope })) return null;
     const held = await verifiedCached(cache, url, expect);
     if (held) return held;
-    const bytes = await downloadNetwork(url, expect, progress => { alive(); onProgress?.(progress); }, timeouts);
+    const bytes = await downloadNetwork(url, expect, progress => { alive(); onProgress?.(progress); }, timeouts, cache, pieceBytes, mayKeep);
     alive();
+    // A Response copies the bytes it is given, so the caller keeps its own.
+    // These headers are the record hasStoredNetwork reads.
+    const store = () => cache.put(url, new Response(bytes, {
+      headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(bytes.length),
+        'X-Mahjong-SHA256': expect.sha256 },
+    }));
+    // The room made is counted once nothing reads what went any more, another
+    // window, say: a moment, and what went is gone, so this does not give up
+    // at the first.
+    const storeAgain = async tries => {
+      try { await store(); } catch (error) {
+        if (!tries) throw error;
+        await new Promise(done => setTimeout(done, (timeouts?.pauseMs ?? NETWORK_TIMEOUTS.pauseMs) / 2));
+        alive();
+        await storeAgain(tries - 1);
+      }
+    };
     try {
       if (!cache) throw storageError();
-      // A Response copies the bytes it is given, so the caller keeps its own.
-      // These headers are the record hasStoredNetwork reads.
-      await cache.put(url, new Response(bytes, {
-        headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(bytes.length),
-          'X-Mahjong-SHA256': expect.sha256 },
-      }));
+      try { await store(); } catch (error) {
+        if (!await makeRoom?.()) throw error;
+        await storeAgain(6);
+      }
     } catch (error) {
       if (requireStored) throw storageError(error, bytes);
     }

@@ -20,7 +20,7 @@ export async function serviceWorkerTemplate() {
     readFile(new URL('../src/offline/service-worker.js', import.meta.url), 'utf8'),
     readFile(new URL('../src/lib/network-cache.js', import.meta.url), 'utf8'),
   ]);
-  return template.replace('/* NETWORK_TRANSFER */ null', `(() => {\n${shared.replace(/^export /gm, '')}\nreturn { storageError, hasStoredNetwork, pruneNetworkCache, verifiedDownload };\n})()`);
+  return template.replace('/* NETWORK_TRANSFER */ null', `(() => {\n${shared.replace(/^export /gm, '')}\nreturn { storageError, hasStoredNetwork, pruneNetworkCache, makeNetworkRoom, dropPiece, verifiedDownload };\n})()`);
 }
 /** runtime names the folder holding the runtime the page loads. networks are
  * the trained networks the build lists, its default first: the worker

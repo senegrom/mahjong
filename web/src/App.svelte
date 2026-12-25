@@ -21,7 +21,7 @@
   import AgentWatch from './lib/AgentWatch.svelte';
   import PhysicalPlay from './lib/PhysicalPlay.svelte';
   import GuidedPlay from './lib/GuidedPlay.svelte';
-  import { analyzeBatch, analyzePolicy, modelIsAvailable, networkInWorker, reportLoading, reportProgress, resetPolicy } from './lib/policy.js';
+  import { analyzeBatch, analyzePolicy, modelIsAvailable, networkInWorker, reportLoading, reportProgress, resetPolicy, warmPolicy } from './lib/policy.js';
   import { watchNetworkHeld } from './lib/network-held.js';
   import { policyRuntime, reportRuntime } from './lib/gpu-batches.js';
   import { watchModelAvailability } from './lib/model-availability.js';
@@ -456,6 +456,18 @@
     });
   });
 
+  // Trained opponents are asked as the player throws a tile, and their worker
+  // has the network to load first, a second or more, or all of it to download
+  // where storage refused it. It does so while the player still thinks: not
+  // for a table without a Trained seat, nor at the end of a game, whose player
+  // reads the standings, nor while the opponents move and ask for themselves.
+  // Nor once they have failed: the player may go on with Club, whose run still
+  // finds the seats Trained as it begins (busy).
+  $effect(() => {
+    if (mode === 'play' && session && !standings && !busy && !failure && opponents.includes('neural')
+      && (offline.network === 'ready' || (offline.network === 'refused' && navigator.onLine))) untrack(() => warmPolicy());
+  });
+
   onMount(() => {
     let mounted = true;
     const unwatchOffline = watchOffline(value => { if (mounted) offline = value; });
@@ -664,6 +676,10 @@
     loadNote = '';
     session = new MatchSession(Game, Date.now() % 2 ** 31, table, callbacks);
     if (session.opponents.includes('neural') || returnTable) downloadAi();
+    // No seat asks the network any more, for which its worker holds some 400 MB,
+    // and a phone closes the pages that hold most first. The notes and the
+    // review that ask it start it again, from what is saved on the device.
+    else if (offline.aiReady) resetPolicy();
     void session.run();
   }
 
@@ -868,11 +884,13 @@
   // meanwhile (TurnChoices): this match's Trained seats are Club's from the
   // press on, as after recovery's Continue with Club opponents, while the
   // download carries on. A download over sooner never shows the button. It
-  // goes as the wait ends, and a new wait counts its two seconds anew.
+  // goes as the wait ends, and a new wait counts its two seconds anew. A tile
+  // thrown while the worker loads the network unasked finds what it said last
+  // in workerNote.
   // Nothing is reset here, so the worker and whatever is fetching the
   // network go on; the table the player chose stays their preference
   // (update, returnTable).
-  let downloadWait = $derived(thinking && !failure && !saveConflict && waitIsDownload(loadNote, offline, { held: workerHolds }));
+  let downloadWait = $derived(thinking && !failure && !saveConflict && waitIsDownload(loadNote || workerNote, offline, { held: workerHolds }));
   let downloadWaitLong = $state(false);
   $effect(() => {
     if (!downloadWait) { downloadWaitLong = false; return; }
@@ -1205,10 +1223,10 @@
     <section class="failure" aria-label="game recovery">
       <p role="alert">{failure}</p>
       {#if !ready}<button class="app-control" onclick={() => location.reload()}>Reload to retry</button>{/if}
-      {#if recovery && pendingOpponent}<p class="recovery-note">Waiting for the {pendingOpponent.position.toLowerCase()} opponent. Retry the network or explicitly switch that player to Club.</p>{/if}
+      {#if recovery && pendingOpponent}<p class="recovery-note">Waiting for the {pendingOpponent.position.toLowerCase()} opponent. {offline.runsTrained === false ? 'Switch' : 'Retry the network or explicitly switch'} that player to Club.</p>{/if}
       {#if recovery}
         <div class="recovery-actions">
-          <button class="app-control" onclick={retryAi} disabled={busy}>Retry trained opponent</button>
+          {#if offline.runsTrained !== false}<button class="app-control" onclick={retryAi} disabled={busy}>Retry trained opponent</button>{/if}
           {#if pendingOpponent}
             <button class="app-control" onclick={continueThisOpponent} disabled={busy}>Use Club for {pendingOpponent.position.toLowerCase()} opponent only</button>
           {/if}
@@ -1280,7 +1298,7 @@
               onask={() => notesAsking.begin()} hideAnswers={reviewHideMove} />{/if}
           {:else}
             <TurnChoices {view} {shownDora} {busy} {thinking} {failure} saveConflict={conflictLine}
-              loadNote={waitingNote(loadNote, offline, { held: workerHolds })} onclub={offerMeanwhile ? playClubMeanwhile : null}
+              loadNote={waitingNote(loadNote || workerNote, offline, { held: workerHolds })} onclub={offerMeanwhile ? playClubMeanwhile : null}
               {pendingOpponent} {myTurn} {confirmDiscards} {shortcuts} {touch}
               {selectedTile} {callChoices} {choose} overtaken={beaten} events={log} discard={tile => confirmation(() => discard(tile))}
               oncancel={() => confirmation(() => { selected = null; })} />

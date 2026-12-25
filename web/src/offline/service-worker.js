@@ -43,6 +43,20 @@ async function fetched(entry) {
   try { return await from({ cache: 'only-if-cached', mode: 'same-origin' }); }
   catch { return from({ cache: 'no-store' }); }
 }
+/** Stores a file of the game that storage refused in the room of what is kept
+ * of a network's download cut short: as long as every visit is too brief for
+ * the rest, a new version would find no room beside it. A piece at a time, and
+ * a file after the other, so that no more of it goes than they need. */
+let making = Promise.resolve();
+function storeBeforePieces(store) {
+  const mine = making.then(async () => {
+    for (;;) {
+      try { return await store(); } catch (error) { if (!await networkTransfer.dropPiece(networkScope)) throw error; }
+    }
+  });
+  making = mine.catch(() => {});
+  return mine;
+}
 async function ensure(entry, durable = true) {
   let cache, hit;
   try { cache = await caches.open(CACHE); hit = await cached(cache, entry); }
@@ -56,7 +70,8 @@ async function ensure(entry, durable = true) {
         'X-Mahjong-SHA256': entry.hash, 'X-Content-Type-Options': 'nosniff' } });
       try {
         if (!cache) throw new Error('storage unavailable');
-        await cache.put(keyFor(entry), saved.clone());
+        const store = () => cache.put(keyFor(entry), saved.clone());
+        await store().catch(error => { if (entry.group !== 'core') throw error; return storeBeforePieces(store); });
         return { response: saved, stored: true };
       } catch (error) { return { response: saved, stored: false, error }; }
     })().finally(() => downloads.delete(entry.hash));
@@ -146,12 +161,12 @@ async function prepare(group, progress = () => {}, version, packings) {
  * naming one. At activation no page has spoken: the default becomes current
  * where it is stored, and nothing this build lists is deleted. A waiting or
  * installing update prevents any deletion. */
+const canPrune = () => !self.registration.installing && !self.registration.waiting;
 async function pruneNetworks(version, saved = false) {
   const network = networkFor(version);
   await networkTransfer.pruneNetworkCache({
     scope: networkScope, url: networkUrl(network), expect: network, listed: CONFIG.networks.map(networkUrl),
-    saved, picked: network.version === version && network !== CONFIG.networks[0],
-    canPrune: () => !self.registration.installing && !self.registration.waiting,
+    saved, picked: network.version === version && network !== CONFIG.networks[0], canPrune,
   });
 }
 async function pruneObsoleteContent() {
@@ -220,7 +235,7 @@ self.addEventListener('message', event => {
   if (event.origin !== scope.origin) return;
   const port = event.ports[0];
   const groupOf = { MAHJONG_PREPARE_AI: 'ai', MAHJONG_PREPARE_CORE: 'core' };
-  if (!port || !['MAHJONG_STATUS', 'MAHJONG_NETWORK_SAVED', 'MAHJONG_TAKE_OVER', ...Object.keys(groupOf)].includes(event.data?.type)) return;
+  if (!port || !['MAHJONG_STATUS', 'MAHJONG_NETWORK_SAVED', 'MAHJONG_MAKE_ROOM', 'MAHJONG_TAKE_OVER', ...Object.keys(groupOf)].includes(event.data?.type)) return;
   const progress = value => port.postMessage({ progress: value });
   // The version the asking page's player picked; a page of a build from
   // before networks were picked names none, and plays the default.
@@ -231,6 +246,11 @@ self.addEventListener('message', event => {
     if (event.data.type === 'MAHJONG_STATUS') return status(version, packings);
     if (event.data.type === 'MAHJONG_TAKE_OVER') return takeOver(event.source);
     if (event.data.type === 'MAHJONG_NETWORK_SAVED') { await pruneNetworks(version, true); return status(version, packings); }
+    // The network at `url` is the page's own, `bytes` long, in its hand and
+    // refused by storage (offline.js).
+    if (event.data.type === 'MAHJONG_MAKE_ROOM') {
+      return networkTransfer.makeNetworkRoom({ scope: networkScope, url: event.data.url, bytes: event.data.bytes, canPrune });
+    }
     if (event.data.type === 'MAHJONG_PREPARE_AI') {
       // Remembered across upgrades: later versions' pages save their own
       // network for a player who once asked for Trained offline.

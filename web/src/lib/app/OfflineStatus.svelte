@@ -29,7 +29,7 @@
         : 'Only the trained network and its runtime need this extra download. Trained opponents and advisers, the default, start it automatically; Beginner and Club never need it.')}</span>{#if offline.phase === 'ai' && !offline.aiReady && offline.network !== 'waiting'}{' '}<span data-figure>{offline.progress}%</span>{/if}</p>
     <!-- The worker says what its build has once it is installed; a save that
          failed before that can be tried again all the same. -->
-    {#if (offline.hasModel || offline.phase === 'incomplete') && !offline.aiReady}
+    {#if offline.runsTrained !== false && (offline.hasModel || offline.phase === 'incomplete') && !offline.aiReady}
       <button class="app-control" data-download-ai bind:this={button} onclick={() => { if (offline.phase !== 'ai') downloadAi(); }}
         disabled={offline.supported === false} aria-disabled={offline.phase === 'ai' ? 'true' : undefined}>{offline.phase === 'incomplete' ? 'Retry trained AI download' : 'Download trained AI for offline play'}</button>
     {/if}

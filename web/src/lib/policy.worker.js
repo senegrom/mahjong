@@ -91,7 +91,7 @@ async function load({ url, runtimeBase, scope, memoryLimitMiB }, note) {
   return session;
 }
 
-async function infer({ id, url, runtimeBase, scope, planes, mask, count, details, memoryLimitMiB = MEMORY_LIMITS_MIB[0] }) {
+async function infer({ id, url, runtimeBase, scope, planes, mask, count, details, warm = false, memoryLimitMiB = MEMORY_LIMITS_MIB[0] }) {
   let input, output, allowed;
   try {
     // Each note is also a sign of life: while the network loads, the page
@@ -102,6 +102,8 @@ async function infer({ id, url, runtimeBase, scope, planes, mask, count, details
     note('loading the network');
     const model = await load({ url, runtimeBase, scope, memoryLimitMiB }, note);
     self.postMessage({ id, progress: 'network ready', ready: true });
+    // Asked only to have the network loaded, before the first question.
+    if (warm) { self.postMessage({ id, warm }); return; }
     // A review sends several positions at once, their planes and masks laid
     // end to end, and the graph takes them as one batch. Natively eight cost
     // about half as much a position as one at a time; in this one-thread

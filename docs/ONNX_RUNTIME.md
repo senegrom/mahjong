@@ -198,13 +198,16 @@ declined:
   (`RUNTIME_MS`), which are the connection's: its 29.9 MB are fetched the
   first time, and the worker says when it has them. From there, opening the
   network on the card and the runs have 60 seconds (`BRING_UP_MS`). Anything
-  else declines the card and ends its worker.
+  else declines the card and ends its worker. These times, and a batch's ten
+  seconds below, count only while the page is awake (`awake.js`): a laptop
+  shut in the middle has them again as it is opened.
 - Ready, the card answers every batch of two or more positions, one at a
   time, each within 10 seconds (`CARD_BATCH_MS`). A batch that fails there or
   runs out of time declines the card, ends its worker, and is asked of
   WebAssembly through the usual path, in passes of eight (`WASM_PASS`) where
   it was sized for the card, so that a move waiting behind it waits no longer
-  than behind any pass, and its caller gets an answer or its own abort. A
+  than behind any pass, and its caller gets an answer or its own abort. No
+  pass is begun once nobody waits for the batch any more. A
   caller who stops waiting is not a failure of the card, which runs
   the batch to its end; a batch that then runs out of time is, and declines
   the card as it would with its caller waiting. `resetPolicy` drops the
@@ -223,9 +226,10 @@ declined:
   browser could not fetch, offline before it was ever saved, or not within
   its ten minutes, a network not saved on this device or not readable
   there, and a worker whose own file did not load, which fails before it has
-  said anything, decline the card for this visit only. So does whatever fails once the card serves, a run that fails
-  or a batch out of time: the device has passed by then, and a card lost
-  over a sleep, or busy with another program, says nothing lasting of it.
+  said anything, decline the card for this visit only. So does whatever fails
+  once the card serves, a run that fails or a batch out of time, or in a
+  bring-up the page was away in: a card lost over a sleep, or busy with
+  another program, says nothing lasting of the device.
   Storage that refuses changes nothing but that. Why the card was declined
   is said in the console once.
 - While the card runs a batch, in the bring-up or after, the page's root
@@ -282,7 +286,12 @@ rest by a byte range, after pauses of 2, 4, 8, 16 and 32 s in a row without
 new bytes (`RESUME` in `network-cache.js`), one that never received a byte
 not at all, a 206 used from where its
 Content-Range says it starts, at or before the bytes in hand, and a 200 from
-its first byte. Storage failure can allow online inference but
+its first byte. What has arrived of it is kept in pieces of 8 MiB
+(`network-transfer.js`, under the network's address with `?piece=<n>`), for a
+page opened after this one was closed to go on from; no reader but that
+download knows them, and they are gone once the whole is stored, or where a file
+of the game needs their room (`dropPiece`).
+Storage failure can allow online inference but
 must never be reported as durable offline readiness.
 
 `memory-budget.js` defines reservation ceilings of 384, 512, and 768 MiB.
@@ -372,8 +381,8 @@ player presses **Update** in the site's only window ([how a new version reaches
 a player](OFFLINE_PLAY.md#how-a-new-version-reaches-a-player)): there is no
 forced mid-match upgrade.
 
-Only the active worker prunes: at activation and after its page has saved its
-network. At activation no page has spoken, and only what the build no longer
+Only the active worker prunes: at activation, after its page has saved its
+network, and where storage refused that network. At activation no page has spoken, and only what the build no longer
 lists is removed, as before: the page about to load may play any listed
 network, perhaps offline, and a pick made before picks were remembered left
 no trace in the record; a page that plays such a pick and finds it saved
@@ -389,6 +398,17 @@ default nobody picked is therefore removed once two newer networks are
 saved, though the site still lists it. A network that is not
 yet stored, a waiting/installing worker, or an unreadable retention record
 prevents pruning.
+
+Where storage refuses the network a page plays, its verified bytes are in the
+page's hand, and the page asks the worker to make room
+(`MAHJONG_MAKE_ROOM`, `makeNetworkRoom`): every other scoped entry goes, picks
+and pieces of other downloads too, and the page writes its network again,
+under the same Web Lock, for some seconds where need be: Chrome gives back a
+deleted entry's room only once no answer of it is about, so whoever reads an
+entry's headers alone lets go of its body. A waiting or installing worker prevents it, and so
+does a trial write of what the network needs beyond what the others hold, a
+byte at least: refused, nothing goes for a network that would not fit all the
+same.
 
 The unscoped legacy v1 cache is no longer read: it could only ever hold
 generation 36. It is deliberately not blanket-deleted either: its entries may

@@ -67,7 +67,8 @@ the record is written in full on a first visit, so a Club saved by an earlier
 version could not be told from a Club that was chosen. Hints, keys and tile
 faces were kept. Choices saved since then are kept as they are, and only a
 setting the record does not hold takes the default. Where the network cannot be had (offline before its first download,
-too little memory, a failed download), every mode keeps a way on with Club:
+too little memory, a failed download, a browser whose WebAssembly has no SIMD instructions, as on an iPhone before iOS
+16.4, which is told **This browser cannot run Trained AI.** before anything of it is downloaded), every mode keeps a way on with Club:
 the recovery choices in Play, **Review with Club**, **Use Club as adviser** in
 a guided game and **Watch with Club instead**. The hand review shows Club's
 review, and says why, while the network cannot be reached at all. The
@@ -167,7 +168,8 @@ the network picked under **Trained network** in the settings, all Trained
 players sharing one loaded model. Club also plays an opened hand for a yaku it
 can win with. While the trained network cannot be had and
 no Trained player sits at the table, Trained cannot be picked, and the dialog
-says "The trained network is not available right now."
+says "The trained network is not available right now.", or that this browser
+cannot run Trained AI.
 
 Each opponent's panel displays its type. Assignments belong to fixed player
 identities, not East/South/West/North winds, and stay with those people through
@@ -180,7 +182,8 @@ native bots for both turns and calls. All eligible responses are gathered before
 claim priority is resolved, including native and trained competing Ron claims.
 The human cannot implicitly pass another opponent's decision.
 
-When inference fails, **Retry trained opponent** keeps the table unchanged.
+When inference fails, **Retry trained opponent** keeps the table unchanged. It
+is not offered where the browser cannot run Trained AI at all.
 **Use Club for … opponent only** changes just the pending trained player, without
 redealing or discarding already submitted claims. **Use Club for all Trained
 opponents** changes every remaining Trained player to Club, never a Beginner.
