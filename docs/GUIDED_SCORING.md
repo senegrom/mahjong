@@ -35,7 +35,8 @@ and applies it once. The result determines dealer continuation, next honba and
 remaining riichi sticks. You cannot advance an unpaid scored hand or override
 its dealer continuation.
 
-Once the deal passes on from South 4 the next step is the final standings. The
+Once the deal passes on from South 4, or **End the game here** is pressed
+beside an earlier **Next hand**, the next step is the final standings. The
 engine works them out as it does for a game played here (`physical_standings`,
 by `Table::final_scores`): the bonus of each place, shared on a tie, and the
 bets left on the table to the winner (EMA 3.7 and 3.7.1). They are not saved:
@@ -58,6 +59,11 @@ and the calculated ledger. Reload verifies it with Rust without paying again.
 Undo restores the pre-settlement balances and pot; another undo restores the
 winning decision. Direct score edits cannot silently alter a pending or applied
 scored result. Use Undo to correct the recorded table first.
+
+A settlement that the scorer does not bear out, as after an update that names a
+yaku or pays a hand otherwise, never costs the game. The result on the screen
+goes back to its form, with the points from before, to be calculated again; one
+among the Undo snapshots takes itself and those before it out of Undo's reach.
 
 What is typed into the result form before the settlement is applied (the
 winners and tenpai declarations ticked, each revealed hand, the winning draw,

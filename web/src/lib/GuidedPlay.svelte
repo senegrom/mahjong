@@ -6,9 +6,9 @@
   import { TableAdviser } from './table-adviser.js';
   import { analysisOf } from './physical-position.js';
   import { PhysicalStore } from './physical-store.js';
-  import { borrowedRiichi, emptyGuided, endsGame, guidedEvent, editGuided, undoGuided, GUIDED_FORMAT, parseGuided, visibleCounts, doraTiles, viewMelds } from './guided-game.js';
+  import { borrowedRiichi, emptyGuided, endsGame, guidedEvent, editGuided, ownFuriten, undoGuided, GUIDED_FORMAT, parseGuided, visibleCounts, doraTiles, viewMelds } from './guided-game.js';
   import { TILE_TYPES, WINDS, sequenceWords, tileWords } from './tiles.js';
-  import { land, points, pressedByKeyboard, waitingNote, wheelMovesPage } from './ui.js';
+  import { heldPress, land, points, repeatedClick, waitingNote, wheelMovesPage } from './ui.js';
   import TileEntry from './TileEntry.svelte';
   import Tile from './Tile.svelte';
   import HandTile from './HandTile.svelte';
@@ -21,13 +21,24 @@
 
   // `onwarning` as in PhysicalPlay.
   let { trainedAvailable, storage, hints = true, offline = null, workerNote = '', held = false, onwarning = null } = $props();
-  let game = $state(emptyGuided());
+  // Every change replaces the whole record, so it is kept raw: tracked in
+  // depth, the thirty tables Undo keeps made each step slower than the last.
+  let game = $state.raw(emptyGuided());
   let state = $derived(game.state);
   let position = $derived(state.position);
   let mine = $derived(position.players[position.seat]);
+  // Furiten by a win let pass, or by a wait among the player's own discards,
+  // for which the engine is asked anew only as the hand or its river changes.
+  let waitKey = $derived(JSON.stringify([position.drawn, mine.hand, mine.melds, mine.discards.map(d => d.tile)]));
+  let threwWait = $derived.by(() => { void waitKey; try { return untrack(() => ownFuriten(position, choicesOf)); } catch { return false; } });
+  let furiten = $derived(!['over', 'finished'].includes(state.stage) && (mine.furiten || threwWait));
   let dora = $derived(hints ? doraTiles(position) : []);
   let counts = $derived(visibleCounts(position));
-  let hand = $derived([...mine.hand].sort((a, b) => TILE_TYPES.indexOf(a) - TILE_TYPES.indexOf(b)));
+  // In order, and the tile just drawn last and apart, as in Play.
+  let hand = $derived.by(() => {
+    const row = [...mine.hand].sort((a, b) => TILE_TYPES.indexOf(a) - TILE_TYPES.indexOf(b)), at = row.lastIndexOf(position.drawn);
+    return at < 0 ? row : [...row.slice(0, at), ...row.slice(at + 1), position.drawn];
+  });
   let loaded = $state(false), unreadable = $state(false), conflict = $state(''), warning = $state('');
   // Counts the loads and undos: each draws a result's form anew, from its draft.
   let loads = $state(0);
@@ -69,6 +80,12 @@
       ...[...new Set(drawnHeld ? hand.filter((_, i) => i !== hand.lastIndexOf(drawnHeld)) : hand)].map(tile => ({ key: tile, words: tileWords(tile) }))]
     : (position.players[fixPlace]?.discards ?? []).map((discard, index) => ({ key: String(index),
       words: `${index + 1} · ${tileWords(discard.tile)}${discard.claimed ? ' · called' : ''}` })));
+  // The one legal move, where there is but one, as in riichi. It is recorded
+  // without waiting for the adviser, whose reading of the table comes in under it.
+  let only = $derived.by(() => {
+    if (state.stage !== 'decision') return null;
+    try { const open = choicesOf(position); return open.length === 1 ? open[0] : null; } catch { return null; }
+  });
   // What the player may declare that no agent advises: riichi under 1,000 points.
   let borrowed = $derived(analysis ? borrowedRiichi(JSON.parse(JSON.stringify(position)), choicesOf) : []);
   // Where everybody finished, by the engine's own arithmetic, as in Play and Watch.
@@ -108,12 +125,21 @@
     void promptKey;
     untrack(() => { discardRiichi = false; discardDrawn = false; caller = -1; callTile = ''; });
   });
+  // Why a press was refused, said after the prompt's palette, which on a phone
+  // is a screen below the tile that was pressed: the page moves by as little
+  // as shows it, or the press looks as if it had done nothing.
+  let failureLine = $state(null);
+  async function refuse(error) {
+    failure = error.message ?? String(error);
+    await tick();
+    failureLine?.scrollIntoView({ block: 'nearest' });
+  }
   // Whether the change was taken. A refused one is said in the prompt's own
   // line, so a tile entry keeps what was typed for it to be corrected.
   function edit(change) {
     if (blocked) return false;
     try { game = editGuided(snapshot(), change); failure = ''; return true; }
-    catch (error) { failure = error.message ?? String(error); return false; }
+    catch (error) { void refuse(error); return false; }
   }
   function validate(p) { analysisOf(PhysicalAnalysis, p).free(); }
   // The engine's choices at a position: a corrected tile's furiten is judged
@@ -125,26 +151,29 @@
   function act(event) {
     if (blocked) return false;
     try { game = guidedEvent(snapshot(), event, validate, settle_physical, choicesOf); failure = ''; return true; }
-    catch (error) { failure = error.message ?? String(error); return false; }
+    catch (error) { void refuse(error); return false; }
   }
   // The prompt's heading, which says what the guide asks now. Each step draws
   // the next prompt in place of the one that was pressed, and the control that
   // had focus goes with it: focus fell to the page, and nothing said what was
   // asked next. So focus goes on to the new prompt's heading, as it goes to
-  // the standings' in Watch and Play (land). Only a keyboard's press moves
-  // the page to show it; a tap is shown no ring and the page stays put.
+  // the standings' in Watch and Play (land). The page moves by as little as
+  // shows it, for a tap too: the next prompt is of another height, and in
+  // Safari, which does not follow, its question stayed above the screen.
   let promptHeading = $state(null);
-  async function arrive(press) {
-    const byKeyboard = pressedByKeyboard(press);
+  async function arrive() {
     await tick();
-    if (!closed) land(promptHeading, byKeyboard);
+    if (!closed) land(promptHeading, true);
   }
   /** One table event from a press: whether it was taken, and focus then on
    * the prompt it leads to. A refused one leaves focus where it was pressed,
-   * beside the line that says why. */
-  function step(event, press) {
+   * and brings the line that says why into view (refuse). The second press of
+   * a double click is let go: the first has put the next prompt there, whose
+   * tile or button it would press. Not where a dialog has just been answered. */
+  function step(event, press, answered = false) {
+    if (!answered && repeatedClick(press)) return false;
     const taken = act(event);
-    if (taken) void arrive(press);
+    if (taken) void arrive();
     return taken;
   }
   async function analyze(key = decisionKey()) {
@@ -162,7 +191,7 @@
     if (blocked || !source || key !== decisionKey()) return;
     if (confirm && !window.confirm(`Record this physical move: ${choice.label}?`)) return;
     if (closed || blocked || source !== analysis || key !== decisionKey()) return;
-    step({ type: 'choice', choice, choices: JSON.parse(JSON.stringify([...source.choices, ...borrowed])) }, press);
+    step({ type: 'choice', choice, choices: JSON.parse(JSON.stringify([...source.choices, ...borrowed])) }, press, confirm);
   }
   function undo() {
     // A result undone to is drawn anew from what was typed for it.
@@ -175,31 +204,48 @@
     if (player?.discards[Number(fixWhich)]?.riichi) return true;
     return player?.riichi === 'none' && !player.melds.some(set => set.kind !== 'concealed-kan') ? false : null;
   });
-  let fixNote = $state(''), fixSelect = $state(null);
+  // Why a correction was refused, said beside what was pressed (`at`), the
+  // riichi's button or the palette: the prompt's own line is a screen above
+  // the remembered table, and a refusal already in it stays. It goes with a
+  // step, an Undo or another choice, when what it asks for has been done.
+  let fixRefusal = $state(null), fixLine = $state(null), fixSelect = $state(null);
+  let fixKey = $derived(`${game.log.length} ${fixPlace} ${fixWhich}`);
+  $effect(() => { void fixKey; fixRefusal = null; });
+  async function refuseFix(error, at) {
+    fixRefusal = { at, words: error.message ?? String(error) };
+    await tick();
+    fixLine?.scrollIntoView({ block: 'nearest' });
+  }
   function correctRiichi() {
     if (blocked || fixRiichi === null) return;
     try {
       game = guidedEvent(snapshot(), { type: 'correct', seat: fixPlace, index: Number(fixWhich), riichi: !fixRiichi }, validate, settle_physical, choicesOf);
-      fixWhich = ''; fixNote = ''; fixSelect?.focus({ preventScroll: true });
-    } catch (error) { fixNote = error.message ?? String(error); }
+      fixWhich = ''; fixSelect?.focus({ preventScroll: true });
+    } catch (error) { void refuseFix(error, 'riichi'); }
   }
-  // A correction the table refuses is thrown back to the palette that was
-  // pressed, which says it there (TileEntry): the prompt's own line is a
-  // screen above the remembered table. Focus stays on the palette, which the
-  // correction leaves in place.
-  // It goes to the table without act(), whose line is the prompt's: a
-  // prompt's refusal already on screen stays there, and this one is not put
-  // in its place.
-  function correct(tile) {
-    if (blocked) return;
-    if (fixWhich === '') throw new Error('Choose the tile to correct first');
-    const which = Number(fixWhich), event = fixPlace === 'hand'
+  // Focus stays on the palette, which the correction leaves in place, but where
+  // the question changes with it: the tile on offer can be taken after all, or
+  // no longer. A double click's second press corrects nothing more (step).
+  function correct(tile, press) {
+    if (blocked || repeatedClick(press)) return;
+    const asked = state.stage, which = Number(fixWhich), event = fixPlace === 'hand'
       ? fixWhich === 'drawn' ? { type: 'correct', from: position.drawn, tile, drawn: true } : { type: 'correct', from: fixWhich, tile }
       : fixPlace === 'dora' ? { type: 'correct', indicator: which, from: position.indicators[which], tile }
       : fixChii !== null ? { type: 'correct', seat: fixChii, set: which, from: position.players[fixChii]?.melds[which]?.tile, tile }
       : { type: 'correct', seat: fixPlace, index: which, from: position.players[fixPlace]?.discards[which]?.tile, tile };
-    game = guidedEvent(snapshot(), event, validate, settle_physical, choicesOf);
-    fixWhich = '';
+    try {
+      if (fixWhich === '') throw new Error('Choose the tile to correct first');
+      game = guidedEvent(snapshot(), event, validate, settle_physical, choicesOf);
+      fixWhich = '';
+      if (state.stage !== asked) void arrive();
+    } catch (error) { void refuseFix(error, 'tile'); }
+  }
+  // Nor does an Enter held down on the palette's tile, which keeps focus: its
+  // repeats asked for the next correction under the one just taken.
+  function pressedOnce(node) {
+    const held = event => { if (heldPress(event)) event.preventDefault(); };
+    node.addEventListener('keydown', held);
+    return { destroy: () => node.removeEventListener('keydown', held) };
   }
   // A step or Undo can take away what Where and Which have chosen: a seat's
   // last discard, or the draw. Where goes back to the hand and Which to
@@ -215,9 +261,9 @@
     } else { game = emptyGuided(state.agent); failure = ''; }
   }
   // The standings' own button goes with them, so focus goes on to the new game's prompt.
-  async function restartFromStandings(press) {
+  async function restartFromStandings() {
     await restart();
-    if (state.stage === 'setup') void arrive(press);
+    if (state.stage === 'setup') void arrive();
   }
   function finish(press) {
     const result = resultKind === 'Exhaustive draw' || resultKind === 'Other hand end' ? resultKind : `${WINDS[resultSeat]}: ${resultKind}`;
@@ -226,7 +272,7 @@
     const on = resultKind === 'Ron' && position.phase === 'call' && position.pending
       ? ` on ${WINDS[position.turn]}'s ${position.pending_kind === 'discard' ? '' : 'kan of the '}${tileWords(position.pending)}` : '';
     if (window.confirm(`Finish this hand: ${result}${on}?`)) step({ type: 'finish', result,
-      kind: resultKind === 'Exhaustive draw' ? 'draw' : resultKind === 'Other hand end' ? 'manual' : resultKind.toLowerCase(), winner: resultSeat }, press);
+      kind: resultKind === 'Exhaustive draw' ? 'draw' : resultKind === 'Other hand end' ? 'manual' : resultKind.toLowerCase(), winner: resultSeat }, press, true);
   }
   onDestroy(() => { closed = true; adviser.cancel(); loadedStore?.close(); });
 </script>
@@ -244,11 +290,12 @@
     </div>
     {#if !['setup', 'hand', 'dora'].includes(state.stage)}
       <div class="your-hand" role="group" aria-label="Your guided hand">
-        <div class="hand-caption"><strong>Your hand</strong><span>{mine.riichi !== 'none' ? 'Riichi · ' : ''}{mine.furiten ? 'Passed win · furiten · ' : ''}{position.wall} live tiles left</span></div>
+        <div class="hand-caption"><strong>Your hand</strong><span>{mine.riichi !== 'none' ? 'Riichi · ' : ''}{furiten ? 'Furiten · no ron · ' : ''}{position.wall} live tile{position.wall === 1 ? '' : 's'} left</span></div>
         <div class="held-tiles">{#each hand as tile, i (i)}{@const choice = analysis && pressedMove(analysis, tile)}
           <HandTile {tile} size="small" dora={dora.includes(tile)} remaining={4 - counts.get(tile)} showRemaining={hints}
             drawn={tile === position.drawn && hand.lastIndexOf(tile) === i}
-            selected={Boolean(analysis && ['discard', 'riichi'].includes(analysis.choice.kind) && analysis.choice.tile === tile)}
+            selected={Boolean(analysis && ['discard', 'riichi'].includes(analysis.choice.kind) && analysis.choice.tile === tile
+              && i === (position.drawn === tile ? hand.lastIndexOf(tile) : hand.indexOf(tile)))}
             onclick={choice ? (_, press) => choose(choice, press) : null} />
         {/each}</div>
         <Melds melds={viewMelds(mine)} {dora} />
@@ -290,12 +337,14 @@
         </details>{/if}
       {:else if state.stage === 'decision'}
         <p class="eyebrow">Agent advice</p><h3 tabindex="-1" bind:this={promptHeading}>{position.phase === 'call' ? `${WINDS[position.turn]} ${position.pending_kind === 'discard' ? 'discarded' : 'declared a kan of'} ${tileWords(position.pending)}` : 'What should you play?'}</h3>
+        <!-- What records the move comes before the advice, which is longer than a phone's screen. -->
+        {#if only}<button class="primary record-best" onclick={press => step({ type: 'choice', choice: only, choices: [only] }, press)}>Record: {only.label}</button>{/if}
         {#if busy}<p role="status">Your adviser is thinking…{download ? ` ${download}` : ''}</p>{/if}
-        {#if analysis}<AgentWeights {analysis} {dora} onchoose={choose} verb="Record" seats={others} disabled={busy || blocked} />
-          <button class="primary record-best" onclick={press => choose(analysis.choice, press, false)}>Record suggested move</button>
+        {#if analysis}{#if !only}<button class="primary record-best" onclick={press => choose(analysis.choice, press, false)}>Record suggested move</button>{/if}
+          <AgentWeights {analysis} {dora} onchoose={choose} verb="Record" seats={others} disabled={busy || blocked} />
           {#if borrowed.length}<details class="borrowed"><summary>Declare riichi on a borrowed bet</summary><div class="buttons">{#each borrowed as choice (choice.tile)}<button onclick={press => choose(choice, press)}>{choice.label}</button>{/each}</div></details>{/if}
-        {:else if !busy}<!-- Asking again takes these two buttons from the page as a step does. --><button onclick={press => { void analyze(); void arrive(press); }}>Retry advice</button>
-          {#if failure && isTrained(state.agent)}<button data-guided-club onclick={press => { if (edit(s => { s.agent = 'club'; })) void arrive(press); }}>Use Club as adviser</button>{/if}{/if}
+        {:else if !busy}<!-- Asking again takes these two buttons from the page as a step does. --><button onclick={() => { void analyze(); void arrive(); }}>Retry advice</button>
+          {#if failure && isTrained(state.agent)}<button data-guided-club onclick={() => { if (edit(s => { s.agent = 'club'; })) void arrive(); }}>Use Club as adviser</button>{/if}{/if}
         <p>Record the move you play at the table. The hand, calls and discards update together.</p>
       {:else if state.stage === 'responses' || state.stage === 'claim-response'}
         <p class="eyebrow">Other players’ responses</p><h3 tabindex="-1" bind:this={promptHeading}>{state.claim ? `${WINDS[state.claim.seat]} called ${state.claim.kind}. Did anyone call ron?` : `Did anyone call ${tileWords(position.pending)}?`}</h3>
@@ -314,52 +363,56 @@
         <p class="eyebrow">Hand complete</p><h3 tabindex="-1" bind:this={promptHeading}>{state.result || 'Hand finished'}</h3>
         {#if state.ending && state.ending.kind !== 'manual'}
           {#key `${loads} ${JSON.stringify(state.ending)}`}<GuidedResult {state} onsettle={(input, press) => step({ type: 'settle', input }, press)} onnext={(repeat, press) => step({ type: 'next-hand', repeat }, press)}
-            onmanual={press => { if (window.confirm('End this hand without a settlement? You type the points yourself.')) step({ type: 'finish', kind: 'manual', result: 'Other hand end' }, press); }}
+            onend={(repeat, press) => step({ type: 'next-hand', repeat, end: true }, press)}
+            onmanual={press => { if (window.confirm('End this hand without a settlement? You type the points yourself.')) step({ type: 'finish', kind: 'manual', result: 'Other hand end' }, press, true); }}
             ondraft={draft => edit(s => { s.draft = draft; })} />{/key}
         {:else}
-          <p>This is a legacy or manually adjudicated hand end. Automatic scoring has not been applied.</p>
+          <p>This hand is not scored automatically.</p>
         <p>Settle at the physical table, then enter the points, sticks and honba.</p>
         <div class="fields">{#each position.players as player, i (i)}<label>{WINDS[i]} points<input aria-label={`${WINDS[i]} settled points`} type="number" step="100" bind:value={() => player.score, value => edit(s => { s.position.players[i].score = value ?? null; })} /></label>{/each}
           <label>Riichi sticks remaining<input aria-label="Riichi sticks remaining" type="number" min="0" max="100" bind:value={() => position.riichi_sticks, value => edit(s => { s.position.riichi_sticks = value ?? null; })} /></label>
           <label>Honba next hand<input aria-label="Honba next hand" type="number" min="0" max="100" bind:value={() => position.counters, value => edit(s => { s.position.counters = value ?? null; })} /></label>
-        </div><div class="buttons"><button class="primary" onclick={press => step({ type: 'next-hand', repeat: false }, press)}>{endsGame(position, false) ? 'Final standings' : 'Next hand'} · dealer moves</button><button onclick={press => step({ type: 'next-hand', repeat: true }, press)}>Next hand · dealer repeats</button></div>
+        </div><div class="buttons"><button class="primary" onclick={press => step({ type: 'next-hand', repeat: false }, press)}>{endsGame(position, false) ? 'Final standings' : 'Next hand'} · dealer moves</button><button onclick={press => step({ type: 'next-hand', repeat: true }, press)}>Next hand · dealer repeats</button>
+            {#if !endsGame(position, false)}<button onclick={press => step({ type: 'next-hand', repeat: false, end: true }, press)}>End the game here</button>{/if}</div>
         {/if}
       {:else if state.stage === 'finished'}
         <Standings {standings} again="New guided game" onagain={restartFromStandings} bind:heading={promptHeading} />
       {/if}
-      {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
+      {#if failure}<p class="failure" role="alert" bind:this={failureLine}>{failure}</p>{/if}
     </div>
     {#if !['setup', 'hand', 'dora', 'over', 'finished'].includes(state.stage)}
       <details class="end-hand"><summary>Someone won / hand ended</summary><div class="fields"><label class="wide">Result<select bind:value={resultKind}><option>Tsumo</option><option>Ron</option><option>Exhaustive draw</option><option>Other hand end</option></select></label><label>Winner<select bind:value={resultSeat}>{#each WINDS as wind, index (wind)}<option value={index}>{wind}</option>{/each}</select></label></div><button onclick={finish}>Record hand result</button></details>
     {/if}
     {#if !['setup', 'hand', 'dora'].includes(state.stage)}
-      <details class="remembered" open><summary>Remembered table · {position.counters} honba · {position.riichi_sticks} riichi sticks</summary>
+      <details class="remembered" open><summary>Remembered table · {position.counters} honba · {position.riichi_sticks} riichi bet{position.riichi_sticks === 1 ? '' : 's'}</summary>
         <div class="indicators"><span>Dora indicators</span>{#each position.indicators as tile, i (i)}<Tile {tile} size="tiny" />{/each}</div>
         <div class="guided-seats">{#each position.players as player, i (i)}<section class:followed={i === position.seat} aria-label={`${WINDS[i]} remembered table`}><svelte:element this={state.stage === 'finished' ? 'h3' : 'h4'} class="seat-name">{WINDS[i]}{i === position.seat ? ' · You' : ''} <span>{points(player.score)}{player.riichi !== 'none' ? ' · Riichi' : ''}</span></svelte:element><Discards discards={player.discards} {dora} /><Melds melds={viewMelds(player)} {dora} size="tiny" /></section>{/each}</div>
-        <!-- One tile entered by mistake, put right in place: Undo reaches ten
-             discards back and no further. Not while a call waits for its
+        <!-- One tile entered by mistake, put right in place: Undo reaches a
+             few go-arounds back and no further. Not while a call waits for its
              answer or once the hand is over, where Undo comes first. -->
         {#if !['claim-response', 'over', 'finished'].includes(state.stage)}
-          <details class="correct"><summary>Correct a tile</summary>
+          <details class="correct" use:pressedOnce><summary>Correct a tile</summary>
             <div class="fields">
               <label class="wide">Where<select aria-label="Where the tile to correct is" bind:value={fixPlace} onchange={() => fixWhich = ''}>
                 <option value="hand">Your hand</option><option value="dora">Dora indicators</option>
                 {#each position.players as player, i (i)}{#if player.discards.length}<option value={i}>{WINDS[i]} discards</option>{/if}{/each}
                 {#each position.players as player, i (i)}{#if player.melds.some(set => set.kind === 'chii')}<option value={`chii-${i}`}>{WINDS[i]} chii</option>{/if}{/each}
               </select></label>
-              <label class="wide">Which<select aria-label="The tile to correct" bind:value={fixWhich} bind:this={fixSelect} onchange={() => fixNote = ''}>
+              <label class="wide">Which<select aria-label="The tile to correct" bind:value={fixWhich} bind:this={fixSelect}>
                 <option value="">Choose tile</option>
                 {#each fixTiles as entry (entry.key)}<option value={entry.key}>{entry.words}</option>{/each}
               </select></label>
             </div>
             {#if fixRiichi !== null}<button onclick={correctRiichi} disabled={blocked}>{fixRiichi ? 'It was no riichi' : 'Riichi was declared with it'}</button>{/if}
-            {#if fixNote}<p class="failure" role="alert">{fixNote}</p>{/if}
+            {#snippet refused(at)}{#if fixRefusal?.at === at}<p class="failure" role="alert" bind:this={fixLine}>{fixRefusal.words}</p>{/if}{/snippet}
+            {@render refused('riichi')}
             <TileEntry label={fixChii === null ? 'The tile it really is' : 'Its lowest tile'} onadd={correct} />
+            {@render refused('tile')}
           </details>
         {/if}
       </details>
     {/if}
-    {#if game.log.length}<details class="guided-log"><summary>Game history · {game.log.length} steps</summary><ol>{#each game.log as entry, i (i)}<li>{entry}</li>{/each}</ol></details>{/if}
+    {#if game.log.length}<details class="guided-log"><summary>Game history · {game.log.length} step{game.log.length === 1 ? '' : 's'}</summary><ol>{#each game.log as entry, i (i)}<li>{entry}</li>{/each}</ol></details>{/if}
   </fieldset>
 </section>
 
@@ -369,15 +422,14 @@
   .guided-heading, .buttons, .guide-meta, .hand-caption { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; justify-content: space-between; }
   .borrowed .buttons { justify-content: start; }
   h2 { margin: 0; font-size: 1.15rem; } h3 { margin: 0; font-size: 1.25rem; line-height: 1.35; }
-  /* The prompt's heading takes focus at each step, and a press by keyboard,
-     the only press that moves the page to it, scrolls by as little as shows
-     it and its ring: below the game's bar where that stays at the top of the
-     screen (AppSettings), as the standings' heading lands. */
+  /* The prompt's heading takes focus at each step, and the page scrolls by as
+     little as shows it and its ring: below the game's bar where that stays at
+     the top of the screen (AppSettings), as the standings' heading lands. */
   h3:focus { outline: none; }
   h3:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
-  h3 { scroll-margin: 8px 0; }
+  h3, .failure { scroll-margin: 8px 0; }
   @media (max-width: 760.98px), (min-width: 640px) and (max-height: 500.98px) and (orientation: landscape) {
-    h3 { scroll-margin-top: 72px; }
+    h3, .failure { scroll-margin-top: 72px; }
   }
   /* A heading under the prompt's, or, at the end, under the standings'. */
   .seat-name { margin: 0 0 10px; font-size: .88rem; } .seat-name span { font-weight: 400; font-size: .78rem; }
@@ -389,6 +441,9 @@
   label { display: grid; gap: 6px; font-size: .8rem; }
   .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 12px; }
   .guide-prompt { display: grid; gap: 16px; padding: 20px; border-radius: 14px; border: 1px solid #d8a12a77; background: #0004; }
+  /* At a draw and a discard the heading is the palette's own name, which the
+     group of its tiles keeps: over them it was asked, and read out, twice. */
+  .guide-prompt[data-stage=turn] > :global(.tile-entry > .entry-label) { display: none; }
   /* The standings have a panel of their own. */
   .guide-prompt[data-stage=finished] { padding: 0; border: 0; background: none; }
   .eyebrow { color: var(--gold-text); font-size: .72rem; text-transform: uppercase; letter-spacing: .09em; }

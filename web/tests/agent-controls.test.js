@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { parse } from 'svelte/compiler';
 import { emptyPosition, firstTurnsLeft, withCount, withoutStaleDraw } from '../src/lib/physical-position.js';
 import { pressedMove } from '../src/lib/action-weights.js';
+import { heldPress, repeatedClick } from '../src/lib/ui.js';
 
 function component(path) {
   const source = readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -306,6 +307,27 @@ test('a new guided game keeps the adviser the last one used', async () => {
   }
 });
 
+test('a guided game keeps its record raw, and nothing on the page writes into it in place', () => {
+  // The record holds the thirty tables Undo keeps. Tracked in depth, taking a
+  // step cost more with each one; kept raw, a write into it would go unseen.
+  const { source, ast } = component('../src/lib/GuidedPlay.svelte');
+  const kept = find(ast.instance, node => node.type === 'VariableDeclarator' && node.id.name === 'game');
+  assert.equal(source.slice(kept.init.callee.start, kept.init.callee.end), '$state.raw');
+  const inRecord = node => {
+    if (node?.type !== 'MemberExpression') return false;
+    while (node.type === 'MemberExpression') node = node.object;
+    return ['game', 'state', 'position', 'mine', 'hand'].includes(node.name);
+  };
+  const written = find(ast, node => (node.type === 'AssignmentExpression' && inRecord(node.left))
+    || (node.type === 'UpdateExpression' && inRecord(node.argument)) || (node.type === 'BindDirective' && inRecord(node.expression)));
+  assert.equal(written && source.slice(written.start, written.end), null);
+  // A settled result compares the yaku asked about with the record's own: in
+  // tracked state it would be a wrapped copy, and its words would never open.
+  const result = component('../src/lib/GuidedResult.svelte'), asked = find(result.ast.instance, node => node.type === 'VariableDeclarator' && node.id.name === 'asking');
+  assert.match(result.source, /asking\?\.yaku === yaku/);
+  assert.equal(result.source.slice(asked.init.callee.start, asked.init.callee.end), '$state.raw');
+});
+
 test("a guided step hands focus on to the next prompt's heading, and a refused one leaves it where it was pressed", async () => {
   // Each step draws the next prompt in place of the one pressed, so the
   // pressed control is gone: the component's own step and arrive are run
@@ -319,14 +341,14 @@ test("a guided step hands focus on to the next prompt's heading, and a refused o
   const landed = [], heading = { name: 'the prompt heading' };
   const state = { closed: false, promptHeading: null, taken: true, act: () => state.taken,
     // The next prompt, and its heading, are drawn by the time the tick is over.
-    tick: async () => { state.promptHeading = heading; },
-    pressedByKeyboard: press => press?.detail === 0, land: (...where) => landed.push(where) };
+    tick: async () => { state.promptHeading = heading; }, land: (...where) => landed.push(where), repeatedClick };
   const step = vm.runInContext(`${written('arrive')}\n${written('step')}\nstep`, vm.createContext(state));
   const settled = () => new Promise(resolve => setImmediate(resolve));
-  // A keyboard's press moves the page to show the heading; a tap does not.
+  // A tap moves the page to show the heading as a keyboard's press does:
+  // Safari leaves the page where it was, and the question above the screen.
   assert.equal(step({ type: 'setup' }, { detail: 0 }), true); await settled();
   assert.equal(step({ type: 'hand' }, { detail: 1 }), true); await settled();
-  assert.deepEqual(landed, [[heading, true], [heading, false]]);
+  assert.deepEqual(landed, [[heading, true], [heading, true]]);
   // A refused step draws no new prompt: focus stays beside the line that says why.
   state.taken = false;
   assert.equal(step({ type: 'hand' }, { detail: 0 }), false); await settled();
@@ -334,10 +356,107 @@ test("a guided step hands focus on to the next prompt's heading, and a refused o
   state.taken = true; state.closed = true;
   step({ type: 'hand' }, { detail: 0 }); await settled();
   assert.equal(landed.length, 2);
+  // A double click's second press would answer the prompt its first has
+  // brought, and is let go, but for one a dialog was just answered for.
+  const events = []; state.closed = false; state.act = event => { events.push(event.type); return true; };
+  assert.deepEqual([step({ type: 'indicator' }, { detail: 1 }), step({ type: 'draw' }, { detail: 2 }), step({ type: 'finish' }, { detail: 2 }, true)], [true, false, true]);
+  assert.deepEqual(events, ['indicator', 'finish']); await settled();
   // Every press that takes a step goes through it, with its click.
-  assert.doesNotMatch(guided.source.slice(guided.ast.instance.end), /\bact\(/);
+  const markup = guided.source.slice(guided.ast.instance.end);
+  assert.doesNotMatch(markup, /\bact\(/);
+  assert.equal((markup.match(/\bstep\(/g) ?? []).length, (markup.match(/\}, press(?:, true)?\)/g) ?? []).length);
   assert.equal((guided.source.match(/<h3 tabindex="-1" bind:this=\{promptHeading\}>/g) ?? []).length,
     (guided.source.match(/<h3[ >]/g) ?? []).length, 'every prompt heading can take focus');
+});
+
+test("the guide brings a refusal, and a settlement's answer, into view: each comes below what was pressed", async () => {
+  const run = (path, names, state) => {
+    const { source, ast } = component(path), context = vm.createContext(state);
+    return vm.runInContext(`${names.map(name => {
+      const written = find(ast.instance, node => node.type === 'FunctionDeclaration' && node.id?.name === name);
+      return source.slice(written.start, written.end);
+    }).join('\n')}\n({ ${names.join(', ')} })`, context);
+  };
+  const line = shown => ({ scrollIntoView(how) { shown.push(how.block); } });
+  // A refused table event, and a refused entry in the starting hand, which is no event.
+  const shown = [], state = { blocked: false, failure: '', failureLine: null, game: null, snapshot: () => ({}), validate: null, settle_physical: null, choicesOf: null,
+    refusal: 'All four copies', guidedEvent() { if (state.refusal) throw new Error(state.refusal); return 'taken'; },
+    editGuided() { throw new Error('A fifth copy'); }, tick: async () => { if (state.failure) state.failureLine = line(shown); } };
+  const { act, edit } = run('../src/lib/GuidedPlay.svelte', ['refuse', 'act', 'edit'], state), settled = () => new Promise(resolve => setImmediate(resolve));
+  assert.equal(act({}), false); await settled();
+  assert.deepEqual([state.failure, shown], ['All four copies', ['nearest']]);
+  assert.equal(edit(() => {}), false); await settled();
+  assert.deepEqual([state.failure, shown], ['A fifth copy', ['nearest', 'nearest']]);
+  state.refusal = ''; assert.equal(act({}), true); await settled();
+  assert.deepEqual([state.game, state.failure, shown.length], ['taken', '', 2], 'a step that is taken moves to its own prompt');
+  // Calculate hand settlement: the preview's heading, or why there is none.
+  const answers = [], result = { ending: {}, inputKey: '{}', preview: null, failure: '', answer: null, JSON, unfinished: -1,
+    settle_physical() { if (!result.legal) throw new Error('This is not a legal ron'); return 'the settlement'; },
+    tick: async () => { result.answer = line(answers); } };
+  const { calculate } = run('../src/lib/GuidedResult.svelte', ['calculate'], result);
+  await calculate();
+  assert.deepEqual([result.failure, result.preview, answers], ['This is not a legal ron', null, ['nearest']]);
+  result.legal = true; await calculate();
+  assert.deepEqual([result.failure, result.preview, answers], ['', 'the settlement', ['nearest', 'nearest']]);
+  // A revealed hand short of a tile is asked for by its field's number: the
+  // scorer, never asked, counts the winning tile too, and said 14.
+  const form = component('../src/lib/GuidedResult.svelte'), given = name => {
+    const { init } = find(form.ast.instance, node => node.type === 'VariableDeclarator' && node.id.name === name), code = init.arguments?.[0] ?? init;
+    return vm.runInContext(form.source.slice(code.start, code.end), result.context);
+  };
+  Object.assign(result, { WINDS: ['East', 'South', 'West', 'North'], draw: false, selected: [true, true, false, false], tenpai: [false, false, true, false],
+    p: { players: [{ hand: ['1m'], melds: [] }, { hand: [], melds: [{}] }, { hand: [], melds: [] }, { hand: [], melds: [{}, {}, {}, {}] }] }, hands: [[], Array(9).fill('2m'), [], []] });
+  result.context = vm.createContext(result); for (const name of ['standing', 'wanted', 'unfinished']) result[name] = given(name);
+  await calculate();
+  assert.deepEqual([result.failure, result.preview], ['South needs 10 tiles here, and has 9', null]);
+  result.hands[1].push('2m'); assert.equal(given('unfinished'), -1, 'a whole hand, and one the guide has recorded');
+  // One tile, beside four called sets, is asked for as one.
+  result.selected[3] = true; result.unfinished = given('unfinished'); await calculate();
+  assert.equal(result.failure, 'North needs 1 tile here, and has 0');
+  result.draw = true; assert.equal(given('unfinished'), 2, 'at a draw the hands declared ready');
+  for (const [path, held, count] of [['../src/lib/GuidedPlay.svelte', 'failureLine', 1], ['../src/lib/GuidedResult.svelte', 'answer', 2]]) {
+    assert.equal(component(path).source.split(`bind:this={${held}}`).length - 1, count, path);
+  }
+});
+
+test('a refused correction is said by the guide, and goes with a step, an Undo or another choice', async () => {
+  const { source, ast } = component('../src/lib/GuidedPlay.svelte'), at = node => source.slice(node.start, node.end);
+  const written = name => at(find(ast.instance, node => node.type === 'FunctionDeclaration' && node.id?.name === name));
+  const shown = [], landed = [], state = { blocked: false, fixPlace: 1, fixWhich: '', fixChii: null, fixRefusal: null, fixLine: { scrollIntoView(how) { shown.push(how.block); } },
+    position: { indicators: [], players: [{}, { discards: [{ tile: '9m' }] }] }, game: { log: ['one', 'two'] }, snapshot: () => state.game, validate: null, settle_physical: null,
+    choicesOf: null, tick: async () => {}, repeatedClick, guidedEvent() { throw new Error('Undo to enter the discard on offer again'); } };
+  Object.assign(state, { state: { stage: 'responses' }, closed: false, promptHeading: 'the heading', land: (...where) => landed.push(where) });
+  const context = vm.createContext(state), correct = vm.runInContext(`${written('refuseFix')}\n${written('arrive')}\n${written('correct')}\ncorrect`, context);
+  const settled = () => new Promise(resolve => setImmediate(resolve)), said = () => state.fixRefusal && [state.fixRefusal.at, state.fixRefusal.words];
+  // The palette is told nothing: its own line stayed until it was pressed again.
+  assert.equal(correct('9p'), undefined); await settled();
+  assert.deepEqual(said(), ['tile', 'Choose the tile to correct first']);
+  state.fixWhich = '0'; correct('9p'); await settled();
+  assert.deepEqual([said(), shown], [['tile', 'Undo to enter the discard on offer again'], ['nearest', 'nearest']]);
+  // The second press of a double click asks for nothing under a correction just taken.
+  Object.assign(state, { fixRefusal: null, fixWhich: '' }); correct('9p', { detail: 2 }); await settled();
+  assert.equal(said(), null); state.fixWhich = '0'; correct('9p', { detail: 1 }); await settled();
+  // Nor do the repeats of an Enter held down: the browser would press the tile again at each.
+  assert.match(source, /<details class="correct" use:pressedOnce>/);
+  const keys = [], tile = { closest: selector => (selector.startsWith('button') ? tile : null) }, stopped = [];
+  vm.runInContext(`(${written('pressedOnce')})`, vm.createContext({ heldPress }))({ addEventListener: (type, listener) => keys.push([type, listener]) });
+  for (const repeat of [false, true, true]) keys[0][1]({ key: 'Enter', repeat, target: tile, preventDefault: () => stopped.push(repeat) });
+  assert.deepEqual([keys.map(([type]) => type), stopped], [['keydown'], [true, true]]);
+  // What it hangs on: the steps taken, Where and Which.
+  const key = find(ast.instance, node => node.type === 'VariableDeclarator' && node.id.name === 'fixKey').init.arguments[0];
+  const now = () => vm.runInContext(at(key), context), first = now();
+  state.game = { log: ['one'] }; const undone = now(); state.fixPlace = 'hand'; const place = now(); state.fixWhich = '1m';
+  assert.equal(new Set([first, undone, place, now()]).size, 4);
+  const clears = find(ast.instance, node => node.type === 'CallExpression' && node.callee?.name === '$effect' && at(node).includes('fixKey')).arguments[0];
+  vm.runInContext(`let fixKey = ''; (${at(clears)})()`, context);
+  assert.equal(state.fixRefusal, null);
+  // One that is taken leaves focus on its palette, unless the question changes with it: then the page goes on to the new one.
+  state.guidedEvent = () => { state.state = { stage: state.next }; return state.game; };
+  for (const [next, went] of [['responses', []], ['decision', [['the heading', true]]]]) {
+    Object.assign(state, { next, fixPlace: 1, fixWhich: '0', state: { stage: 'responses' } }); landed.length = 0;
+    correct('9p', { detail: 1 }); await settled();
+    assert.deepEqual([landed, state.fixWhich, said()], [went, '', null], next);
+  }
 });
 
 /** The page's own effect that restores the saved match as Play is first

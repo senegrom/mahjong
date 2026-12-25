@@ -278,6 +278,29 @@ test('EMA 3.5: the game ends as the deal passes on from South 4, and Undo goes b
   assert.deepEqual(place(deal(manual, true)), ['setup', 1, 4, 2]);
 });
 
+test('EMA 3.7: a game that ends by the clock is ended after any settled hand, with its places and bonus, and Undo goes back', () => {
+  const end = (g, repeat = g.state.settlement?.repeat ?? false) => guidedEvent(g, { type: 'next-hand', repeat, end: true });
+  for (const paid of [settledAt(1, 2), settledAt(1, 2, { dealer: true })]) {
+    const over = end(paid);
+    assert.deepEqual([over.state.stage, over.log.at(-1)], ['finished', 'The game is over']);
+    assert.deepEqual(over.state.position, paid.state.position);
+    assert.deepEqual(undoGuided(over), paid);
+    assert.deepEqual(parseGuided(GUIDED_FORMAT.encode(over), settle_physical), over);
+  }
+  // North's 40,000 and what it won are first; the bets were the winner's.
+  const { position } = end(settledAt(1, 2)).state, rows = physical_standings(Int32Array.from(position.players, player => player.score), position.riichi_sticks, position.seat);
+  assert.deepEqual(rows.map(row => [row.seat, row.place, row.uma, row.you]), [['north', 1, 15000, true], ['south', 2, 5000, false], ['west', 3, -5000, false], ['east', 4, -15000, false]]);
+  // Not before the points are applied, nor with another dealer than the result's.
+  const paid = settledAt(1, 2);
+  assert.throws(() => end(undoGuided(paid)), /Calculate and apply the hand settlement first/);
+  assert.throws(() => end(paid, !paid.state.settlement.repeat), /Dealer continuation/);
+  // A hand ended by hand ends the game too, once its points are there, and so does one after North 4, which has no next hand.
+  const manual = guidedEvent(undoGuided(undoGuided(paid)), { type: 'finish', kind: 'manual', result: 'Other hand end' });
+  assert.throws(() => end(editGuided(manual, state => { state.position.players[2].score = null; })), /Enter West's points/);
+  assert.equal(end(manual).state.stage, 'finished');
+  assert.equal(end(settledAt(3, 4)).state.stage, 'finished');
+});
+
 test('a settled result says that the game ends after its last hand, and what the next hand has before', async () => {
   const GuidedResult = await componentLoader()('GuidedResult.svelte');
   const shown = g => text(render(GuidedResult, { props: { state: g.state, onsettle() {}, onnext() {} } }).body);
@@ -288,6 +311,34 @@ test('a settled result says that the game ends after its last hand, and what the
     const before = shown(g);
     assert.ok(before.includes(says), before); assert.match(before, /Next hand · dealer (?:repeats|moves)$/);
   }
+  // In the guide each may end the game instead, but for the last, whose own button does.
+  const ending = g => text(render(GuidedResult, { props: { state: g.state, onsettle() {}, onnext() {}, onend() {} } }).body);
+  assert.match(ending(settledAt(1, 3)), /Next hand · dealer moves End the game here$/);
+  assert.match(ending(settledAt(1, 4)), /Final standings$/);
+  assert.doesNotMatch(ending(undoGuided(settledAt(1, 3))), /End the game here/);
+});
+
+test('the result\'s form speaks of a winning tile and of the pot only where somebody won, and of one tile as one', async () => {
+  const GuidedResult = await componentLoader()('GuidedResult.svelte');
+  const shown = state => text(render(GuidedResult, { props: { state, onsettle() {}, onnext() {} } }).body);
+  // South, in riichi, shows its hand at the draw; two older bets lie on the table.
+  const drawn = ron(), p = drawn.position; Object.assign(drawn, { kind: 'draw', winners: [] });
+  Object.assign(p, { wall: 0, pending: '6z', riichi_sticks: 3 }); p.players[0].discards = [thrown('6z', 1)];
+  Object.assign(p.players[1], { riichi: 'riichi', score: 29000, discards: [thrown('9p', 0, { riichi: true })] });
+  p.players[3].hand = parseTiles('456m123p456s2346z');
+  assert.match(shown({ ending: drawn }), /Enter 13 tiles, excluding all called sets\./);
+  const settlement = score(drawn, { tenpai: [false, true, false, false], hands: hands(1, '123m456p789s11z45m') });
+  const paid = shown({ ending: drawn, settlement, opening: [30000, 30000, 30000, 30000] });
+  assert.doesNotMatch(paid, /Settlement includes honba|winning tile/);
+  assert.match(paid, /Riichi bets were deducted when declared; .*Riichi sticks: 3 → 3\./);
+  assert.match(shown({ ending: ron(), settlement: score(ron()) }), /Settlement includes honba and the riichi pot\. Riichi bets/);
+  // West wins with four called sets, or in riichi with one indicator or two.
+  const open = ron(); open.winners = [2];
+  open.position.players[2].melds = ['5z', '6z', '1p', '3p'].map(tile => ({ kind: 'pon', tile, from: 1 }));
+  assert.match(shown({ ending: open }), /Enter 1 tile, excluding the winning tile and all called sets\./);
+  assert.match(shown({ ending: riichi(ron()) }), /Enter the ura indicator, even when it adds no han\./);
+  const two = riichi(ron()); two.position.indicators = ['7z', '6z'];
+  assert.match(shown({ ending: two }), /Enter all 2 ura indicators, even when they add no han\./);
 });
 
 test('the fu calculation names each set by its tile\'s words, and the saved hand keeps the scorer\'s own', async () => {
@@ -346,5 +397,5 @@ test('real scorer migrates old saved winning tiles and attribution without payin
   assert.deepEqual(read, paid);
   assert.throws(() => guidedEvent(read, { type: 'settle', input: { winners: [3] } }, undefined, settle_physical), /already been settled/);
   old.state.settlement.winners[0].yaku[0].han++;
-  assert.equal(parseGuided(GUIDED_FORMAT.encode(old), settle_physical), null);
+  assert.deepEqual(parseGuided(GUIDED_FORMAT.encode(old), settle_physical), game, 'a changed yaku is not taken: the result is unsettled again');
 });

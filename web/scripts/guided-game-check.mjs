@@ -21,6 +21,7 @@ async function stage(page, value) {
   await page.waitForFunction(({ key, value }) => JSON.parse(localStorage.getItem(key))?.game.state.stage === value, {}, { key: GUIDED_KEY, value });
 }
 async function tile(page, value) { await page.click(`.guide-prompt .palette button[data-tile="${value}"]`); }
+async function tileIn(page, palette, value) { await page.click(`.guide-prompt [aria-label="${palette}"] button[data-tile="${value}"]`); }
 async function choice(page) { await page.waitForSelector('.record-best'); await stage(page, 'decision'); }
 async function button(page, text) {
   // A preceding action may still be rendering its next enabled control.
@@ -78,12 +79,26 @@ async function setup(page, seat = '3') {
   await tile(page, '7z'); await stage(page, 'turn');
   assert.equal(await onHeading(page), true, 'and on to the first turn\'s');
 }
-async function passAndContinue(page) {
-  await choice(page);
-  assert.equal(await onHeading(page), true, 'a discard entered, focus is on the advice\'s prompt');
-  await page.click('.record-best'); await stage(page, 'responses');
-  assert.equal(await onHeading(page), true, 'a move recorded, on the responses\' prompt');
+/** A discard the hand can do nothing with is passed as it is entered: the guide asks at once who else called it. */
+async function playOn(page, value) {
+  await tile(page, value); await stage(page, 'responses');
+  assert.equal(await onHeading(page), true, 'a discard entered, focus is on the responses\' prompt');
   await page.click('.no-calls'); await stage(page, 'turn');
+}
+/** Fails unless each of these is wholly on the screen, clear of the game's bar
+ * where that stays at the top, within three seconds. */
+async function inSight(page, ...selectors) {
+  for (const selector of selectors) {
+    const where = () => page.evaluate(selector => {
+      const box = document.querySelector(selector)?.getBoundingClientRect(), bar = document.querySelector('.bar');
+      if (!box) return 'is not there';
+      const roof = getComputedStyle(bar).position === 'sticky' ? bar.getBoundingClientRect().bottom : 0;
+      return box.height > 0 && box.top >= roof - 1 && box.bottom <= innerHeight + 1 ? '' : `is at ${Math.round(box.top)} to ${Math.round(box.bottom)}, the screen from ${Math.round(roof)} to ${innerHeight}`;
+    }, selector);
+    let out = await where();
+    for (const until = Date.now() + 3000; out && Date.now() < until; out = await where()) await new Promise(done => setTimeout(done, 100));
+    assert.equal(out, '', `${selector} ${out}`);
+  }
 }
 /** Opens a guided game told through its own events, as if saved here before. */
 async function openSaved(page, game) {
@@ -149,9 +164,17 @@ try {
     }
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
     await page.setViewport({ width: 1100, height: 900, deviceScaleFactor: 1 });
+    // The question is asked once: the palette's own line does not say it a
+    // second time, though the group of its tiles is still called by it.
+    const asked = await page.evaluate(() => {
+      const entry = document.querySelector('.guide-prompt > .tile-entry');
+      return [document.querySelector('.guide-prompt h3').textContent, entry.querySelector('.palette').getAttribute('aria-label'),
+        entry.querySelector('.entry-label').getClientRects().length];
+    });
+    assert.deepEqual(asked, ['East discard?', 'East discard?', 0]);
     for (const [seat, t] of ['9m', '8m', '7m'].entries()) {
       assert.equal((await saved(page)).state.nextSeat, seat);
-      await tile(page, t); await passAndContinue(page);
+      await playOn(page, t);
     }
     // East's first discard, entered as the 9 characters, was the 9 circles:
     // it is put right in place, a step of its own that Undo takes back.
@@ -203,7 +226,7 @@ try {
     await page.reload({ waitUntil: 'networkidle0' }); await stage(page, 'claim-response');
     await page.click('.no-calls'); await stage(page, 'turn');
     assert.equal((await saved(page)).state.nextSeat, 0);
-    await tile(page, '6z'); await choice(page);
+    await tile(page, '6z'); await stage(page, 'responses');
     assert.equal((await saved(page)).state.position.wall, 66, 'pon discard has no draw');
     await page.click('.end-hand summary');
     await page.select('.end-hand select', 'Other hand end'); // Explicit manual adjudication, not a fabricated tsumo.
@@ -283,10 +306,16 @@ try {
     await page.waitForFunction(() => document.querySelector('.correct [role="alert"]')?.textContent === 'It is already that tile');
     assert.equal(await page.$eval('.guide-prompt .failure', el => el.textContent), refusal);
     // Undone back past East's only discard, Where is the hand again, not a
-    // blank seat that has no discards left, and Which is chosen afresh.
+    // blank seat that has no discards left, and Which is chosen afresh. The
+    // refusal goes with another choice, and so does the next with an Undo.
     const where = '[aria-label="Where the tile to correct is"]', which = '[aria-label="The tile to correct"]';
     await page.select(where, '0'); await page.select(which, '0');
-    for (let i = 0; i < 3; i++) await button(page, 'Undo last step');
+    await page.waitForFunction(() => !document.querySelector('.correct [role="alert"]'));
+    await page.click('.correct .palette button[data-tile="9m"]');
+    await page.waitForSelector('.correct [role="alert"]');
+    await button(page, 'Undo last step');
+    await page.waitForFunction(() => !document.querySelector('.correct [role="alert"]'));
+    for (let i = 0; i < 2; i++) await button(page, 'Undo last step');
     await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).game.state.position.players[0].discards.length === 0, {}, GUIDED_KEY);
     await page.waitForFunction(where => document.querySelector(where).value === 'hand', {}, where);
     assert.deepEqual(await page.$eval(where, el => [el.selectedIndex, el.selectedOptions[0]?.textContent]), [0, 'Your hand']);
@@ -311,8 +340,12 @@ try {
     assert.deepEqual(await options(where), ['Your hand', 'Dora indicators', 'East discards', 'South chii']);
     await page.select(where, 'dora');
     assert.deepEqual(await options(which), ['Choose tile', '1 · red dragon']);
-    await page.select(which, '0'); await press('6z');
+    // By keyboard, with Enter held down too long: one correction, and no word about another.
+    await page.select(which, '0'); await page.focus('.correct .palette button[data-tile="6z"]');
+    for (let down = 0; down < 4; down++) await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
     await corrected('Corrected a dora indicator: red dragon → green dragon');
+    assert.equal(await page.$('.correct [role="alert"]'), null);
     assert.equal(await page.$eval('.indicators .tile', el => el.getAttribute('aria-label')), 'green dragon');
     await page.select(where, 'chii-1');
     assert.deepEqual(await options(which), ['Choose tile', '4–5–6 characters']);
@@ -345,6 +378,81 @@ try {
     await button(page, 'declares riichi on the 9 characters'); await stage(page, 'responses');
     assert.deepEqual([(await east()).riichi, (await east()).score, (await saved(page)).state.position.riichi_sticks], ['double', -100, 1]);
     assert.deepEqual(questions, [question, question]);
+    assert.deepEqual(page.problems, []);
+  });
+  for (const height of [664, 844]) await check(`on a phone 390x${height} what answers a press is on the screen, where the browser does not follow by itself too`, async context => {
+    const page = await open(context, 390);
+    page.on('dialog', dialog => void dialog.accept());
+    await page.setViewport({ width: 390, height, deviceScaleFactor: 1, hasTouch: true });
+    // North holds three 1 characters, and the fourth is the indicator; East has thrown the 9 characters.
+    let game = emptyGuided('club');
+    game.state.position.seat = 3;
+    game = guidedEvent(game, { type: 'setup' });
+    game.state.position.players[3].hand = parseTiles('111m456p789s1234z');
+    for (const event of [{ type: 'hand' }, { type: 'indicator', tile: '1m' }, { type: 'discard', tile: '9m' },
+      { type: 'choice', choice: { kind: 'pass' }, choices: [{ kind: 'pass' }] }, { type: 'continue' }]) game = guidedEvent(game, event);
+    await openSaved(page, game);
+    // Safari before 27 does not move the page as what is above changes its height.
+    await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' });
+    const question = '.guide-prompt h3', failure = '.guide-prompt .failure';
+    // A refused tile says why, and another is taken: each press is made with
+    // its tile in the middle of the screen, the last rows' far under the question.
+    await tile(page, '1m'); await page.waitForSelector(failure); await inSight(page, failure);
+    await tile(page, '6z'); await stage(page, 'responses'); await inSight(page, question, '.no-calls');
+    await page.click('.no-calls'); await stage(page, 'turn'); await inSight(page, question);
+    await playOn(page, '7z'); await inSight(page, question);
+    // At the player's own turn the button and what it records come before the advice.
+    await tile(page, '4z'); await choice(page); await inSight(page, question, '.record-best', '.recommendation');
+    await page.click('.record-best'); await stage(page, 'responses'); await inSight(page, question, '.no-calls');
+    // West wins by its own draw, recorded under East's and South's palettes: the form from its beginning.
+    await page.click('.no-calls'); await stage(page, 'turn'); await playOn(page, '6z'); await playOn(page, '6z');
+    await page.click('.end-hand summary'); await page.select('.end-hand select', 'Tsumo');
+    await page.select('.end-hand label:nth-child(2) select', '2');
+    await page.click('.end-hand button'); await stage(page, 'over');
+    await inSight(page, question, '.guided-result h4', '.guided-result .entry-label');
+    // Calculate hand settlement as the last thing on the screen: the refusal, then the preview.
+    const field = '[aria-label="West revealed concealed hand in tile notation"]', enter = async tiles => { await page.type(field, tiles); await page.keyboard.press('Enter'); };
+    const calculate = async () => {
+      await page.$eval('.guided-result > .primary', button => { button.scrollIntoView({ block: 'end' }); button.click(); });
+      await page.waitForSelector('.guided-result .answer'); await inSight(page, '.guided-result .answer');
+    };
+    await tileIn(page, 'Winning drawn tile', '9s'); await enter('234m456p234s88p9s'); await calculate();
+    assert.equal(await page.$eval('.guided-result [role="alert"]', el => el.textContent), 'West needs 13 tiles here, and has 12');
+    await enter('9s'); await page.waitForFunction(() => !document.querySelector('.guided-result .answer')); await calculate();
+    assert.equal(await page.$eval('.guided-result h4.answer', el => el.textContent), 'Settlement preview');
+    assert.deepEqual(page.problems, []);
+  });
+  await check('on a phone a correction that lets the hand take the tile on offer goes to the question it opens', async context => {
+    const page = await open(context, 390);
+    await page.setViewport({ width: 390, height: 664, deviceScaleFactor: 1, hasTouch: true });
+    // North's south wind was entered as a west wind, so the guide passed on East's, which completes the hand.
+    let game = emptyGuided('club');
+    game.state.position.seat = 3;
+    game = guidedEvent(game, { type: 'setup' });
+    game.state.position.players[3].hand = parseTiles('123m456p789s1113z');
+    for (const event of [{ type: 'hand' }, { type: 'indicator', tile: '7z' }]) game = guidedEvent(game, event);
+    await openSaved(page, game);
+    await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' });
+    await tile(page, '2z'); await stage(page, 'responses');
+    await page.click('.remembered .correct > summary'); await page.click('.correct .tile-entry summary');
+    await page.select('[aria-label="The tile to correct"]', '3z');
+    await page.click('.correct .palette button[data-tile="2z"]');
+    await choice(page); await inSight(page, '.guide-prompt h3', '.record-best', '.recommendation');
+    assert.equal(await onHeading(page), true, 'focus goes on to the question too');
+    assert.match(await page.$eval('.recommendation', el => el.textContent), /wins on the discard/);
+    assert.deepEqual(page.problems, []);
+  });
+  await check('a double click on a palette records one entry', async context => {
+    const page = await open(context);
+    let game = guidedEvent(emptyGuided('club'), { type: 'setup' });
+    game.state.position.players[0].hand = parseTiles('123m456p789s1123z');
+    game = guidedEvent(game, { type: 'hand' });
+    await openSaved(page, game);
+    // East's own draw is asked next, over a palette like the indicator's.
+    await page.click('.guide-prompt .palette button[data-tile="3s"]', { count: 2 });
+    await stage(page, 'turn');
+    await page.evaluate(() => new Promise(done => setTimeout(done, 400)));
+    assert.deepEqual([(await saved(page)).state.stage, (await saved(page)).log.at(-1)], ['turn', 'Dora indicator: 3 bamboo']);
     assert.deepEqual(page.problems, []);
   });
   await check('mobile guided play offers every adviser and honours a saved trained preference', async context => {
@@ -391,21 +499,25 @@ try {
     await page.reload({ waitUntil: 'networkidle0' }); await choice(page);
     assert.equal(await page.$eval(selector, el => el.value), 'club');
     assert.equal((await saved(page)).state.position.players[0].hand.length, 14);
-    // The trained adviser answers more than the player's own draws: the
-    // guided game stops at every opponent discard, and most of them leave
-    // nothing to do but pass. South's 9m is one East cannot claim.
+    // The trained adviser answers more than the player's own draws: an
+    // opponent's discard is asked about where the hand can take it. South's
+    // 9m is passed without a word, and West's 1z may be ponned.
     await page.select(selector, 'full');
     await page.waitForSelector('.weight-row meter', { timeout: 90000 });
     await page.click('.record-best'); await stage(page, 'responses');
     await page.click('.no-calls'); await stage(page, 'turn');
-    await tile(page, '9m'); await stage(page, 'decision');
+    await playOn(page, '9m');
+    await tile(page, '1z'); await stage(page, 'decision');
     await page.waitForSelector('.weight-row meter', { timeout: 90000 });
-    assert.equal(await page.$('.failure'), null, 'a pass-only decision is advised, not refused');
-    assert.deepEqual(await page.$$eval('.weight-row meter', meters => meters.map(meter => meter.value)), [1]);
+    assert.equal(await page.$('.failure'), null, 'a call is advised, not refused');
+    const weights = await page.$$eval('.weight-row meter', meters => meters.map(meter => meter.value));
+    assert.equal(weights.length, 2, 'the pon and the pass');
+    assert.ok(Math.abs(weights[0] + weights[1] - 1) < 1e-6, String(weights));
     // The hands nobody typed in are hidden, not empty: thirteen tiles each.
     assert.deepEqual(await page.$$eval('.belief .who em', held => held.map(entry => entry.textContent)),
       ['13 tiles', '13 tiles', '13 tiles']);
-    await page.click('.record-best'); await stage(page, 'responses');
+    // Whichever the network plays, the others' answers are asked for next.
+    await page.click('.record-best'); await page.waitForSelector('.guide-prompt:is([data-stage="responses"], [data-stage="claim-response"])');
     assert.deepEqual(page.problems, []);
   });
   await check('physical editor starts on Trained when the network is there and Club preserves the table', async context => {
@@ -466,11 +578,11 @@ try {
     // Chrome may suspend animation-frame work in the background tab. Clicks
     // and waitForFunction must run in the tab a real user has activated.
     await a.bringToFront();
-    await tile(a, '9m'); await choice(a);
+    await tile(a, '9m'); await stage(a, 'responses');
     await b.bringToFront();
     await b.waitForFunction(() => document.querySelector('.guided-play [role="alert"]')?.textContent.includes('Another window'));
     assert.equal(await b.$eval('.guided-controls', el => el.disabled), true);
-    await button(b, 'Reload saved game'); await choice(b);
+    await button(b, 'Reload saved game'); await stage(b, 'responses');
     assert.equal((await saved(b)).state.position.players[0].discards[0].tile, '9m');
     assert.deepEqual(b.problems, []);
   });
@@ -512,8 +624,15 @@ try {
     const page = await open(context);
     await loadScoringFixture(page);
     const unpaid = (await saved(page)).state;
+    // The winning tile stands in the middle of its line, not on the words' own.
+    const middle = () => page.$$eval('.guided-result p > .tile', tiles => tiles.map(tile => {
+      const words = document.createRange(), box = tile.getBoundingClientRect(); words.selectNodeContents(tile.parentElement.firstChild);
+      const line = words.getBoundingClientRect(); return Math.abs(box.top + box.bottom - line.top - line.bottom) / 2;
+    }));
+    assert.ok((await middle()).every(off => off < 5), `in the form ${await middle()}`);
     await button(page, 'Calculate hand settlement');
     await page.waitForSelector('[aria-label="North scored hand"]');
+    assert.ok((await middle()).length === 2 && (await middle()).every(off => off < 5), `and under the scored hand ${await middle()}`);
     assert.match(await page.$eval('[aria-label="North scored hand"]', el => el.textContent), /1 han · 40 fu/);
     assert.match(await page.$eval('[aria-label="North scored hand"]', el => el.textContent), /Round Wind Triplet/);
     assert.deepEqual((await saved(page)).state.position.players.map(p => p.score), [30000,30000,30000,30000], 'preview does not pay');
@@ -522,6 +641,12 @@ try {
     const paid = (await saved(page)).state;
     assert.deepEqual(paid.settlement.deltas, [-1300,0,0,1300]);
     assert.deepEqual(paid.position.players.map(p => p.score), [28700,30000,30000,31300]);
+    // Pointing at a yaku moves nothing: its words lie over what is below it.
+    const place = () => page.$eval('.guided-result .primary', el => el.getBoundingClientRect().top + scrollY), rest = await place();
+    for (const name of await page.$$('.guided-result .yaku-name')) {
+      await name.hover(); await page.waitForSelector('.guided-result .yaku-note');
+      assert.equal(await place(), rest, 'Next hand stays where it was');
+    }
     await page.reload({ waitUntil: 'networkidle0' }); await stage(page, 'over');
     await page.waitForSelector('.guided-controls:not(:disabled)');
     assert.deepEqual((await saved(page)).state, paid, 'reload verifies without paying twice');
@@ -541,6 +666,32 @@ try {
     await page.screenshot({ path: resolve(output, 'guided-scoring-desktop.png'), fullPage: true });
     await button(page, 'Next hand · dealer moves'); await stage(page, 'setup');
     assert.deepEqual((await saved(page)).state.position.players.map(p => p.score), [30000,30000,31300,28700]);
+    assert.deepEqual(page.problems, []);
+  });
+  await check('a game that ends by the clock is ended after any settled hand, and Undo goes back to it', async context => {
+    const page = await open(context);
+    page.on('dialog', dialog => void dialog.accept());
+    await loadScoringFixture(page);
+    // The buttons beside the main one can be read: they were pale words on white.
+    const plain = async () => { const seen = await wordsContrast(page, '.guided-result > button:not(.primary)'); assert.ok(seen.ratio >= 4.5, `${seen.text}: ${seen.colour} on ${seen.ground}, ${seen.ratio.toFixed(2)}`); };
+    await plain();
+    await button(page, 'Calculate hand settlement'); await button(page, 'Apply settlement');
+    await page.waitForFunction(key => Boolean(JSON.parse(localStorage.getItem(key)).game.state.settlement), {}, GUIDED_KEY);
+    await plain();
+    const settled = (await saved(page)).state;
+    await button(page, 'End the game here'); await stage(page, 'finished');
+    assert.equal(await page.$eval('.standings h2', el => el.textContent.trim()), 'You finished 1st');
+    assert.deepEqual(await page.$$eval('.standings tbody tr', rows => rows.map(row => [row.cells[1].textContent.trim(), row.cells[4].textContent.trim()])),
+      [['You', '+16,300'], ['South', '0'], ['West', '0'], ['East', '−16,300']]);
+    assert.equal(await page.evaluate(() => document.activeElement?.matches('.standings h2')), true);
+    await button(page, 'Undo last step'); await stage(page, 'over');
+    assert.deepEqual((await saved(page)).state, settled);
+    // And after a hand ended by hand.
+    const ending = kind => page.waitForFunction((key, kind) => { const { state } = JSON.parse(localStorage.getItem(key)).game; return state.ending?.kind === kind && !state.settlement; }, {}, GUIDED_KEY, kind);
+    await button(page, 'Undo last step'); await ending('ron');
+    await button(page, 'End it by hand instead'); await ending('manual');
+    await button(page, 'End the game here'); await stage(page, 'finished');
+    assert.equal(await page.$$eval('.standings tbody tr', rows => rows.length), 4);
     assert.deepEqual(page.problems, []);
   });
   for (const width of [1100, 360]) await check(`the game ends after South 4 with the final standings, and Undo goes back from them, at ${width}px`, async context => {

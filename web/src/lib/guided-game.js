@@ -2,7 +2,7 @@ import { completesHand, emptyPosition, parsePhysical, missingNumber, quadTurn, r
 import { sameMove } from './action-weights.js';
 import { AGENT_IDS, TRAINED_AGENT } from './agent-ids.js';
 import { TILE_TYPES, WINDS, runTiles, sequenceWords, tileWords } from './tiles.js';
-import { points } from './ui.js';
+import { meldWords, points } from './ui.js';
 import { rememberEnding, applySettlement, draftBelongs, dropStrayDraft, validEndingState, verifySettlement } from './guided-settlement.js';
 
 export { setTiles };
@@ -100,7 +100,6 @@ function completeKan(state) {
   state.stage = 'indicator';
   state.nextSeat = state.position.turn;
   state.needsDraw = true;
-  state.position.players.forEach(player => { player.ippatsu = false; });
 }
 
 function checkKan(p) {
@@ -117,7 +116,9 @@ function applyClaim(state, claim) {
   if (!Number.isInteger(seat) || seat < 0 || seat > 3 || seat === p.turn) throw new Error('Choose the player who called');
   if (!['chii', 'pon', 'kan'].includes(kind)) throw new Error('Choose chii, pon or open kan');
   const player = p.players[seat], offered = p.pending;
-  if (player.riichi !== 'none' || player.melds.length >= 4 || p.wall <= 0) throw new Error('This player cannot call this discard');
+  if (player.riichi !== 'none') throw new Error(`${WINDS[seat]} is in riichi and can only win on it`);
+  if (player.melds.length >= 4) throw new Error(`${WINDS[seat]} already has four sets`);
+  if (p.wall <= 0) throw new Error('The last discard can only be won on');
   if (kind === 'kan') checkKan(p);
   const meld = { kind, tile: kind === 'chii' ? tile : offered, from: (p.turn - seat + 4) % 4, claimed_tile: offered };
   if (kind === 'chii' && (!/^[1-7][mps]$/.test(tile ?? '') || meld.from !== 3 || !setTiles(meld).includes(offered))) {
@@ -221,6 +222,21 @@ function passesSince(state) {
 }
 const SELF_KANS = ['extended-kan', 'concealed-kan'];
 
+/** The concealed tiles the player waits with, the draw held apart, or null
+ * where the hand is not one that waits: after a pon or chii until the discard. */
+function waitingTiles(p) {
+  const { hand, melds } = p.players[p.seat], concealed = [...hand], waiting = 13 - 3 * melds.length;
+  if (concealed.length === waiting + 1 && p.drawn && concealed.includes(p.drawn)) concealed.splice(concealed.indexOf(p.drawn), 1);
+  return concealed.length === waiting ? concealed : null;
+}
+
+/** Whether a tile the player threw completes their hand: it is furiten then,
+ * whatever it let pass (EMA 3.3.9). The engine is asked once a kind of tile. */
+export function ownFuriten(p, choicesOf) {
+  const concealed = waitingTiles(p), thrown = new Set(p.players[p.seat].discards.map(d => d.tile));
+  return concealed !== null && [...thrown].some(tile => completesHand(p, p.seat, concealed, { tile, kind: 'discard' }, choicesOf));
+}
+
 /** Whether any of `passes` completes the player's hand, as the engine judged
  * it at each pass (completesHand). The waits hang on the concealed tiles and
  * the sets alone, which have not changed since the passes: out of riichi there
@@ -229,9 +245,8 @@ const SELF_KANS = ['extended-kan', 'concealed-kan'];
 function passedAWin(state, passes, choicesOf) {
   if (!passes.length) return false;
   if (typeof choicesOf !== 'function') throw new Error('The rules engine is not ready');
-  const p = state.position, mine = p.players[p.seat], concealed = [...mine.hand];
-  if (concealed.length === 14 - 3 * mine.melds.length && p.drawn && concealed.includes(p.drawn)) concealed.splice(concealed.indexOf(p.drawn), 1);
-  if (concealed.length !== 13 - 3 * mine.melds.length) throw new Error('Your hand cannot be judged for furiten now: undo back to the mistaken entry');
+  const p = state.position, concealed = waitingTiles(p);
+  if (!concealed) throw new Error('Your hand cannot be judged for furiten now: undo back to the mistaken entry');
   const asked = new Map();
   return passes.some(pass => {
     const key = `${pass.kind === 'concealed-kan' ? 'k' : 'd'}${pass.tile}`;
@@ -242,10 +257,10 @@ function passedAWin(state, passes, choicesOf) {
 
 /** Another seat's riichi, ticked by mistake or left out, put right on the
  * discard it was declared with (`seat`, `index`, `riichi`): the mark, the bet
- * and the 1,000 points go together. One that is added counts as a double
- * riichi and as in its ippatsu turn where the discards and sets say so, and
- * what its player threw after it came from the draw. Answers the history's
- * words. */
+ * and the 1,000 points go together, and so do the marks of what its player
+ * threw after it, which came from the draw in riichi alone. One that is added
+ * counts as a double riichi and as in its ippatsu turn where the discards and
+ * sets say so. Answers the history's words. */
 function correctRiichi(p, { seat, index, riichi }) {
   const player = p.players[seat], entry = player?.discards[index];
   if (!Number.isInteger(seat) || seat === p.seat || !Number.isInteger(index) || !entry) throw new Error('That discard is no longer there');
@@ -258,19 +273,26 @@ function correctRiichi(p, { seat, index, riichi }) {
   } else {
     if (player.riichi !== 'none') throw new Error(`${WINDS[seat]} is in riichi already`);
     if (player.melds.some(m => m.kind !== 'concealed-kan')) throw new Error('Riichi requires a closed hand');
+    // A kan that can still be robbed has interrupted nothing yet.
+    const robbable = m => p.phase === 'call' && m.kind === p.pending_kind && m.tile === p.pending;
     const interrupted = within => p.players.some(other => other.discards.some(d => d.claimed && within(d.order))
-      || other.melds.some(m => ['concealed-kan', 'extended-kan'].includes(m.kind) && within(m.declared_turn ?? 0)));
+      || other.melds.some(m => SELF_KANS.includes(m.kind) && within(m.declared_turn ?? 0) && !robbable(m)));
     entry.riichi = true; player.riichi = index === 0 && !interrupted(turn => turn < entry.order) ? 'double' : 'riichi';
     player.ippatsu = index === player.discards.length - 1 && !interrupted(turn => turn >= entry.order);
     player.score -= 1000; p.riichi_sticks++;
-    for (const later of player.discards.slice(index + 1)) later.drawn = true;
   }
+  for (const later of player.discards.slice(index + 1)) later.drawn = riichi;
   return `Corrected ${WINDS[seat]}’s discard of the ${tileWords(entry.tile)}: ${riichi ? 'riichi' : 'no riichi'}`;
 }
 
+/** The player's pass on what an opponent offers is recorded: the others'
+ * answers to it come next. */
+const passed = state => { state.stage = state.position.pending_kind === 'discard' ? 'responses' : 'kan-response'; };
+
 /** One table event at a time. validateDecision is the real rules engine in the UI.
  * Unknown opponents' hands remain empty throughout; no wall is simulated.
- * choicesOf, the engine's legal choices for a position, judges a corrected
+ * choicesOf, the engine's legal choices for a position, says where an
+ * opponent's tile leaves the player only the pass, and judges a corrected
  * tile's furiten again (`correct`). */
 export function guidedEvent(game, event, validateDecision = () => {}, scoreSettlement, choicesOf) {
   const state = structuredClone(game.state);
@@ -294,8 +316,11 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       requireStage(state, 'dora', 'indicator'); requireTile(event.tile);
       p.indicators.push(event.tile);
       label = `Dora indicator: ${tileWords(event.tile)}`;
-      if (state.stage === 'dora') startTurn(state, 0);
-      else startTurn(state, state.nextSeat, true, true);
+      if (state.stage === 'dora') { startTurn(state, 0); break; }
+      // Only now does the kan stand. Until then it can be robbed, also after
+      // "No ron" pressed too soon, and that win keeps ippatsu (EMA 4.2.1).
+      p.players.forEach(player => { player.ippatsu = false; });
+      startTurn(state, state.nextSeat, true, true);
       break;
     case 'draw':
       requireStage(state, 'turn');
@@ -337,8 +362,8 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       if (choice.kind === 'ron' || choice.kind === 'tsumo') rememberEnding(state, choice.kind, [p.seat]);
       p = state.position = recordChoice(p, choice, choices);
       label = `You: ${choice.label ?? choice.kind}`;
-      if (choice.kind === 'pass') state.stage = p.pending_kind === 'discard' ? 'responses' : 'kan-response';
-      else if (choice.kind === 'ron' || choice.kind === 'tsumo') { state.stage = 'over'; state.result = `You: ${choice.kind}`; }
+      if (choice.kind === 'pass') passed(state);
+      else if (choice.kind === 'ron' || choice.kind === 'tsumo') { state.stage = 'over'; state.result = `You: ${choice.kind === 'ron' ? 'Ron' : 'Tsumo'}`; }
       else if (choice.kind === 'discard' || choice.kind === 'riichi') state.stage = 'responses';
       else if (choice.kind.includes('kan')) state.stage = 'kan-response';
       break;
@@ -388,7 +413,7 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       p.phase = 'call'; p.drawn = null; p.just_claimed = null;
       p.pending = event.tile; p.pending_kind = event.kind; p.after_quad = true;
       state.stage = 'decision'; state.needsDraw = false;
-      label = `${actor()}: ${event.kind} · ${tileWords(event.tile)}`;
+      label = `${actor()}: ${meldWords({ kind: event.kind, tiles: [event.tile] })}`;
       break;
     }
     case 'finish': {
@@ -421,7 +446,7 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       // any seat (`seat`, `index`), a tile of the player's own hand, a dora
       // indicator (`indicator`) or a chii's lowest tile (`seat`, `set`), each
       // named by the tile it was entered as (`from`). Undo keeps thirty steps
-      // and a discard takes three, so a mistake more than ten discards back
+      // and a discard takes two or three, so a mistake a few go-arounds back
       // was out of its reach. It is a step like any other: the copies are
       // counted again, the engine reads the table again at a decision, and
       // Undo takes it back. It changes that tile, and the player's furiten
@@ -432,6 +457,11 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       // the claimed tile of a chii; and a riichi hand, which the engine holds
       // to its wait.
       requireStage(state, 'turn', 'decision', 'responses', 'kan-response', 'indicator');
+      // A pass nobody was asked about was for the hand as it stood entered:
+      // the corrected one may win or call, so the tile is on offer again.
+      if (typeof state.unasked === 'boolean' && ['responses', 'kan-response'].includes(state.stage) && p.turn !== p.seat) {
+        p.players[p.seat].furiten = state.unasked; state.stage = 'decision';
+      }
       if (typeof event.riichi === 'boolean') { label = correctRiichi(p, event); remedy = ''; break; }
       requireTile(event.tile);
       if (event.from === event.tile) throw new Error('It is already that tile');
@@ -492,14 +522,25 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
           throw new Error('Undo to enter the discard on offer again');
         }
         entry.tile = event.tile;
-        visibleCounts(p);
+        const mine = p.players[p.seat];
+        let exchanged = false;
+        try { visibleCounts(p); }
+        catch (error) {
+          // The player threw one of two tiles and pressed the other: with all
+          // four copies of both in sight, the discard or the hand put right
+          // alone would each show a fifth, so here the two change places.
+          const at = event.seat === p.seat && mine.riichi === 'none' ? mine.hand.indexOf(event.tile) : -1;
+          if (at < 0 || (p.drawn === event.tile && mine.hand.lastIndexOf(event.tile) === at)) throw error;
+          mine.hand[at] = event.from; exchanged = true;
+        }
         // A discard the player let pass, corrected, may now be a win passed
         // or no longer one: the flag is judged again as it would have been.
         const passes = passesSince(state);
-        if (passes?.some(pass => pass.seat === event.seat && pass.index === event.index)) {
-          p.players[p.seat].furiten = passedAWin(state, passes, choicesOf);
+        if (passes && (exchanged || passes.some(pass => pass.seat === event.seat && pass.index === event.index))) {
+          mine.furiten = passedAWin(state, passes, choicesOf);
         }
-        label = `Corrected ${WINDS[event.seat]}’s discard: ${tileWords(event.from)} → ${tileWords(event.tile)}`;
+        const change = (from, to) => `${tileWords(from)} → ${tileWords(to)}`;
+        label = `Corrected ${WINDS[event.seat]}’s discard: ${change(event.from, event.tile)}${exchanged ? `, and your hand: ${change(event.tile, event.from)}` : ''}`;
       }
       // Nothing was entered, so a fifth copy here leaves nothing to undo.
       remedy = '';
@@ -521,7 +562,8 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
       const old = p;
       delete state.ending; delete state.settlement; delete state.opening; delete state.draft;
       state.result = '';
-      if (endsGame(old, event.repeat)) {
+      // `end` ends it after any hand, as the clock does (EMA 3.7).
+      if (event.end === true || endsGame(old, event.repeat)) {
         // The table stays as its last hand left it, for the standings.
         state.stage = 'finished'; label = 'The game is over';
         break;
@@ -544,7 +586,19 @@ export function guidedEvent(game, event, validateDecision = () => {}, scoreSettl
     default: throw new Error('Unknown guided event');
   }
   if (event.type !== 'correct') delete state.kept;
+  delete state.unasked;
   visibleCounts(p, remedy);
+  // Nine of the others' discards in ten leave the player nothing but the
+  // pass. It is recorded in the same step, as the player's own would be, a
+  // win let go without a yaku marked furiten too, and one Undo takes both.
+  // What the flag was before says that nobody was asked (`unasked`).
+  if (state.stage === 'decision' && p.phase === 'call' && typeof choicesOf === 'function') {
+    const open = choicesOf(p);
+    if (open.length === 1 && open[0].kind === 'pass') {
+      state.unasked = Boolean(p.players[p.seat].furiten);
+      p = state.position = recordChoice(p, open[0], open); passed(state);
+    }
+  }
   if (state.stage === 'decision') validateDecision(p);
   return { state, past: [...game.past.slice(-29), { state: structuredClone(game.state), logLength: game.log.length }], log: [...game.log, label] };
 }
@@ -594,12 +648,17 @@ export function parseGuided(text, scoreSettlement) {
       && parsePhysical(JSON.stringify({ version: 1, position: state.position }))
       && state.position.indicators.length <= 5
       && state.position.players.every(p => p.hand.length <= 14 && p.melds.length <= 4 && p.discards.length <= 100)
-      && visibleCounts(state.position) && validClaim(state) && validEndingState(state)
-      && (!scoreSettlement || verifySettlement(state, scoreSettlement));
+      && visibleCounts(state.position) && validClaim(state) && validEndingState(state);
     if (value?.version !== 1 || !game || !validState(game.state) || !Array.isArray(game.past) || game.past.length > 30
       || !Array.isArray(game.log) || game.log.length > 10000 || game.log.some(line => typeof line !== 'string' || line.length > 500)
       || game.past.some(entry => !validState(entry.state) || !Number.isInteger(entry.logLength) || entry.logLength < 0 || entry.logLength > game.log.length)) return null;
-    return game;
+    // A version that names or pays anything otherwise cannot bear out a hand
+    // settled before it. That costs the steps up to that one, or takes a
+    // settlement on the screen back to its form, and never the running game.
+    const borneOut = ({ state }) => { try { return !scoreSettlement || verifySettlement(state, scoreSettlement); } catch { return false; } };
+    game.past = game.past.slice(game.past.map(borneOut).lastIndexOf(false) + 1);
+    if (borneOut(game)) return game;
+    return game.past.length ? undoGuided(game) : null;
   } catch { return null; }
 }
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import init, { PhysicalAnalysis, settle_physical } from '../src/wasm/riichi.js';
 import { parseTiles, PHYSICAL_KEY } from '../src/lib/physical-position.js';
-import { borrowedRiichi, emptyGuided, editGuided, guidedEvent, undoGuided, parseGuided, GUIDED_FORMAT, GUIDED_KEY, doraTiles } from '../src/lib/guided-game.js';
+import { borrowedRiichi, emptyGuided, editGuided, guidedEvent, ownFuriten, undoGuided, parseGuided, GUIDED_FORMAT, GUIDED_KEY, doraTiles } from '../src/lib/guided-game.js';
 import { PhysicalStore } from '../src/lib/physical-store.js';
 
 await init({ module_or_path: readFileSync(new URL('../src/wasm/riichi_bg.wasm', import.meta.url)) });
@@ -27,7 +27,8 @@ function choose(g, kind, tile) {
   assert.ok(choice, `Expected legal ${kind} ${tile ?? ''}`);
   return act(g, { type: 'choice', choices, choice });
 }
-const pass = g => choose(g, 'pass');
+// The pass where the guide asks for a move: where there is no other it has recorded it.
+const pass = g => (g.state.stage === 'decision' ? choose(g, 'pass') : g);
 const next = g => act(g, { type: 'continue' });
 const discard = (g, tile, options = {}) => act(g, { type: 'discard', tile, ...options });
 
@@ -39,6 +40,21 @@ test('a pon or kan that needs more copies than can be out says so, and what to l
   assert.throws(call(g, 'pon'), /^Error: Only 1 more east wind can be out, too few for this pon\. Check the call, or correct a tile entered by mistake\.$/);
   assert.doesNotThrow(call(pass(discard(start(3), '9m')), 'pon'));
   assert.throws(() => act(offered('9m'), { type: 'kan', kind: 'concealed-kan', tile: '9m' }), /Only 3 more 9 characters can be out, too few for this concealed kan/);
+});
+
+test('a call that cannot be made is refused with its reason: a riichi, four sets, or the last discard (EMA 3.4.1)', () => {
+  const refused = (change, event = { kind: 'pon' }) => {
+    const g = structuredClone(pass(discard(start(3, '123m456p789s1123z'), '9m')));
+    change(g.state.position);
+    try { act(g, { type: 'call', seat: 1, ...event }); } catch (error) { return error.message; }
+  };
+  assert.equal(refused(p => { p.players[1].riichi = 'riichi'; }), 'South is in riichi and can only win on it');
+  const sets = ['1p', '2s', '3s', '4z'].map(tile => ({ kind: 'pon', tile, from: 1 }));
+  assert.equal(refused(p => { p.players[1].melds = sets; }), 'South already has four sets');
+  for (const event of [{ kind: 'pon' }, { kind: 'kan' }, { kind: 'chii', tile: '7m' }]) {
+    assert.equal(refused(p => { p.wall = 0; }, event), 'The last discard can only be won on', event.kind);
+  }
+  assert.equal(refused(() => {}), undefined);
 });
 
 test('another seat\'s riichi ticked by mistake, or left out, is put right long after, with its bet', () => {
@@ -54,6 +70,10 @@ test('another seat\'s riichi ticked by mistake, or left out, is put right long a
   assert.deepEqual(table(act(left, fix(true))), table(mistaken));
   assert.equal(table(mistaken).riichi, 'double');
   assert.match(act(left, fix(true)).log.at(-1), /South’s discard of the 8 circles: riichi/);
+  // What South throws after it is marked as from the draw with the riichi, and as it was entered without.
+  const on = g => { g = next(choose(act(g, { type: 'draw', tile: '4z' }), 'discard', '4z')); for (const tile of ['9m', '9s']) g = next(pass(discard(g, tile))); return g; };
+  const drawn = g => g.state.position.players[1].discards.map(d => d.drawn);
+  assert.deepEqual([on(mistaken), act(on(mistaken), fix(false)), act(on(left), fix(true))].map(drawn), [[false, true], [false, false], [false, true]]);
   assert.ok(parseGuided(GUIDED_FORMAT.encode(act(left, fix(true))), settle_physical), 'the saved game reads again');
   assert.throws(() => act(left, fix(false)), /No riichi was declared/);
   assert.throws(() => act(mistaken, fix(true)), /in riichi already/);
@@ -68,10 +88,10 @@ test('North guide asks East, South, West, then the real draw and remembers the c
   for (const [seat, tile] of ['9m', '8m', '7m'].entries()) {
     assert.equal(g.state.stage, 'turn'); assert.equal(g.state.nextSeat, seat);
     g = discard(g, tile);
-    assert.equal(g.state.stage, 'decision');
+    assert.equal(g.state.stage, 'responses');
     assert.equal(g.state.position.wall, 69 - seat);
     assert.equal(g.state.position.players[seat].hand.length, 0);
-    g = next(pass(g));
+    g = next(g);
   }
   assert.equal(g.state.nextSeat, 3);
   const before = structuredClone(g);
@@ -87,6 +107,67 @@ test('North guide asks East, South, West, then the real draw and remembers the c
   const text = GUIDED_FORMAT.encode(g);
   assert.deepEqual(parseGuided(text), g);
   assert.deepEqual(undoGuided(parseGuided(text)), undoGuided(g));
+});
+
+/** North's guide as East is to discard for the second time: no win is a blessing any more. */
+function secondTurn(hand) {
+  let g = start(3, hand, '4s');
+  for (const tile of ['1z', '1z', '1z']) g = next(discard(g, tile));
+  return next(choose(act(g, { type: 'draw', tile: '5z' }), 'discard', '5z'));
+}
+
+test("another seat's tile that leaves the player only the pass is passed in the same step, and one Undo takes both back", () => {
+  const furiten = g => g.state.position.players[3].furiten;
+  const before = start(), passedOn = discard(before, '9m');
+  assert.equal(passedOn.state.stage, 'responses');
+  assert.equal(passedOn.log.at(-1), 'East: discard 9 characters');
+  assert.deepEqual(undoGuided(passedOn), before);
+  assert.deepEqual(parseGuided(GUIDED_FORMAT.encode(passedOn), settle_physical), passedOn);
+  // What the player can take is asked about: a pon, and a win on a robbed kan.
+  assert.equal(discard(before, '1z').state.stage, 'decision');
+  const kan = hand => act(start(3, hand, '5p'), { type: 'kan', kind: 'concealed-kan', tile: '7z' });
+  assert.equal(kan('123m456p789s1123z').state.stage, 'kan-response');
+  assert.equal(kan('19m19p19s1123456z').state.stage, 'decision');
+  // The tile completes the hand, which has no yaku: a win let go all the same, and furiten.
+  const complete = secondTurn('123456m789s13p99p'), let_go = discard(complete, '2p');
+  assert.equal(let_go.state.stage, 'responses');
+  assert.equal(furiten(let_go), true);
+  assert.equal(furiten(discard(complete, '9s')), false);
+  assert.equal(furiten(undoGuided(let_go)), false);
+  // Another seat's fifth copy is refused in the guide's own words.
+  const held = start(3, '123m456p789s1777z', '4s');
+  assert.throws(() => discard(next(pass(discard(held, '7z'))), '7z'), /^Error: All four copies of red dragon are already accounted for\. Correct the one entered by mistake/);
+});
+
+test('a pass nobody was asked about is asked again once the hand is corrected while the tile is on offer', () => {
+  const furiten = g => g.state.position.players[3].furiten;
+  const hand = (g, from, tile) => act(g, { type: 'correct', from, tile });
+  // The player's 3 is a south wind: with it the hand waits on East's south wind, and with a pair of them it may call it.
+  const offered = discard(start(3, '123m456p789s1113z'), '2z');
+  assert.equal(offered.state.stage, 'responses');
+  const wins = hand(offered, '3z', '2z');
+  assert.deepEqual([wins.state.stage, furiten(wins)], ['decision', false]);
+  assert.ok(inspect(wins).some(c => c.kind === 'ron'));
+  assert.equal(furiten(pass(wins)), true, 'let go by the player, it is furiten');
+  assert.deepEqual(undoGuided(wins), offered);
+  // No yaku with the corrected hand: passed again, and furiten now.
+  const complete = hand(discard(secondTurn('123456m789s14p99p'), '2p'), '4p', '3p');
+  assert.deepEqual([complete.state.stage, furiten(complete)], ['responses', true]);
+  assert.equal(furiten(hand(complete, '3p', '4p')), false, 'and free again once put back');
+  // A discard of the player's own entered wrongly made the hand furiten, so the tile it waits on was passed: it is asked about too.
+  let river = next(pass(discard(start(1, '345678m45p456s99s', '1z'), '1z')));
+  river = discard(next(choose(act(river, { type: 'draw', tile: '3p' }), 'discard', '3p')), '6p');
+  assert.deepEqual([river.state.stage, river.state.position.players[1].furiten], ['responses', true]);
+  river = act(river, { type: 'correct', seat: 1, index: 0, from: '3p', tile: '9p' });
+  assert.deepEqual([river.state.stage, inspect(river).map(c => c.kind)], ['decision', ['ron', 'pass']]);
+  // One that can still do nothing stays where it was, and so does a pass the player made.
+  assert.equal(hand(offered, '3z', '4z').state.stage, 'responses');
+  const made = pass(discard(start(3, '123m456p789s1123z'), '1z'));
+  assert.equal(hand(made, '3z', '4z').state.stage, 'responses');
+  // The next step lets it go, and one an older version played on with, which leaves it there, is no question any more.
+  assert.equal(Object.hasOwn(next(offered).state, 'unasked'), false);
+  const stale = next(offered); stale.state.unasked = false;
+  assert.equal(hand(stale, '3z', '4z').state.stage, 'turn');
 });
 
 test('dealer starts with 13 tiles and explicitly enters the extra tile before any decision', () => {
@@ -181,9 +262,10 @@ test('opponent open kan prompts for dora and counts the replacement once', () =>
 test('opponent concealed and added kans have a robbery decision before the indicator', () => {
   let g = start();
   g = act(g, { type: 'kan', kind: 'concealed-kan', tile: '1p' });
-  assert.equal(g.state.stage, 'decision'); assert.equal(g.state.position.wall, 69);
+  assert.equal(g.state.stage, 'kan-response'); assert.equal(g.state.position.wall, 69);
   assert.equal(g.state.position.pending_kind, 'concealed-kan');
-  g = next(pass(g));
+  assert.equal(g.log.at(-1), 'East: Concealed kan of 1 circles');
+  g = next(g);
   assert.equal(g.state.stage, 'indicator');
   g = act(g, { type: 'indicator', tile: '6z' });
   g = discard(g, '8p');
@@ -195,10 +277,41 @@ test('opponent concealed and added kans have a robbery decision before the indic
   added = next(added);
   for (const tile of ['9m', '8m']) added = next(pass(discard(added, tile)));
   added = act(added, { type: 'kan', kind: 'extended-kan', tile: '5z' });
+  assert.equal(added.log.at(-1), 'West: Added kan of white dragon');
   assert.equal(added.state.position.pending_kind, 'extended-kan');
   assert.equal(added.state.position.players[2].melds.length, 1);
   assert.equal(added.state.position.players[2].melds[0].kind, 'extended-kan');
   assert.equal(next(pass(added)).state.stage, 'indicator');
+});
+
+test('EMA 4.2.1: a win on a robbed kan keeps ippatsu after "No ron" too, and loses it only once the indicator says that the kan stands', () => {
+  // I am North. East adds the 5 circles to its pon; West, in riichi since its
+  // last discard, waits on them.
+  const table = riichi => {
+    let g = pass(discard(next(pass(discard(start(3, '1199m1199s11223z'), '9p'))), '5p')); // South's, East's pon
+    g = next(act(g, { type: 'call', seat: 0, kind: 'pon' }));
+    for (const [tile, options] of [['8s', {}], ['4z', {}], ['4z', { riichi }]]) g = next(pass(discard(g, tile, options)));
+    g = next(choose(act(g, { type: 'draw', tile: '9p' }), 'discard', '9p'));
+    return pass(act(g, { type: 'kan', kind: 'extended-kan', tile: '5p' }));
+  };
+  const won = g => {
+    g = act(act(g, { type: 'finish', kind: 'ron', winner: 2, result: 'West: Ron' }), { type: 'settle', input: {
+      winners: [2], hands: [[], [], parseTiles('34p456m456s789s22s'), []], ura: ['1z'], confirmed_no_furiten: true } });
+    return [g.state.settlement.winners[0].yaku.map(yaku => yaku.name).sort(), g.state.settlement.deltas];
+  };
+  const asked = table(true), yaku = [['Ippatsu', 'Pinfu', 'Riichi', 'Robbing a Quad'], [-8000, 0, 9000, 0]];
+  assert.equal(asked.state.stage, 'kan-response');
+  assert.deepEqual(won(asked), yaku);
+  assert.deepEqual(won(next(asked)), yaku, 'after "No ron"');
+  // The riichi left out, and put right while the kan can still be robbed.
+  const late = g => act(g, { type: 'correct', seat: 2, index: 0, riichi: true });
+  assert.deepEqual([won(late(table(false))), won(late(next(table(false))))], [yaku, yaku]);
+  // The kan stands: nobody has ippatsu, whichever way the riichi was entered.
+  const stands = act(next(asked), { type: 'indicator', tile: '6z' });
+  for (const g of [stands, late(act(next(table(false)), { type: 'indicator', tile: '6z' }))]) {
+    assert.deepEqual(g.state.position.players.map(player => player.ippatsu), [false, false, false, false]);
+    assert.equal(g.state.position.players[2].riichi, 'riichi');
+  }
 });
 
 test('ron cancels a pending own or opponent pon, including after save and reload', () => {
@@ -303,7 +416,7 @@ test('passing ron keeps furiten until my real draw and riichi pays exactly one s
   g = act(g, { type: 'draw', tile: '2z' });
   assert.equal(g.state.position.players[3].furiten, false);
   g = choose(g, 'tsumo');
-  assert.equal(g.state.stage, 'over');
+  assert.deepEqual([g.state.stage, g.state.result], ['over', 'You: Tsumo']);
 });
 
 test('EMA 4.1.4: a riichi under 1,000 points is recorded on a borrowed bet, and its hand settles with the stick and the ura', () => {
@@ -463,15 +576,48 @@ test('one remembered tile is corrected in place: a discard, or a tile of the han
   assert.throws(() => act(over, { type: 'correct', seat: 0, index: 0, from: '3m', tile: '3p' }), /no longer the next step/);
 });
 
+test('a discard of the player\'s own changes places with the tile left in the hand where all four copies of both are in sight', () => {
+  // I am West with a 3 and a 4 bamboo; the other three of each are thrown. I
+  // threw the 4 and pressed the 3, and South's 4 comes after it.
+  let g = start(2, '34s1199m1199p112z');
+  const thrown = tiles => { for (const tile of tiles) g = next(pass(discard(g, tile))); };
+  const mine = (draw, tile) => { g = next(choose(act(g, { type: 'draw', tile: draw }), 'discard', tile)); };
+  thrown(['3s', '4s']); mine('5z', '5z'); thrown(['3s', '4s', '3s']); mine('6z', '3s'); thrown(['4s']);
+  const west = game => [game.state.position.players[2].discards.map(d => d.tile).join(' '), [...game.state.position.players[2].hand].sort().join(' ')];
+  const fix = (event, game = g) => act(game, { type: 'correct', ...event });
+  assert.deepEqual(west(g), ['5z 3s', '1m 1m 1p 1p 1z 1z 2z 4s 6z 9m 9m 9p 9p']);
+  const fixed = fix({ seat: 2, index: 1, from: '3s', tile: '4s' });
+  assert.deepEqual(west(fixed), ['5z 4s', '1m 1m 1p 1p 1z 1z 2z 3s 6z 9m 9m 9p 9p']);
+  assert.equal(fixed.log.at(-1), 'Corrected West’s discard: 3 bamboo → 4 bamboo, and your hand: 4 bamboo → 3 bamboo');
+  assert.deepEqual(undoGuided(fixed), g);
+  assert.deepEqual(parseGuided(GUIDED_FORMAT.encode(fixed), settle_physical), fixed);
+  // Where a copy is still out the discard alone is put right, and the hand is left.
+  const plain = fix({ seat: 2, index: 0, from: '5z', tile: '2z' });
+  assert.deepEqual(west(plain), ['2z 3s', west(g)[1]]);
+  assert.equal(plain.log.at(-1), 'Corrected West’s discard: white dragon → south wind');
+  // Another seat's discard, a hand in riichi and the tile just drawn change places with nothing.
+  assert.throws(() => fix({ seat: 0, index: 0, from: '3s', tile: '4s' }), /^Error: All four copies of 4 bamboo are already accounted for\.$/);
+  const riichi = structuredClone(g); riichi.state.position.players[2].riichi = 'riichi';
+  assert.throws(() => fix({ seat: 2, index: 1, from: '3s', tile: '4s' }, riichi), /four copies of 4 bamboo/);
+  const drawn = structuredClone(g); Object.assign(drawn.state.position, { drawn: '4s' });
+  assert.throws(() => fix({ seat: 2, index: 1, from: '3s', tile: '4s' }, drawn), /four copies of 4 bamboo/);
+  // The hand waits on other tiles then, so the wins let pass since are judged
+  // again: with the 3 bamboo it waits on the 9 circles that East threw.
+  g = start(2, '1234s456m4567p99m');
+  thrown(['3s', '4s']); mine('5z', '5z'); thrown(['3s', '4s', '3s']); mine('8p', '3s'); thrown(['4s', '9p']);
+  assert.equal(g.state.position.players[2].furiten, false);
+  assert.equal(fix({ seat: 2, index: 1, from: '3s', tile: '4s' }).state.position.players[2].furiten, true);
+});
+
 test('a dora indicator and a chii\'s lowest tile are corrected in place, however long ago they were entered', () => {
   const state = g => { const { position, ...rest } = structuredClone(g.state); position.players.forEach(player => player.hand.sort()); return { ...rest, position }; };
   const same = (corrected, entered, what) => assert.deepEqual(state(corrected), state(entered), what);
   const correct = (g, event) => act(g, { type: 'correct', ...event });
-  // South calls East's 4 bamboo, three rounds are played on, and South has
+  // South calls East's 4 bamboo, four rounds are played on, and South has
   // thrown a white dragon, let pass: the table with this indicator and chii.
   const played = (indicator, low) => {
     let g = next(act(pass(discard(start(3, '123m456p789s1123z', indicator), '4s')), { type: 'call', seat: 1, kind: 'chii', tile: low }));
-    for (const tile of ['6z', '9p', '9p', '9p', '9p', '8p', '8p', '8p', '1p', '1p', '1p', '2p']) {
+    for (const tile of ['6z', '9p', '9p', '9p', '9p', '8p', '8p', '8p', '1p', '1p', '1p', '2p', '2p', '2p', '2p', '3p']) {
       g = g.state.nextSeat === 3 ? next(choose(act(g, { type: 'draw', tile }), 'discard', tile)) : next(pass(discard(g, tile)));
     }
     return pass(discard(g, '5z'));
@@ -586,9 +732,34 @@ test('a corrected tile leaves the furiten from a passed win as it would have bee
   assert.ok(ronOffered(robbed));
   assert.equal(furiten(pass(robbed)), true);
   assert.equal(furiten(fix(pass(robbed), '1m', '2m')), false);
-  const unready = pass(kan('12m9m19p19s123456z'));
+  const unready = kan('12m9m19p19s123456z');
   assert.equal(furiten(unready), false);
-  assert.equal(furiten(fix(unready, '2m', '1m')), true);
+  assert.equal(furiten(pass(fix(unready, '2m', '1m'))), true);
+  assert.equal(furiten(fix(next(unready), '2m', '1m')), true, 'let pass by then');
+});
+
+test('EMA 3.3.9: a wait among the player\'s own discards makes the hand furiten, and the engine is asked only of a hand that waits', () => {
+  const own = g => ownFuriten(g.state.position, choicesOf);
+  // South throws an east wind of three, then the west wind, and waits on the east and south winds.
+  let g = next(pass(discard(start(1, '123m456p789s1123z'), '9p')));
+  g = next(choose(act(g, { type: 'draw', tile: '1z' }), 'discard', '1z'));
+  assert.equal(own(g), false, 'it does not wait yet');
+  for (const tile of ['9p', '9p', '9p']) g = next(pass(discard(g, tile)));
+  g = act(g, { type: 'draw', tile: '2z' });
+  assert.equal(own(g), false, 'nor with the west wind still held');
+  g = next(choose(g, 'discard', '3z'));
+  assert.equal(own(g), true);
+  assert.equal(g.state.position.players[1].furiten, false, 'and no win was let pass');
+  const called = structuredClone(g); called.state.position.players[1].discards[0].claimed = true;
+  assert.equal(own(called), true, 'an east wind another player called counts as well');
+  const offered = discard(g, '2z');
+  assert.equal(inspect(offered).some(c => c.kind === 'ron'), false, 'so no ron on the south wind');
+  // The tile just drawn is held apart: the wait is the hand's before it.
+  g = next(pass(offered)); for (const tile of ['8p', '8p']) g = next(pass(discard(g, tile)));
+  assert.equal(own(act(g, { type: 'draw', tile: '4z' })), true);
+  // After a pon the hand waits on nothing until the discard, and the engine is not asked.
+  const pon = next(choose(discard(start(1, '123m456p789s1155z'), '5z'), 'pon'));
+  assert.equal(ownFuriten(pon.state.position, () => { throw new Error('asked'); }), false);
 });
 
 test('exhaustion waits for last-discard calls, then next hand rotates scores and the followed seat', () => {
