@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { parse } from 'svelte/compiler';
-import { handKeyActs, heldPress, land, onePress, pressedByKeyboard, repeatedClick } from '../src/lib/ui.js';
+import { followsPress, handKeyActs, heldPress, land, onePress, pressedByKeyboard, repeatedClick, showMarked } from '../src/lib/ui.js';
 
 test('only the second and later presses of a multiple click are let go, never a single press or a key\'s', () => {
   // A click's detail is its count: one for a single press, two for a double
@@ -38,6 +38,27 @@ test('the modes, the result with its chip, and the standings let go of the secon
     assert.ok(buttons > 0, path);
     assert.deepEqual(loose, [], path);
   }
+});
+
+test('two quick taps that a phone counts as one each are told by their time and place', async () => {
+  const tap = (timeStamp, clientX = 100, clientY = 500, detail = 1) => ({ timeStamp, clientX, clientY, detail });
+  for (const [second, follows] of [[tap(1180), true], [tap(1350, 110, 510), true], [tap(1351), false], [tap(1180, 125), false], [tap(1180, 100, 500, 0), false]]) {
+    assert.equal(followsPress(tap(1000), second), follows, JSON.stringify(second));
+  }
+  assert.equal(followsPress(null, tap(1000)), false);
+  // The page's own copy, listening on a window: each tap is known before the button it lands on is told of it.
+  const heard = [];
+  globalThis.window = { addEventListener: (type, listen, capture) => heard.push([type, listen, capture]) };
+  try {
+    const source = (await readFile(new URL('../src/lib/ui.js', import.meta.url), 'utf8')).replace(/from '\.\/([^']+)'/g, (_, name) => `from ${JSON.stringify(new URL(`../src/lib/${name}`, import.meta.url).href)}`);
+    const page = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+    const [[type, listen, capture]] = heard;
+    assert.deepEqual([heard.length, type, capture], [1, 'click', true]);
+    const lands = event => { listen(event); return page.repeatedClick(event); };
+    // Pass, and at once whatever took its place; a third tap; Enter between two taps; and a press of its own.
+    const key = { detail: 0, timeStamp: 1500, clientX: 0, clientY: 0 };
+    assert.deepEqual([tap(1000), tap(1180), tap(1400), key, tap(1700), tap(2100)].map(lands), [false, true, true, false, true, false]);
+  } finally { delete globalThis.window; }
 });
 
 const enter = (target, values = {}) => ({ key: 'Enter', repeat: true, target, ...values });
@@ -78,6 +99,17 @@ test('landing on a heading always moves focus, and moves the page only when aske
   assert.deepEqual(done.splice(0), [focused, ['scroll', { block: 'start' }]]);
   // A heading not drawn yet is no error.
   assert.doesNotThrow(() => land(null, true, 'start'));
+});
+
+test('the tile of the hand that has focus is brought into view by as little as will, and nothing else is', () => {
+  const moved = [], tile = { scrollIntoView: options => moved.push(options) };
+  const hand = (active, held = [tile]) => ({ ownerDocument: { activeElement: active }, contains: element => held.includes(element) });
+  const inside = { closest: () => tile };
+  showMarked(hand(inside));
+  assert.deepEqual(moved.splice(0), [{ block: 'nearest' }]);
+  // The hand itself, a control elsewhere, a tile of another hand, no hand.
+  for (const none of [hand({ closest: () => null }), hand(null), hand(inside, []), null]) showMarked(none);
+  assert.deepEqual(moved, []);
 });
 
 test('a held key is cancelled in the hand only where the hand\'s keys act on it', () => {

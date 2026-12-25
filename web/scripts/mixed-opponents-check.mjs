@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { browserChecks, launchChrome } from './browser-harness.mjs';
+import { browserChecks, launchChrome, ownPress } from './browser-harness.mjs';
 import { observeNetworkRequests } from './network-requests.mjs';
 import { createFixtureHandler } from './static-fixture-server.mjs';
 import init, { Game } from '../src/wasm/riichi.js';
@@ -132,6 +132,7 @@ try {
       assert.equal(await p.$('.failure'),null);const current=await saved(p);
       if(JSON.parse(current.state)[0].phase==='over')break;
       const choice=await p.$('.call-options button[data-choice="ron"],.call-options button[data-choice="tsumo"],.call-options button[data-choice="pass"]');
+      await ownPress();
       if(choice)await choice.click();
       else {await p.click('.hand button:not(:disabled)');await p.click('.confirm-discard .primary');}
       await p.waitForFunction((key,count)=>JSON.parse(localStorage.getItem(key)).commands.length>count,{},SAVE_KEY,current.commands.length);

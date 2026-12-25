@@ -154,18 +154,18 @@ pub(super) fn facts(hand: &Hand, seat: Wind) -> Facts {
     let discards = thrown
         .into_iter()
         .map(|tile| {
-            let mut left = player.hand;
+            let (mut left, mut own) = (player.hand, player.visible_to_self());
             left.remove(tile);
-            let improving: Vec<Tile> = shanten::acceptance(&left, called, &seen)
-                .into_iter()
-                .map(|(kind, _)| kind)
-                .collect();
+            own.remove(tile);
+            let (distance, improving) = shanten::outlook(&left, called, &own, &seen);
             let concealed = called == 0;
             DiscardFacts {
                 tile: tile.to_string(),
-                shanten: shanten::shanten(&left, called),
+                shanten: distance,
                 forms: Forms {
-                    regular: shanten::standard(&left, called),
+                    // No nearer than the hand: it can be the shape of a ready
+                    // one that waits for nothing (`outlook`).
+                    regular: shanten::standard(&left, called).max(distance),
                     seven_pairs: concealed.then(|| shanten::seven_pairs(&left, called)),
                     thirteen_orphans: concealed.then(|| shanten::thirteen_orphans(&left, called)),
                 },
@@ -364,6 +364,22 @@ mod tests {
         let three = discard(&facts, "3p");
         assert_eq!((three.own_river, three.unseen), (true, 2));
         assert!(facts.discards.iter().filter(|d| d.own_river).count() == 1);
+    }
+
+    /// Thrown from four 1 characters, three runs and a 9 bamboo, the 9 bamboo
+    /// leaves a hand that only a fifth 1 characters would complete: it waits
+    /// for nothing, and is one tile from waiting by the ordinary form too.
+    #[test]
+    fn a_discard_that_leaves_no_wait_is_not_called_waiting() {
+        let (mut hand, seat) = east_against_north();
+        hand.players[seat.index()].hand = "1111m234567p345s9s".parse().unwrap();
+        hand.drawn = Some("9s".parse().unwrap());
+        let facts = facts(&hand, seat);
+        let nine = discard(&facts, "9s");
+        assert_eq!((nine.shanten, nine.forms.regular), (1, 1));
+        assert_eq!(nine.acceptance, hand.unseen_by(seat).len() as u32);
+        let one = discard(&facts, "1m");
+        assert_eq!((one.shanten, one.forms.regular, one.acceptance), (0, 0, 3));
     }
 
     /// The distance and the improving tiles are the review note's own, for

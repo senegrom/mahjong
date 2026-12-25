@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { decisionKey } from './game-review.js';
   import { keptTime, reasonedAbout, searchTime } from './review-insight-policy.js';
+  import { repeatedClick } from './ui.js';
 
   /**
    * Why Trained AI threw its tile and not the player's, and what would have
@@ -99,7 +100,7 @@
   // The second press of a double click or tap, which lands on the control
   // that took the place of the one the first pressed, and was meant for that
   // one: let go.
-  const again = event => event.detail > 1;
+  const again = repeatedClick;
 
   // Whether the check's workings are shown under the Why line (checkOpen) is
   // held by the view, as its other folded parts are, so that it stays as the

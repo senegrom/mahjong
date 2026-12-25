@@ -441,6 +441,12 @@ test('the trend states the change against earlier games without judging it, with
   const level = render(ReviewTrend, { props: { figure: { matched: 60, decisions: 100, share: 0.6 }, complete: true, current: 'g3',
     games: [...games.slice(0, 3), games[3]] } }).body;
   assert.match(level, />Same as your previous 3 games \(60%\)</);
+  // One point, the change met most, is one.
+  for (const [matched, words] of [[61, '+1 point'], [59, '−1 point']]) {
+    const one = render(ReviewTrend, { props: { figure: { matched, decisions: 100, share: matched / 100 }, complete: true, current: 'g3',
+      games: [...games.slice(0, 3), { ...games[3], matched }] } }).body;
+    assert.ok(one.includes(`${words} against your previous 3 games (60%)`), words);
+  }
   assert.equal(TREND_WINDOW, 10);
 });
 

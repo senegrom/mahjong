@@ -127,7 +127,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { browserChecks, launchChrome } from './browser-harness.mjs';
+import { browserChecks, launchChrome, ownPress } from './browser-harness.mjs';
 import init, { Game } from '../src/wasm/riichi.js';
 import { MatchSession, SAVE_KEY, SETTINGS_KEY } from '../src/lib/session.js';
 import { BATCH, FILTER_LABELS, FLAG_PLAYED_BELOW, FLAG_PREFERRED_FROM, filterSaid, moveToken, scanMatch, tableSaid } from '../src/lib/game-review.js';
@@ -515,9 +515,12 @@ async function openList(page) {
 /** A decision's line in the list, by its key, "hand:step". */
 const line = key => `[data-review-index] [data-step-to="${key}"]`;
 /** Goes to a decision by its line in the list, by pointer: of the
- * tile-throwing game unless `game` is another game's hands. */
+ * tile-throwing game unless `game` is another game's hands. A press of its
+ * own: the list lets go of a double click's second, and each line is pressed
+ * where the last one was (ownPress). */
 async function stepTo(page, key, game = hands) {
   await openList(page);
+  await ownPress();
   await press(page, line(key));
   const [hand, step] = key.split(':').map(Number);
   await onPlace(page, game[hand], step);
@@ -1322,6 +1325,7 @@ try {
       await openList(page);
       for (const at of frames.keys()) {
         await page.$eval(line(`${chosen.index}:${at}`), el => el.scrollIntoView({ block: 'start' }));
+        await ownPress();
         await page.click(line(`${chosen.index}:${at}`));
         await onPlace(page, chosen, at);
         await measured(at);

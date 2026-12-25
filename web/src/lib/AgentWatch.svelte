@@ -10,7 +10,7 @@
   import AgentSelect from './AgentSelect.svelte';
   import Tile from './Tile.svelte';
   import HandTile from './HandTile.svelte';
-  import { RESULT_SHEET, analyzeDiscards, endsGame, heldSafeCount, land, partedNote, points, pressedByKeyboard, quadOnOffer, shapeWords, unseenTileCounts, waitingNote, waitsLeft } from './ui.js';
+  import { RESULT_SHEET, analyzeDiscards, endsGame, handDistance, heldSafeCount, isFuriten, land, partedNote, points, pressedByKeyboard, quadOnOffer, shapeWords, unseenTileCounts, waitingNote, waitsLeft } from './ui.js';
   import Discards from './Discards.svelte';
   import Melds from './Melds.svelte';
   import ScoreScreen from './ScoreScreen.svelte';
@@ -56,12 +56,12 @@
   let discardHints = $derived(hints && analysis && view?.phase === 'act' && view.seats[0].turn && !busy && !failure && !watch?.closed
     ? analyzeDiscards(watch.match.engine, [...discardChoices.values()]) : new Map());
   let shownDora = $derived(hints ? view?.dora_types ?? [] : []);
-  let remainingByTile = $derived(hints && view ? unseenTileCounts(view) : new Map());
+  let remainingByTile = $derived(hints && view ? unseenTileCounts(view, tenpaiHands) : new Map());
   let safeCount = $derived(heldSafeCount(view));
   let recommendedHint = $derived(recommendedTile ? discardHints.get(recommendedTile) : null);
   let displayWaits = $derived(recommendedHint?.waits ?? view?.waits ?? []);
   let displayLeft = $derived(recommendedHint?.waits_left ?? waitsLeft(view, remainingByTile));
-  let hintShanten = $derived(recommendedHint?.shanten ?? view?.shanten);
+  let hintShanten = $derived(view && handDistance(view, discardHints, recommendedHint));
   // A Trained seat may be waiting for the network's first download.
   let download = $derived(watch?.lineup.some(isTrained) ? waitingNote(workerNote, offline, { held }) : '');
   // What the watch is doing, said under its controls, where a phone shows it
@@ -168,15 +168,31 @@
     });
     watch.autoplay = auto;
     watch.pauseAtHandEnd = holdAtHandEnd;
-    void watch.prepare();
+    const answered = watch.prepare();
     void toNextButton(event);
+    return answered;
   }
   // When the network cannot be loaded (offline before its download, too
   // little memory, a failed download), watch the same table with Club in
   // every Trained seat. A watched game cannot change agents midway, so this
   // deals a new one.
   function watchWithClub(event) {
-    start(event, (watch?.lineup ?? lineup).map(agent => isTrained(agent) ? 'club' : agent));
+    return start(event, (watch?.lineup ?? lineup).map(agent => isTrained(agent) ? 'club' : agent));
+  }
+  function retry(event) {
+    const answered = watch.prepare();
+    void toNextButton(event);
+    return answered;
+  }
+  // The two ways on beside a failure go with it as they are pressed, and hand
+  // focus on (toNextButton). Where an agent fails again, the new failure's
+  // first button takes it from there.
+  let failureRow = $state(null);
+  async function goOn(event, act) {
+    const answered = act(event), owner = watch;
+    await answered;
+    await tick();
+    if (pressedByKeyboard(event) && watch === owner && [document.body, nextButton].includes(document.activeElement)) failureRow?.querySelector('button')?.focus();
   }
   // The controls' button plays the followed agent's choice or, at a hand's
   // end, deals the next hand, as the result's Next hand does. On the last
@@ -205,7 +221,7 @@
 <section class="agent-watch" aria-label="Agent watch">
   <div class="watch-heading"><h2>Agent watch</h2><span>Follow one seat through a full game.</span></div>
   <details bind:open={setupOpen} class="watch-setup">
-    <summary>Agents at the table{#if watch} · following {agentName(watch.lineup[0])}{/if}</summary>
+    <summary>Agents at the table{#if watch}{' '}· following {agentName(watch.lineup[0])}{/if}</summary>
     <div class="agent-fields">
       {#each positions as position, index (index)}
         <label>{position}<AgentSelect bind:value={lineup[index]} {trainedAvailable} label={position} onchange={() => configured = true} /></label>
@@ -223,11 +239,11 @@
       title="Every finished hand of this game from East 1 as one mjai log. The hand being played is left out until it ends.">{standings ? 'Save whole game' : `Save game so far${loggedHands ? ` (${finishedHands(loggedHands)})` : ''}`}</button>{/if}
   </div>
   {#if view}<p class="watch-said"><span role="status">{said}</span>{#if waitingFor.figure}{' '}<span data-figure>{waitingFor.figure}</span>{/if}</p>{/if}
-  {#if failure}<div role="alert">{failure} <button disabled={busy} onclick={event => { void watch.prepare(); void toNextButton(event); }}>Retry agent</button>
-    {#if watch?.lineup.some(isTrained)}<button data-watch-club disabled={busy} onclick={watchWithClub}>Watch with Club instead</button>{/if}</div>{/if}
+  {#if failure}<div role="alert" bind:this={failureRow}>{failure} <button disabled={busy} onclick={press => goOn(press, retry)}>Retry agent</button>
+    {#if watch?.lineup.some(isTrained)}<button data-watch-club disabled={busy} onclick={press => goOn(press, watchWithClub)}>Watch with Club instead</button>{/if}</div>{/if}
   {#if fileNote}<p role="status">{fileNote}</p>{/if}
   {#if view}
-    <div class="watch-round"><strong>{SEAT_NAMES[view.round]} {view.kyoku}</strong><span>{view.wall} tiles left · {view.counters} honba · {view.riichi_sticks} riichi bet{view.riichi_sticks === 1 ? '' : 's'}</span><span class="tiles">Dora indicators <span class="tiles" role="group" aria-label="dora indicators">{#each view.dora_indicators as tile, index (index)}<Tile {tile} size="tiny" />{/each}</span></span></div>
+    <div class="watch-round"><strong>{SEAT_NAMES[view.round]} {view.kyoku}</strong><span>{view.wall} tile{view.wall === 1 ? '' : 's'} left · {view.counters} honba · {view.riichi_sticks} riichi bet{view.riichi_sticks === 1 ? '' : 's'}</span><span class="tiles">Dora indicators <span class="tiles" role="group" aria-label="dora indicators">{#each view.dora_indicators as tile, index (index)}<Tile {tile} size="tiny" />{/each}</span></span></div>
     <div class="watch-table">
       {#each view.seats as seat, index (index)}
         <section class:followed={index === 0} class:turn={seat.turn}>
@@ -248,7 +264,7 @@
                 {#if displayWaits.length}<span class="waits">Waiting on {#each displayWaits as tile, slot (slot)}<span class="wait"><Tile {tile} size="tiny" dora={shownDora.includes(tile)} /><span class:none={displayLeft[slot] === 0} role="img" aria-label={`${displayLeft[slot]} unseen`}>{displayLeft[slot]}</span></span>{/each}</span>{/if}
                 {#if view.dora.length}<span>{view.dora.length} dora han in hand</span>{/if}
                 {#if safeCount}<span>{safeCount} held tile{safeCount === 1 ? '' : 's'} safe against declared riichi</span>{/if}
-                {#if view.furiten && view.phase !== 'over'}<span>Furiten · no ron</span>{/if}
+                {#if isFuriten(view) && view.phase !== 'over'}<span>Furiten · no ron</span>{/if}
               </div>
             {/if}
           {/if}
@@ -269,7 +285,7 @@
         bets={view.riichi_sticks ?? 0} playerLabel={positions[0]} onnext={play} ongame={saveGame}
         onstandings={() => land(standingsHeading, true, 'start')} choosing={setupOpen} passing={auto && !holdAtHandEnd} {onchip} />
     {/if}
-    <details><summary>Hand history · {log.length} events</summary>{#each log as line, index (index)}<p class="log-line">{line}</p>{/each}</details>
+    <details><summary>Hand history · {log.length} event{log.length === 1 ? '' : 's'}</summary>{#each log as line, index (index)}<p class="log-line">{line}</p>{/each}</details>
   {/if}
 </section>
 
@@ -320,7 +336,9 @@
   header { display: flex; flex-wrap: wrap; gap: 5px 14px; font-size: .82rem; margin-bottom: 12px; }
   header > span { opacity: .8; }
   .tiles { display: flex; align-items: end; flex-wrap: wrap; gap: 5px; }
-  .hand { margin-bottom: 12px; }
+  /* The recommended tile rises six pixels, and its ring three more: under the
+     numbers of the row above. */
+  .hand { margin-bottom: 12px; row-gap: 10px; }
   .hand :global(.hand-tile[data-hand-drawn=true]) { margin-left: 10px; }
   .hand-hints { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font-size: .78rem; margin: 8px 0 14px; }
   .waits, .wait { display: inline-flex; align-items: center; gap: 5px; }

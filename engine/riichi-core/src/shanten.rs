@@ -146,6 +146,32 @@ pub fn acceptance(hand: &TileSet, called: usize, visible: &TileSet) -> Vec<(Tile
     result
 }
 
+/// How far a hand is from waiting, and the kinds that bring it closer, those
+/// left out whose every copy is `seen`.
+///
+/// A hand that only a fifth copy would complete has the shape of a ready one
+/// and waits for nothing (EMA section 3.3.8): it is one tile from waiting, and
+/// any tile after which some discard leaves a wait brings it closer. `own` is
+/// what the player holds and has called, as [`waits`] takes it.
+pub fn outlook(hand: &TileSet, called: usize, own: &TileSet, seen: &TileSet) -> (i32, Vec<Tile>) {
+    let distance = shanten(hand, called);
+    if distance != TENPAI || !waits(hand, called, own).is_empty() {
+        let closer = acceptance(hand, called, seen);
+        return (distance, closer.into_iter().map(|(tile, _)| tile).collect());
+    }
+    let waits_after = |drawn: Tile| {
+        let (mut full, mut held) = (*hand, *own);
+        full.add(drawn);
+        held.add(drawn);
+        Tile::all().any(|thrown| {
+            let (mut left, mut kept) = (full, held);
+            left.remove(thrown) && kept.remove(thrown) && !waits(&left, called, &kept).is_empty()
+        })
+    };
+    let closer = Tile::all().filter(|tile| seen.count(*tile) < COPIES && waits_after(*tile));
+    (TENPAI + 1, closer.collect())
+}
+
 /// What one suit block can contribute: complete sets, partial blocks (the
 /// pair among them), and whether one of those partials is a pair.
 type Profile = (u8, u8, bool);
@@ -554,6 +580,48 @@ mod tests {
         // Shape alone would call it tenpai; the fourth-copy rule is what
         // makes the difference.
         assert_eq!(standard(&concealed, 0), TENPAI);
+    }
+
+    /// So that hand is one tile from waiting: whatever it draws, letting one
+    /// of the four go leaves it waiting on the other of the tile drawn.
+    #[test]
+    fn a_hand_that_waits_for_nothing_is_one_tile_from_waiting() {
+        let dead = hand("123m456m789m9999p");
+        let [nine, red]: [Tile; 2] = ["9p", "7z"].map(|tile| tile.parse().unwrap());
+        let others: Vec<Tile> = Tile::all().filter(|tile| *tile != nine).collect();
+        assert_eq!(outlook(&dead, 0, &dead, &dead), (1, others.clone()));
+        // A kind whose every copy is in sight does not come.
+        let mut seen = dead;
+        seen.add_n(red, COPIES);
+        let (distance, closer) = outlook(&dead, 0, &dead, &seen);
+        assert_eq!((distance, closer.len()), (1, others.len() - 1));
+        assert!(!closer.contains(&red));
+        // The same with the four called as a triplet and one still held.
+        let (left, mut own) = (hand("123m456m789m9p"), hand("123m456m789m9p"));
+        own.add_n(nine, 3);
+        assert_eq!(outlook(&left, 1, &own, &own).0, 1);
+    }
+
+    /// A real wait is one though every tile of it is in sight (section 3.3.8,
+    /// example 2), and every other hand stands as its shape says.
+    #[test]
+    fn every_other_hand_stands_as_its_shape_says() {
+        let waiting = hand("123m456m789m999p7z");
+        let mut seen = waiting;
+        seen.add_n("7z".parse().unwrap(), 3);
+        assert_eq!(outlook(&waiting, 0, &waiting, &seen), (TENPAI, Vec::new()));
+        for text in [
+            "123m456m789m11s34p",
+            "123m456m789m11s36p",
+            "19m19p19s1234567z",
+        ] {
+            let held = hand(text);
+            let closer = acceptance(&held, 0, &held)
+                .into_iter()
+                .map(|(tile, _)| tile);
+            let expected = (shanten(&held, 0), closer.collect());
+            assert_eq!(outlook(&held, 0, &held, &held), expected, "{text}");
+        }
     }
 
     #[test]

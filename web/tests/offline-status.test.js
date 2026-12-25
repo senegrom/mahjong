@@ -26,7 +26,10 @@ test('a network that failed during a first install can be retried before the gam
   assert.doesNotMatch(first, /<button[^>]*data-download-ai[^>]*disabled/);
   assert.match(show({ coreReady: false, aiReady: false, supported: false, phase: 'unavailable' }),
     /<button[^>]*data-download-ai[^>]*disabled/);
-  assert.match(show({ aiReady: false, supported: true, phase: 'ai', progress: 3 }), /<button[^>]*data-download-ai[^>]*disabled/);
+  // While it runs the button only says that it cannot be pressed: disabled, it dropped the keyboard's focus to the page.
+  const running = show({ aiReady: false, supported: true, phase: 'ai', progress: 3 });
+  assert.match(running, /<button[^>]*data-download-ai[^>]* aria-disabled="true"/);
+  assert.doesNotMatch(running, /<button[^>]*data-download-ai[^>]* disabled/);
 });
 
 test('trained readiness updates during the download and after it completes', () => {

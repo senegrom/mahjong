@@ -141,6 +141,8 @@ export interface MatchTableProps {
   /** A review's `hands` of the three opponents turned face down in their racks,
    * until the player asks to see them. */
   concealed?: boolean;
+  /** Names the hand being played, another word for each deal. */
+  deal?: string;
 }
 export interface PlayerHandProps {
   view: GameView; engine?: DiscardAnalyser | null; closed: boolean;
@@ -167,6 +169,8 @@ export interface PlayerHandProps {
   keys?: boolean;
   /** Whether the hand is tapped with a finger rather than pressed with a mouse. */
   touch?: boolean;
+  /** The hands laid open at an exhaustive draw, whose tiles the counts then see. */
+  tenpaiHands?: { seat: SeatName; hand: Tile[] }[];
   /** A review's words over each tile, by its place in the hand, such as
    * ['You', 'AI'], a line kept for them on every tile; null, as in play, for none. */
   tags?: string[][] | null;
@@ -190,4 +194,7 @@ export interface TurnChoicesProps {
   /** Whose call beat the player's last one, such as "West's pon took the tile.",
    * until they next choose; '' for none. */
   overtaken?: string;
+  /** The hand's history, oldest first, for a screen reader to hear what was
+   * thrown since the player's last choice. */
+  events?: string[];
 }

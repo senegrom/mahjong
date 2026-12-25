@@ -7,7 +7,7 @@ import { mkdir } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { atRest, browserChecks, launchChrome, openPanel } from './browser-harness.mjs';
+import { atRest, browserChecks, launchChrome, openPanel, ownPress } from './browser-harness.mjs';
 import { createFixtureHandler } from './static-fixture-server.mjs';
 import init, { Game } from '../src/wasm/riichi.js';
 import { MatchSession, SAVE_KEY, SETTINGS_KEY } from '../src/lib/session.js';
@@ -289,7 +289,13 @@ try{
   const note=await p.$eval('.yaku-note',el=>el.textContent.trim());
   assert.ok(note.length>20,'the explanation is a sentence');
   const lit=await p.$$eval('.win .tile.in-shape',els=>els.length);
-  if(shaped>=0)assert.ok(lit>0,`${names[index]} lights the tiles that make it`);
+  if(shaped>=0){
+   assert.ok(lit>0,`${names[index]} lights the tiles that make it`);
+   // And names them, out of sight, for a player who does not see them lit.
+   const [said,tiles,all]=await p.evaluate(()=>[document.querySelector('.yaku-note .lit .visually-hidden').textContent,
+    [...document.querySelectorAll('.win .tile.in-shape')].map(el=>el.getAttribute('aria-label').split(',')[0]),document.querySelectorAll('.win .tiles .tile').length]);
+   if(tiles.length===all)assert.equal(said,': the whole hand');else for(const tile of tiles.filter(tile=>tile!=='face-down tile'))assert.ok(said.includes(tile),`${tile} is named: ${said}`);
+  }
   await shot(p,'yaku-explained');
   // Leaving puts the hand back as it was.
   await p.$$eval('.win .yaku-name',(els,i)=>els[i].dispatchEvent(new MouseEvent('mouseleave')),index);
@@ -1352,6 +1358,8 @@ try{
    const p=await open(final.after,{width,height,files:true});await p.waitForSelector('.standings');
    assert.equal(await resultUp(p,`at ${width}x${height}`),true);
    assert.equal(await p.$eval('.screen [data-save-game]',el=>el.innerText.trim()),label);
+   // The button comes up where the chip was: a press of its own, not a double tap's second.
+   await ownPress();
    const file=await saveFrom(p,'.screen [data-save-game]');
    assert.match(file.name,/^riichi-game-\d{4}-\d{2}-\d{2}-\d{6}\.mjai\.jsonl$/);
    assert.equal(file.text,whole.text+'\n');assert.equal(lines(file.text).at(-1).type,'end_game');

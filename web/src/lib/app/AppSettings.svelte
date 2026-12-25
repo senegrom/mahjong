@@ -204,7 +204,8 @@
     </div>
   </details>
 {/if}
-<details class="guide" bind:open={guideOpen}>
+<!-- The one part a browser may translate (App): nothing in it changes. -->
+<details class="guide" translate="yes" bind:open={guideOpen}>
   <summary>Tile markings, rules and licence</summary>
   <div class="guide-body">
     <dl>

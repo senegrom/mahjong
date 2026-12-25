@@ -123,9 +123,12 @@ try {
   await check('real offline status reacts to a parent update and invokes download once', desktop, async page => {
     await openPanel(page, '.offline-settings > summary');
     assert.match(await page.$eval('[data-ai-status]', el => el.textContent), /Interrupted fixture download/);
-    await page.click('[data-download-ai]');
+    await page.focus('[data-download-ai]');
+    await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.querySelector('[data-offline-status]').textContent.includes('game + AI ready'));
     assert.equal(await page.$('[data-download-ai]'), null);
+    // The button is gone, and focus with it, to the name of its section.
+    await page.waitForFunction(() => document.activeElement?.matches('[data-offline-status]'), { timeout: 5000 });
     assert.deepEqual((await state(page)).callbacks, ['download']);
   });
   await check('the export section offers finished hands only, says so and saves through the parent', desktop, async page => {
@@ -227,11 +230,40 @@ try {
     await page.click('[data-fixture-call]');
     await page.waitForSelector('[data-fixture-seat="play"] .called');
     assert.deepEqual(await words(), { play: 'Chii', review: null });
-    assert.equal(await page.$eval('[data-fixture-seat="review"] [role="status"]', el => el.textContent), '');
+    assert.deepEqual(await page.$$eval('[data-fixture-seat="review"] [role="status"]', lines => lines.map(el => el.textContent)), ['', '']);
     // Back before the call within the time a call is said for: the seat in
     // the review must not go on claiming it.
     await page.click('[data-fixture-uncall]');
     assert.equal((await words()).review, null);
+  });
+  await check('a quad after riichi is said, riichi once, and the first call of a new hand even where the last one ended with the same set', desktop, async page => {
+    // Everything the seat's lines come to say, as they say it.
+    await page.evaluate(() => {
+      const seat = document.querySelector('[data-fixture-seat="play"]'), lines = [...seat.querySelectorAll('[role="status"]')], known = lines.map(() => '');
+      window.said = [];
+      new MutationObserver(() => lines.forEach((line, at) => { if (line.textContent !== known[at]) { known[at] = line.textContent; if (known[at]) window.said.push(known[at]); } }))
+        .observe(seat, { subtree: true, childList: true, characterData: true });
+    });
+    const press = async name => { await page.click(`[data-fixture-${name}]`); await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))); };
+    const quiet = () => page.waitForFunction(() => document.querySelectorAll('[data-fixture-seat="play"] [role="status"]')[1].textContent === '', { timeout: 8000 });
+    await press('riichi');
+    await press('quad');
+    assert.equal(await page.$eval('[data-fixture-seat="play"] .called', el => el.textContent), 'Riichi', 'the badge has room for one word');
+    await quiet();
+    assert.deepEqual(await page.evaluate(() => window.said.splice(0)), ['South declared riichi', 'South called kan']);
+    await press('deal');
+    await quiet();
+    await press('deal');
+    assert.equal(await page.$eval('[data-fixture-seat="play"] .called', el => el.textContent), 'Chii');
+    assert.deepEqual(await page.evaluate(() => window.said.splice(0)), ['South called chii', 'South called chii'], 'a chii in each of two hands');
+    // Close upon each other, or both at once: every call is said, the same one again as the second.
+    await press('pon');
+    await press('pon');
+    await quiet();
+    await press('uncall');
+    await press('both');
+    assert.equal(await page.$eval('[data-fixture-seat="play"] .called', el => el.textContent), 'Pon', 'the badge has the last');
+    assert.deepEqual(await page.evaluate(() => window.said), ['South called pon', 'South called pon twice', 'South called chii and pon']);
   });
   await check("the review's filter says what it keeps as it is pressed, goes quiet once a review going on has changed what it said, and says there is none only once every hand is reviewed", desktop, async page => {
     const option = name => `[data-fixture-filter] [data-filter-option="${name}"]`;

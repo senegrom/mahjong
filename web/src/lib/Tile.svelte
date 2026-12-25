@@ -146,9 +146,11 @@
   let revealUrl = $derived(tileFace === 'van-gogh' ? null : tileFace === 'matisse' ? MATISSE_DRAGON_URL : dragonUrl);
 </script>
 
-<!-- The face is the same whether the tile is a button or a picture. -->
+<!-- The face is the same whether the tile is a button or a picture. It holds
+     the words for a pointer: on the tile itself, whose name they are, they
+     were its description too, and VoiceOver said every tile twice. -->
 {#snippet face()}
-  <span class="face" class:haku={whiteDragonDora} class:unpainted={Boolean(named)}>
+  <span class="face" class:haku={whiteDragonDora} class:unpainted={Boolean(named)} title={label}>
     {#if named}
       <span class="name" aria-hidden="true"><b class="lead">{named.lead}</b><span class="rest">{named.rest}</span><b class="letters">{named.letters}</b></span>
     {:else}
@@ -188,7 +190,6 @@
     class:in-shape={inShape}
     style:--ring={ring}
     {disabled}
-    title={label}
     aria-label={label}
     onclick={event => onclick(tile, event)}
   >
@@ -209,7 +210,6 @@
     data-tile={tile}
     role="img"
     aria-label={label}
-    title={label}
   >
     {@render face()}
   </span>
@@ -598,16 +598,27 @@
       filter 0.12s ease;
   }
 
-  button.tile:hover:not(:disabled),
   button.tile:focus-visible,
   button.tile.selected {
     transform: translateY(-6px);
   }
 
-  button.tile:hover:not(:disabled) .face,
   button.tile:focus-visible .face,
   button.tile.selected .face {
     box-shadow: 0 8px 10px rgba(0, 0, 0, 0.4);
+  }
+
+  /* Under a pointer that hovers alone: where a finger last pressed goes on
+     counting as pointed at, and the tile that came to lie there rose as a
+     selected one does. */
+  @media (hover: hover) {
+    button.tile:hover:not(:disabled) {
+      transform: translateY(-6px);
+    }
+
+    button.tile:hover:not(:disabled) .face {
+      box-shadow: 0 8px 10px rgba(0, 0, 0, 0.4);
+    }
   }
 
   button.tile:disabled {
@@ -698,6 +709,8 @@
     );
     background-size: 250% 100%;
     background-repeat: no-repeat;
+    /* Off the face, where it rests while nothing happens (shine.js). */
+    background-position: var(--sheen-to) 0;
     mix-blend-mode: screen;
     animation: sheen var(--sheen-duration) linear infinite;
     /* The sheen moves by being painted again, every frame. Painted with the

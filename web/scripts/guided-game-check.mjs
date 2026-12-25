@@ -4,7 +4,7 @@ import { MANIFEST } from '../src/lib/model-manifest.js';
 import { createServer } from 'node:http';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { browserChecks, launchChrome, wordsContrast } from './browser-harness.mjs';
+import { browserChecks, launchChrome, ownPress, underRing, wordsContrast } from './browser-harness.mjs';
 import { observeNetworkRequests } from './network-requests.mjs';
 import { createFixtureHandler } from './static-fixture-server.mjs';
 import { emptyPosition, parseTiles, PHYSICAL_KEY } from '../src/lib/physical-position.js';
@@ -79,11 +79,15 @@ async function setup(page, seat = '3') {
   await tile(page, '7z'); await stage(page, 'turn');
   assert.equal(await onHeading(page), true, 'and on to the first turn\'s');
 }
+// The next prompt may have its button where the last press was, and the guide
+// lets go of one that comes within a double tap's time there (ownPress).
+async function nobodyCalled(page) { await ownPress(); await page.click('.no-calls'); await stage(page, 'turn'); }
+async function recordBest(page) { await ownPress(); await page.click('.record-best'); }
 /** A discard the hand can do nothing with is passed as it is entered: the guide asks at once who else called it. */
 async function playOn(page, value) {
-  await tile(page, value); await stage(page, 'responses');
+  await ownPress(); await tile(page, value); await stage(page, 'responses');
   assert.equal(await onHeading(page), true, 'a discard entered, focus is on the responses\' prompt');
-  await page.click('.no-calls'); await stage(page, 'turn');
+  await nobodyCalled(page);
 }
 /** Fails unless each of these is wholly on the screen, clear of the game's bar
  * where that stays at the top, within three seconds. */
@@ -224,7 +228,7 @@ try {
     await button(page, 'Record opponent call'); await stage(page, 'claim-response');
     await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).game.state.stage === 'claim-response', {}, GUIDED_KEY);
     await page.reload({ waitUntil: 'networkidle0' }); await stage(page, 'claim-response');
-    await page.click('.no-calls'); await stage(page, 'turn');
+    await nobodyCalled(page);
     assert.equal((await saved(page)).state.nextSeat, 0);
     await tile(page, '6z'); await stage(page, 'responses');
     assert.equal((await saved(page)).state.position.wall, 66, 'pon discard has no draw');
@@ -399,13 +403,13 @@ try {
     // its tile in the middle of the screen, the last rows' far under the question.
     await tile(page, '1m'); await page.waitForSelector(failure); await inSight(page, failure);
     await tile(page, '6z'); await stage(page, 'responses'); await inSight(page, question, '.no-calls');
-    await page.click('.no-calls'); await stage(page, 'turn'); await inSight(page, question);
+    await nobodyCalled(page); await inSight(page, question);
     await playOn(page, '7z'); await inSight(page, question);
     // At the player's own turn the button and what it records come before the advice.
     await tile(page, '4z'); await choice(page); await inSight(page, question, '.record-best', '.recommendation');
-    await page.click('.record-best'); await stage(page, 'responses'); await inSight(page, question, '.no-calls');
+    await recordBest(page); await stage(page, 'responses'); await inSight(page, question, '.no-calls');
     // West wins by its own draw, recorded under East's and South's palettes: the form from its beginning.
-    await page.click('.no-calls'); await stage(page, 'turn'); await playOn(page, '6z'); await playOn(page, '6z');
+    await nobodyCalled(page); await playOn(page, '6z'); await playOn(page, '6z');
     await page.click('.end-hand summary'); await page.select('.end-hand select', 'Tsumo');
     await page.select('.end-hand label:nth-child(2) select', '2');
     await page.click('.end-hand button'); await stage(page, 'over');
@@ -474,6 +478,7 @@ try {
     assert.deepEqual(await page.$$eval(`${selector} option:not(:disabled)`, options => options.map(o => o.value)), ['beginner', 'club', 'full']);
     assert.equal(await page.$('.weight-row meter'), null, 'Club selection is not a trained percentage');
     assert.equal(await page.$$eval('.held-tiles .copy-count', nodes => nodes.length), 14);
+    assert.deepEqual(await underRing(page, '.held-tiles'), { row: 1, numbers: 0 }, 'the advised tile, in the second row, covers no number of the first');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no horizontal overflow');
     const before = await saved(page);
     // A saved trained preference is kept as the adviser, and the decision it
@@ -504,8 +509,8 @@ try {
     // 9m is passed without a word, and West's 1z may be ponned.
     await page.select(selector, 'full');
     await page.waitForSelector('.weight-row meter', { timeout: 90000 });
-    await page.click('.record-best'); await stage(page, 'responses');
-    await page.click('.no-calls'); await stage(page, 'turn');
+    await recordBest(page); await stage(page, 'responses');
+    await nobodyCalled(page);
     await playOn(page, '9m');
     await tile(page, '1z'); await stage(page, 'decision');
     await page.waitForSelector('.weight-row meter', { timeout: 90000 });
@@ -517,7 +522,7 @@ try {
     assert.deepEqual(await page.$$eval('.belief .who em', held => held.map(entry => entry.textContent)),
       ['13 tiles', '13 tiles', '13 tiles']);
     // Whichever the network plays, the others' answers are asked for next.
-    await page.click('.record-best'); await page.waitForSelector('.guide-prompt:is([data-stage="responses"], [data-stage="claim-response"])');
+    await recordBest(page); await page.waitForSelector('.guide-prompt:is([data-stage="responses"], [data-stage="claim-response"])');
     assert.deepEqual(page.problems, []);
   });
   await check('physical editor starts on Trained when the network is there and Club preserves the table', async context => {
@@ -600,6 +605,7 @@ try {
     await button(b, 'Reload saved game');
     await b.waitForSelector('.guided-controls:not(:disabled)');
     assert.deepEqual(await entered(b), ['6z'], 'the form is the saved one');
+    await b.waitForFunction(() => document.activeElement?.matches('.guided-play h3'), { timeout: 5000 });
     // Typed on here, the draft keeps what the other window entered.
     await b.click('.guided-result .entered .tile');
     await b.click(`${ura}[data-tile="5z"]`);
@@ -720,6 +726,7 @@ try {
     page.once('dialog', dialog => dialog.dismiss()); await page.click('.standings .primary');
     assert.equal((await saved(page)).state.stage, 'finished');
     assert.equal(await page.$eval('.standings .primary', el => el.textContent), 'New guided game');
+    await ownPress();
     page.once('dialog', dialog => dialog.accept()); await page.click('.standings .primary'); await stage(page, 'setup');
     assert.equal(await onHeading(page), true);
     const next = await saved(page);

@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { browserChecks, launchChrome } from './browser-harness.mjs';
+import { browserChecks, launchChrome, ownPress } from './browser-harness.mjs';
 import { createFixtureHandler } from './static-fixture-server.mjs';
 import init, { Game } from '../src/wasm/riichi.js';
 import { MatchSession, SAVE_KEY, SETTINGS_KEY } from '../src/lib/session.js';
@@ -204,6 +204,7 @@ try {
     // the download once and not at every percent.
     assert.deepEqual(await page.$eval(PROMPT, el => [el.querySelector('[role="status"]').textContent.trim(), /^\d+%$/.test(el.querySelector('[data-figure]').textContent),
       Boolean(el.querySelector('[data-figure]').closest('[role="status"], [aria-live]'))]), [download, true, false]);
+    assert.equal(await page.$eval(PROMPT, el => getComputedStyle(el, '::first-letter').textTransform), 'uppercase', 'it reads as every other sentence of the prompt');
     for (const deadline = Date.now() + 30000; !installing.size;) {
       assert.ok(Date.now() < deadline, 'the service worker never reached the unused faces');
       await new Promise(done => setTimeout(done, 50));
@@ -386,6 +387,7 @@ try {
         await page.waitForFunction(played, { timeout: 60000 }, SAVE_KEY, playable);
         if ((await match(page))?.commands?.some(command => command.type === 'opponent')) break;
         const before = (await match(page)).commands.length;
+        await ownPress();
         await (await page.$('.call-options [data-choice=pass]') ?? await page.$('.hand button[data-hand-index]:not(:disabled)')).click();
         await page.waitForFunction((key, count) => JSON.parse(localStorage.getItem(key)).commands.length > count, { timeout: 45000 }, SAVE_KEY, before);
       }
@@ -429,6 +431,7 @@ try {
       await page.waitForFunction(() => document.querySelector('.screen, .hand button[data-hand-index]:not(:disabled), .call-options button:not(:disabled)'), { timeout: 45000 });
       if (await page.$('.screen')) break;
       const before = (await match(page)).commands.length;
+      await ownPress();
       await (await page.$('.call-options [data-choice=pass]') ?? await page.$('.hand button[data-hand-index]:not(:disabled)')).click();
       await page.waitForFunction((key, count) => JSON.parse(localStorage.getItem(key)).commands.length > count, { timeout: 45000 }, SAVE_KEY, before);
     }
@@ -507,8 +510,26 @@ try {
     await failNetwork(page);
     await page.waitForSelector('.agent-watch [role="alert"] [data-watch-club]', { timeout: 120000 });
     assert.ok(await page.evaluate(() => window.networkDownloads) > 0);
-    await page.click('[data-watch-club]');
+    // Retry agent goes with the failure too: focus waits on the button that plays the next choice while the network is fetched again, and has the new failure's first button.
+    const has = (what, matching) => page.waitForFunction(matching, { timeout: 20000 }).catch(async () => assert.fail(`${what}: focus is on ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 100))}`));
+    await page.$eval('.agent-watch [role="alert"] button', button => { button.dataset.first = ''; button.focus(); });
+    await page.keyboard.press('Enter');
+    await downloading(page, '.agent-watch');
+    await has('while the network is fetched', () => document.activeElement?.matches('.watch-controls > button[aria-disabled="true"]'));
+    await failNetwork(page);
+    await has('as it fails again', () => document.activeElement?.matches('.agent-watch [role="alert"] button:not([data-first], [data-watch-club])'));
+    // Enter held down: its first press alone counts.
+    const held = async () => { for (let repeat = 0; repeat < 4; repeat++) await page.keyboard.down('Enter'); };
+    const table = () => page.$eval('.agent-watch', el => [el.querySelector('.watch-round').textContent, el.querySelectorAll('.pool .tile').length, el.querySelector(':scope > details:last-child > summary').textContent]);
+    await page.focus('[data-watch-club]');
+    await held();
     await page.waitForSelector('.weight-row.best .choice-action:not(:disabled)', { timeout: 45000 });
+    // The button went with the failure: focus goes on to what plays the table on, which the key still held does not press.
+    await has('once the agents have answered', () => document.activeElement?.textContent.trim() === 'Play this choice');
+    const before = await table();
+    await held();
+    await page.keyboard.up('Enter');
+    assert.deepEqual(await table(), before, 'nothing has been played');
     assert.equal(await page.$('.agent-watch [role="alert"]'), null);
     assert.deepEqual(await lineup(), ['club', 'club', 'club', 'club']);
     assert.doesNotMatch(await page.$eval('.watch-table', el => el.textContent), /Trained/);

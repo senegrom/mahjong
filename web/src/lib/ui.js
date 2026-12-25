@@ -266,11 +266,28 @@ export function pressedByKeyboard(event) {
  * before a double click's second press lands, which would answer it too: two
  * tiles thrown by one double click. So a control whose first press has
  * already acted lets the rest of a multiple click go, as the review's buttons
- * that take each other's place do. A click made for a key counts none, and is
- * never let go here (heldPress). */
+ * that take each other's place do. Safari on an iPhone counts every tap as
+ * one, so a press close upon another is its second whatever its count
+ * (followsPress). A click made for a key counts none, and is never let go
+ * here (heldPress). */
 export function repeatedClick(event) {
-  return (event?.detail ?? 0) > 1;
+  return (event?.detail ?? 0) > 1 || seconds.has(event);
 }
+
+/** Whether a press comes upon `last`, the press before it, as the second of a
+ * double tap does: within a third of a second and a finger's width. */
+export function followsPress(last, event) {
+  return Boolean(last) && event.detail > 0 && event.timeStamp - last.timeStamp <= 350
+    && Math.hypot(event.clientX - last.clientX, event.clientY - last.clientY) <= 24;
+}
+const seconds = new WeakSet();
+let lastPress = null;
+globalThis.window?.addEventListener?.('click', event => {
+  if (!event.detail) return;
+  if (followsPress(lastPress, event)) seconds.add(event);
+  const { timeStamp, clientX, clientY } = event;
+  lastPress = { timeStamp, clientX, clientY };
+}, true);
 
 /** Lets go of a number field as the wheel turns over it (an action for what
  * holds the fields): Chrome and Edge would change the number just typed and
@@ -442,9 +459,10 @@ export function heldEnter(event) {
 /** A called set as the table lays it out: its tiles, and `turned`, the slot
  * of the tile turned sideways on the side of the player it came from, or -1
  * for a concealed quad, which turns none. The tile actually claimed is moved
- * into that slot; an added kan keeps its pon's. A set without its claimed
- * tile, as the guided table passes its sets, keeps its order and is still
- * turned on the side it came from. */
+ * into that slot; an added kan keeps its pon's and turns the tile beside it
+ * too, `added`, where the fourth tile is laid (EMA 3.3.6). A set without its
+ * claimed tile, as the guided table passes its sets, keeps its order and is
+ * still turned on the side it came from. */
 export function meldLayout(meld) {
   const tiles = [...meld.tiles];
   if (meld.kind === 'concealed-kan') return { tiles, turned: -1 };
@@ -454,6 +472,7 @@ export function meldLayout(meld) {
     tiles.splice(source, 1);
     tiles.splice(turned, 0, meld.claimed_tile);
   }
+  if (meld.kind === 'extended-kan') return { tiles, turned, added: turned === tiles.length - 1 ? turned - 1 : turned + 1 };
   return { tiles, turned };
 }
 
@@ -504,19 +523,45 @@ export function moveHandFocus(hand, direction) {
   return focused ? Number(focused.dataset.handIndex) : null;
 }
 
+/** Brings the hand's tile that has focus into view, by as little as will: on
+ * a page zoomed to 400 per cent the arrows else walk along a hand below the
+ * screen, and Enter throws a tile the player cannot see. */
+export function showMarked(hand) {
+  const tile = hand?.ownerDocument.activeElement?.closest('[data-hand-index]');
+  if (tile && hand.contains(tile)) tile.scrollIntoView({ block: 'nearest' });
+}
+
 /** Analyse each distinct legal discard once for a decision. The previews and
  * border hints share these exact, read-only engine results. In particular, do
  * not infer readiness from the 14-tile hand or require a riichi action: an open
  * hand can be tenpai too. Callers invalidate this map when choices change.
+ *
+ * A hand that only a fifth copy of a tile would complete has the shape of a
+ * ready one, distance 0, and waits for nothing (EMA 3.3.8): it is one tile
+ * from a wait, and its hint says so.
  */
 export function analyzeDiscards(engine, choices = []) {
   const hints = new Map();
   if (!engine) return hints;
   for (const choice of choices) {
     if (choice.kind !== 'discard' || hints.has(choice.tile)) continue;
-    hints.set(choice.tile, engine.discard_hint(choice.tile));
+    const hint = engine.discard_hint(choice.tile);
+    hints.set(choice.tile, hint.shanten === 0 && !hint.waits.length ? { ...hint, shanten: 1 } : hint);
   }
   return hints;
+}
+
+/** How far the player's hand is from a wait, as the line under it says: after
+ * the discard it looks past (`hint`), on a turn by what its discards leave
+ * (`hints`), and between turns by its waits: `view.shanten` is 0 for a hand
+ * that waits for nothing too (analyzeDiscards). */
+export function handDistance(view, hints, hint = null) {
+  if (hint) return hint.shanten;
+  if (view.shanten !== 0) return view.shanten;
+  if (hints.size) return Math.min(...[...hints.values()].map(({ shanten }) => shanten));
+  const { hand, drawn } = view.seats[0];
+  // A turn without hints, as a review draws it, cannot tell: it goes by the shape.
+  return !drawn && hand.length % 3 === 1 && !view.waits.length ? 1 : 0;
 }
 
 /** The discard the hand was won on, as `view` shows it once it is over: it
@@ -531,8 +576,11 @@ const wonOn = view => {
 /** Copies of every tile kind nobody can currently see from the human seat.
  * This is the same public information used for wait width: own concealed
  * tiles, unclaimed discards, all called sets and the exposed dora indicators.
+ * Once the hand is over it has what the end laid face up besides: the other
+ * winners' hands, the tile one of them drew to win, the ura-dora indicators
+ * and the other waiting hands at a draw (`tenpaiHands`, MatchSession).
  */
-export function unseenTileCounts(view) {
+export function unseenTileCounts(view, tenpaiHands = []) {
   const left = new Map(TILE_TYPES.map(tile => [tile, 4])), won = wonOn(view);
   const see = tile => {
     if (!left.has(tile)) return;
@@ -547,14 +595,49 @@ export function unseenTileCounts(view) {
     for (const meld of seat.melds ?? []) for (const tile of meld.tiles ?? []) see(tile);
   }
   for (const tile of view?.dora_indicators ?? []) see(tile);
+  const own = view?.seats?.[0]?.seat, wins = view?.outcome?.wins ?? [];
+  for (const win of wins) {
+    if (win.seat === own) continue;
+    for (const tile of win.hand ?? []) see(tile);
+    if (win.by === 'self-draw') see(win.winning_tile);
+  }
+  for (const tile of wins.find(win => win.ura_indicators?.length)?.ura_indicators ?? []) see(tile);
+  for (const { seat, hand } of tenpaiHands) if (seat !== own) for (const tile of hand) see(tile);
   return left;
 }
 
 /** How many of each of the hand's waits nobody can see, in their order: the
  * engine's count while the hand is played, and the page's own once it is
- * over, since the engine's counts a tile won on as unseen. */
+ * over, since the engine's leaves out what the end laid face up. */
 export function waitsLeft(view, counts) {
   return view?.phase === 'over' && counts.size ? view.waits.map(tile => counts.get(tile) ?? 0) : view?.waits_left ?? [];
+}
+
+/** Whether the player's hand is furiten, as the page marks it. The engine
+ * works its flag out at a throw, so after a quad of the player's own it is
+ * still of the hand before it: with a tile drawn the waits say it (EMA 3.3.9).
+ * In riichi it lasts, and after a claim the view holds no waits. */
+export function isFuriten(view) {
+  const me = view.seats[0];
+  if (!me.drawn || me.riichi) return view.furiten;
+  return view.waits.some(wait => me.discards.some(({ tile }) => tile === wait));
+}
+
+/** What a player who does not see the table is told as a choice comes: what
+ * the others threw, in the `lines` of the hand's history after their own last
+ * move, "South: 9 bamboo.", and what they drew. A riichi and a call are said
+ * at the seat (Seat), and the discard on offer by the call (TurnChoices). */
+export function tableNews(lines, view) {
+  const me = view.seats[0];
+  let news = [];
+  for (const line of lines) {
+    const [, seat, tile] = /^(\w+) (?:discards|declares riichi on) the (.+)$/.exec(line) ?? [];
+    if (line.startsWith(`${SEAT_NAMES[me.seat]} `)) news = [];
+    else if (seat) news.push(`${seat}: ${tile}.`);
+  }
+  if (view.phase === 'call' && !quadOnOffer(view)) news.pop();
+  if (view.phase === 'act' && me.drawn) news.push(`You drew the ${tileWords(me.drawn)}.`);
+  return news.join(' ');
 }
 
 /** What the player is told where another player's call beat theirs to a
@@ -582,34 +665,34 @@ const CALL_WORDS = {
 };
 
 /**
- * The set a seat has just called, as the word said at the table, or `''`
- * when nothing was. `before` and `after` are that seat's meld kinds,
- * oldest first, either side of a change.
+ * The sets a seat has just called, as the words said at the table: none when
+ * nothing was, and two where Club calls twice before the player's next choice,
+ * which the page sees as one change. `before` and `after` are that seat's meld
+ * kinds, oldest first, either side of it.
  *
  * A call is an event rather than a state: it is said when it happens and
  * then goes quiet, because the meld itself goes on showing what was
  * called. Sets that were already there when the seat came into view — a
- * restored match, the next deal, a different person in the chair — were
- * not called in front of anyone, so they say nothing. Extending a triplet
- * into a quad changes a set in place without adding one, and that is a
- * call too.
+ * restored match, a different person in the chair — were not called in
+ * front of anyone, so they say nothing: `before` is then null. A new deal
+ * starts from none (Seat), so a call made in it before the player's first
+ * turn is said. Extending a triplet into a quad changes a set in place
+ * without adding one, and that is a call too.
  */
-export function calledSet(before, after) {
-  if (!Array.isArray(before) || !Array.isArray(after)) return '';
-  if (after.length < before.length) return '';
-  const changed = after.findIndex((kind, at) => kind !== before[at]);
-  if (changed === -1) return '';
-  return CALL_WORDS[after[changed]] ?? '';
+export function calledSets(before, after) {
+  if (!Array.isArray(before) || !Array.isArray(after) || after.length < before.length) return [];
+  return after.filter((kind, at) => kind !== before[at] && CALL_WORDS[kind]).map(kind => CALL_WORDS[kind]);
 }
 
 /**
- * What a seat's riichi or call says to a screen reader, or `''` when there is
- * nothing to say. Its listener hears the word without seeing which seat it
- * appeared at, so the seat is named: "South declared riichi", "West called
- * pon". `called` is the word calledSet gave, and riichi outlasts it, as the
- * seat's badge shows.
+ * What the words at a seat say to a screen reader, or `''` for none. Its
+ * listener hears them without seeing which seat they appeared at, so the seat
+ * is named: "South declared riichi", "West called pon", "West called chii and
+ * pon", "West called pon twice". `words` is ['Riichi'] or what calledSets gave.
  */
-export function seatAnnouncement(wind, riichi, called) {
-  if (riichi) return `${wind} declared riichi`;
-  return called ? `${wind} called ${called.toLowerCase()}` : '';
+export function seatAnnouncement(wind, words) {
+  if (words[0] === 'Riichi') return `${wind} declared riichi`;
+  const often = count => (count === 1 ? '' : count === 2 ? ' twice' : ` ${count} times`);
+  const calls = [...new Set(words)].map(word => `${word.toLowerCase()}${often(words.filter(other => other === word).length)}`);
+  return calls.length ? `${wind} called ${calls.join(' and ')}` : '';
 }

@@ -278,9 +278,11 @@ export async function trainedMoves(ask, tables, { signal, skipForced = false } =
 }
 
 /** Trained AI's move at one table, asked through `analyze(planes, mask,
- * signal)`, which is analyzePolicy: trainedMoves's answer for it. */
-export const trainedMove = async (analyze, table, signal) =>
-  (await trainedMoves(async ([position]) => [await analyze(position.planes, position.mask, signal)], [table], { signal }))[0];
+ * signal)`, which is analyzePolicy: trainedMoves's answer for it. The
+ * advisers ask about an only move too, since they show the network's value
+ * and its reading of the hands; Play's opponents do not (`skipForced`). */
+export const trainedMove = async (analyze, table, signal, { skipForced = false } = {}) =>
+  (await trainedMoves(async ([position]) => [await analyze(position.planes, position.mask, signal)], [table], { signal, skipForced }))[0];
 
 /** Whether a rule would decide a table whose answer's best open move is
  * `action`, the table being `engine`'s seat (agentTable's engine), asked

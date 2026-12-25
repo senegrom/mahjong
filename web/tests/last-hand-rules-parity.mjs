@@ -5,7 +5,7 @@
 // neural/all_last.py's dama around that, and neural/late_rules.py's
 // silent-last outermost, as the ruler nests them, through zoo.choose_in_mortal_space
 // with the reach's tile previewed, greedy, with skip_forced off, as the page's
-// opponents and adviser ask, and on, as both reviews ask.
+// adviser asks, and on, as its opponents and both reviews ask.
 // No wasm and no network: a question is answered with the logits Python was
 // given, made weights as the worker makes them (policyWeights).
 //
@@ -14,7 +14,7 @@
 //    where Python refuses; each asks the renamed game where the plain answer
 //    hesitates, and only there, and the reach's tile only where the move is a
 //    riichi.
-// 2. Play's opponents (session.js), skip_forced off: a match whose Trained
+// 2. Play's opponents (session.js), skip_forced on: a match whose Trained
 //    opponent owes the case records the moves Python plays, a riichi and its
 //    tile back to back, asking what the layer asks, and records nothing where
 //    Python refuses.
@@ -147,8 +147,8 @@ for (const skipForced of SETTINGS) {
   for (const [name, least] of Object.entries(fixture.minimum)) {
     assert.ok(counts[name] >= least, `${settingName(skipForced)}: ${counts[name]} cases of ${name}, fewer than ${least}`);
   }
-  // Each case alone, as an opponent or the adviser asks, or with skip_forced
-  // on the hand's notes: the questions it asks, one a request.
+  // Each case alone, as the adviser asks, or with skip_forced on an opponent
+  // or the hand's notes: the questions it asks, one a request.
   for (const [at, item] of cases.entries()) {
     const want = item.expected[setting];
     for (const [question, hesitant] of [['first', item.hesitant[0]], ['preview', item.hesitant[1]]]) {
@@ -205,11 +205,11 @@ const opponentGame = at => class {
   free() {}
 };
 
-// 2. Each case as Play's opponents ask it, with skip_forced off: the match
+// 2. Each case as Play's opponents ask it, with skip_forced on: the match
 // records Mortal's moves, the riichi and its tile together, and nothing where
 // Python refuses, which it says as the layer says it.
 for (const [at, item] of cases.entries()) {
-  const want = item.expected[0], label = `${item.name}, as Play's opponent`;
+  const want = item.expected[1], label = `${item.name}, as Play's opponent`;
   const { requests, ask } = asker();
   const match = new MatchSession(opponentGame(at), 0, 'neural', { ai: async (planes, mask) => (await ask([{ planes, mask }]))[0] });
   try {

@@ -9,6 +9,7 @@
   import init, { Game, PhysicalAnalysis, review_facts } from './wasm/riichi.js';
   import { preloadTiles } from './lib/tile-preload.js';
   import { deadline } from './lib/awake.js';
+  import { restShines } from './lib/shine.js';
   import { INITIAL_OFFLINE, startOffline, watchOffline, prepareOfflineAi, refreshOffline, takeUpdate } from './lib/offline.js';
   import ScoreScreen from './lib/ScoreScreen.svelte';
   import Standings from './lib/Standings.svelte';
@@ -25,7 +26,7 @@
   import { policyRuntime, reportRuntime } from './lib/gpu-batches.js';
   import { watchModelAvailability } from './lib/model-availability.js';
   import { MatchSession, readSettings, writeSettings } from './lib/session.js';
-  import { HELD_ELSEWHERE, MEANWHILE_AFTER_MS, RELOAD_TO_CONTINUE, RESULT_SHEET, acceptsHandKey, handKeyActs, heldPress, digitOf, endsGame, land, letterOf, moveHandFocus, networkQuestion, openHands, overtaken, pressedByKeyboard, repeatedClick, startupWords,
+  import { HELD_ELSEWHERE, MEANWHILE_AFTER_MS, RELOAD_TO_CONTINUE, RESULT_SHEET, acceptsHandKey, handKeyActs, heldPress, digitOf, endsGame, land, letterOf, moveHandFocus, networkQuestion, openHands, overtaken, pressedByKeyboard, repeatedClick, showMarked, startupWords,
     updateQuestion, waitIsDownload, waitingNote } from './lib/ui.js';
   import { MatchStore, PLAYING_ELSEWHERE } from './lib/save-store.js';
   import { gameFileName, matchLabels, playerNames, saveLogFile } from './lib/game-log.js';
@@ -84,6 +85,7 @@
   // and after a reload.
   let reviewFilter = $state(preferences.reviewFilter);
   setContext(TILE_FACE_CONTEXT, () => tileFace);
+  onMount(() => restShines());
   let ready = $state(false);
   let startupNote = $state(startupWords(null, false, false));
   // A page plays one trained network, so its download is the only optional
@@ -106,6 +108,8 @@
   let workerHolds = $state(false);
   let session = $state.raw(null);
   let view = $state(null);
+  // Which hand is on the table, for the seats to know its calls from the last one's (Seat).
+  let deal = $state('');
   let choices = $state([]);
   let log = $state([]);
   let busy = $state(false);
@@ -257,6 +261,13 @@
     return () => media.removeEventListener('change', turned);
   });
 
+  // Where the game's bar ends, which stays at the top of a phone's screen
+  // (AppSettings), and 0 where it goes with the page.
+  const roof = () => {
+    const bar = document.querySelector('.bar');
+    return bar && getComputedStyle(bar).position === 'sticky' ? bar.getBoundingClientRect().bottom : 0;
+  };
+
   // A call is offered under a table that fills the window, so the choices
   // can sit below the fold on an ordinary screen. Being asked a question
   // whose answers are off screen is no question at all, so the buttons are
@@ -303,9 +314,7 @@
         return;
       }
       if (!sideways) return;
-      const bar = document.querySelector('.bar');
-      const roof = bar && getComputedStyle(bar).position === 'sticky' ? bar.getBoundingClientRect().bottom : 0;
-      const lift = Math.min(roof - (hand?.getBoundingClientRect().top ?? roof), window.innerHeight - bottom);
+      const lift = Math.min(roof() - (hand?.getBoundingClientRect().top ?? roof()), window.innerHeight - bottom);
       if (lift > 0) window.scrollBy({ top: -lift, behavior });
     };
     const easing = [
@@ -328,9 +337,23 @@
     }
   });
 
+  // And a hand that ends below the screen, or begins under the game's bar, is
+  // brought onto it, by as little as will: in a window neither wide nor high,
+  // as a foldable's on its side, a called set or a riichi pushes it down
+  // (MatchTable). A choice offered with the turn brings its buttons into view,
+  // and the hand over them (above).
+  $effect(() => {
+    if (mode !== 'play' || busy || !myTurn || !handElement || callChoices.length) return;
+    const { top, bottom } = handElement.getBoundingClientRect();
+    if (top >= roof() && bottom <= window.innerHeight) return;
+    handElement.scrollIntoView({ block: 'nearest', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  });
+
   function update(owner) {
     if (session !== owner) return;
     view = owner.view;
+    // The end of the game counts one hand more, and deals none.
+    if (!owner.over) deal = `${owner.seed} ${view.hands_played}`;
     choices = owner.choices;
     log = owner.events;
     busy = owner.busy;
@@ -703,7 +726,15 @@
   // confirmation the first press only selects, and a second on the same tile
   // is how it is thrown. The line over the hand grows a row as it shows what
   // the hand would wait on, so the page moves by as much: the tile stays under
-  // the finger, and the choices where they were.
+  // the finger, and the choices where they were. As the selection goes, and
+  // the row with it, the page moves back: a row further down at every turn, it
+  // took the hand under the bar of a phone held sideways.
+  let lent = 0;
+  $effect.pre(() => {
+    if (selected !== null || !lent) return;
+    window.scrollBy({ top: -lent, behavior: 'instant' });
+    lent = 0;
+  });
   async function selectTile(tile, index, event) {
     if (!canDiscard(tile) || (!confirmDiscards && repeatedClick(event))) return;
     picked = null;
@@ -711,8 +742,9 @@
     const top = handElement?.getBoundingClientRect().top;
     selected = index;
     await tick();
-    const moved = handElement ? handElement.getBoundingClientRect().top - top : 0;
+    const moved = handElement ? handElement.getBoundingClientRect().top - top : 0, from = window.scrollY;
     if (moved) window.scrollBy({ top: moved, behavior: 'instant' });
+    lent += window.scrollY - from;
   }
 
   // The confirmation's two buttons go as either is pressed. Where one of
@@ -737,6 +769,7 @@
     picked = null;
     handElement?.querySelector(`[data-hand-index="${index}"]`)?.focus({ preventScroll: true });
     selected = index;
+    void tick().then(() => showMarked(handElement));
   }
 
   function syncHandFocus(event) {
@@ -770,6 +803,9 @@
       if (session !== owner || busy || failure || saveConflict || !myTurn || !handElement?.contains(document.activeElement)) return;
       // Only enabled, actually focused tiles can acquire a keyboard marker.
       picked = moveHandFocus(handElement, step);
+      // Once the line over the hand has its words, which can push it down.
+      await tick();
+      showMarked(handElement);
       return;
     }
     // A key held down throws no second tile and makes no second choice. Only
@@ -842,9 +878,25 @@
     if (!active || active === document.body) handElement?.focus({ preventScroll: true });
   });
 
-  function retryAi() { resetPolicy(); void session?.retry(); }
-  function continueClub() { resetPolicy(); void session?.continueWithClub(); }
-  function continueThisOpponent() { resetPolicy(); void session?.continueOpponentWithClub(); }
+  // The three ways on beside a failure go with it as they are pressed. Where
+  // the keyboard pressed one, focus goes on to the hand, as New game's does,
+  // at once: Retry may have the network to fetch first. Should an opponent
+  // fail again, the new failure's first button takes it on.
+  async function goOn(event, act) {
+    const owner = session, byKeyboard = pressedByKeyboard(event);
+    const onPage = () => !document.activeElement || document.activeElement === document.body;
+    resetPolicy();
+    const answered = act(owner);
+    if (!byKeyboard) return;
+    await tick();
+    if (onPage()) handElement?.focus({ preventScroll: true });
+    await answered;
+    await tick();
+    if (session === owner && recovery && (onPage() || document.activeElement === handElement)) document.querySelector('.recovery-actions button')?.focus();
+  }
+  function retryAi(event) { void goOn(event, match => match?.retry()); }
+  function continueClub(event) { void goOn(event, match => match?.continueWithClub()); }
+  function continueThisOpponent(event) { void goOn(event, match => match?.continueOpponentWithClub()); }
   // Next hand on the last hand brings the standings in place of another
   // deal, and its button goes for the Final hand caption, so focus goes on
   // to the standings' heading, which says where the player finished, rather
@@ -1095,7 +1147,10 @@
 
 <svelte:window onkeydown={onKey} />
 
-<main class:chip={resultChip}>
+<!-- A browser may translate the guide alone (AppSettings): it puts nodes of
+     its own in the words' place, which then never change, and a button that
+     calls chii went on reading Pass. The page then has the reader's language. -->
+<main translate="no" lang="en" class:chip={resultChip}>
   <AppSettings bind:mode bind:settingsOpen bind:hints bind:confirmDiscards bind:shortcuts bind:reviewHideMove bind:reviewHideTiles
     {tileFace} {pendingTileFace} {faceWarning} onfacechange={changeTileFace}
     network={network.version} runtime={trainedRuntime} onnetworkchange={changeNetwork}
@@ -1167,12 +1222,12 @@
     <!-- Hidden rather than closed while the review is open, so the result
          and the standings come back as they were left. -->
     <div class="match-view" class:away={reviewingGame && matchReview}>
-      <MatchTable {view} {hints} {thinking} {pendingOpponent} hands={openHands(view, tenpaiHands)} />
+      <MatchTable {view} {hints} {thinking} {pendingOpponent} hands={openHands(view, tenpaiHands)} {deal} />
 
       <div class="play-area" class:ended={view.phase === 'over' || Boolean(standings)}>
         <PlayerHand {view} engine={session?.engine} closed={session?.closed ?? false}
           {hints} {touch} keys={shortcuts && !touch} {busy} blocked={Boolean(failure || saveConflict)} {discardChoices} {confirmDiscards} {picked} {selected}
-          {canDiscard} {selectTile} {syncHandFocus} bind:handElement controls={choicesInSeat ? controls : null} />
+          {canDiscard} {selectTile} {syncHandFocus} bind:handElement controls={choicesInSeat ? controls : null} {tenpaiHands} />
 
         {#if !choicesInSeat}{@render controls()}{/if}
       </div>
@@ -1205,7 +1260,7 @@
             <TurnChoices {view} {shownDora} {busy} {thinking} {failure} saveConflict={conflictLine}
               loadNote={waitingNote(loadNote, offline, { held: workerHolds })} onclub={offerMeanwhile ? playClubMeanwhile : null}
               {pendingOpponent} {myTurn} {confirmDiscards} {shortcuts} {touch}
-              {selectedTile} {callChoices} {choose} overtaken={beaten} discard={tile => confirmation(() => discard(tile))}
+              {selectedTile} {callChoices} {choose} overtaken={beaten} events={log} discard={tile => confirmation(() => discard(tile))}
               oncancel={() => confirmation(() => { selected = null; })} />
           {/if}
         </section>
@@ -1278,7 +1333,7 @@
   }
   /* Held sideways, a phone's screen leaves the play area less room than it
      takes under the game's bar, which stays at the top (AppSettings): the
-     hand's two rows alone are 157 pixels of the 264 to 374 left. It used to
+     hand's two rows alone are 162 pixels of the 264 to 374 left. It used to
      stick to the top of the screen, where it hid its own foot and the bar hid
      the hand; a finished hand's lay over the hand's history, and kept the
      result's sheet under the bar. So it scrolls with the page. While a hand

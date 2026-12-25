@@ -76,6 +76,8 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
  await check('phone header keeps one round display and accessible game controls',async()=>{
   const p=await open();
   assert.equal(await p.$eval('.bar h1',el=>el.textContent),'Riichi');
+  // Safari on an iPhone held sideways enlarges a wide block's words unless it is told not to.
+  assert.deepEqual(await p.$$eval('html, .controls',els=>els.map(el=>getComputedStyle(el).textSizeAdjust)),['100%','100%']);
   assert.match(await p.$eval('.round-details',el=>el.textContent),/East 1[\s\S]*tiles left/);
   assert.equal(await p.$('.notice'),null,'restoring a match should not cover the table with a toast');
   assert.equal(await p.$eval('.opponents select',el=>el.disabled),false);
@@ -97,6 +99,13 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
   assert.deepEqual(p.errors,[]);
  });
  await check('hint counts sit below every hand tile and exactly match public unseen copies',async()=>{const p=await open(),expected=unseenTileCounts(start.view);const rows=await p.$$eval('.hand .hand-tile',els=>els.map(el=>{const button=el.querySelector('button.tile'),tile=button.dataset.tile,count=el.querySelector('.copy-count'),a=button.getBoundingClientRect(),b=count.getBoundingClientRect();return{tile,count:Number(count.textContent.trim()),below:b.top>=a.bottom-0.5};}));assert.equal(rows.length,14);for(const row of rows){assert.equal(row.count,expected.get(row.tile));assert.equal(row.below,true,row.tile);}await p.click('.settings-trigger');await openPanel(p,'.options summary');await p.click('.option-fields input[type=checkbox]');await p.waitForFunction(()=>!document.querySelector('.copy-count'));assert.equal(await p.$('.copy-count'),null);await shot(p,'polish-phone-game');assert.deepEqual(p.errors,[]);});
+ await check('nothing at the table is given a screen reader twice, as a name and as its description',async()=>{
+  const p=await open(riichi,1366,650),client=await p.createCDPSession();
+  const {nodes}=await client.send('Accessibility.getFullAXTree'),named=nodes.filter(node=>!node.ignored&&node.name?.value);
+  assert.ok(named.filter(node=>node.role?.value==='button'&&/characters|circles|bamboo|wind|dragon/.test(node.name.value)).length>=13,'the hand is among them');
+  assert.deepEqual(named.filter(node=>node.description?.value===node.name.value).map(node=>`${node.role.value} ${node.name.value}`),[]);
+  assert.deepEqual(p.errors,[]);
+ });
  await check('desktop table uses the expanded table surface and larger opponent zones',async()=>{const p=await open(start.snapshot,1440,1000);const box=await p.$eval('.board',el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);return{w:r.width,h:r.height,bg:s.backgroundImage,radius:s.borderRadius};});assert.ok(box.w>1000);assert.ok(box.h>=380);assert.notEqual(box.bg,'none');assert.ok(parseFloat(box.radius)>=20);await shot(p,'polish-desktop-table');assert.deepEqual(p.errors,[]);});
  await check('call window presents the discard as a staged event before choices',async()=>{const p=await open(call);await p.waitForSelector('.call-stage');assert.match(await p.$eval('.call-stage',el=>el.textContent),/discarded/i);const tile=await p.$eval('.call-stage .tile',el=>el.getBoundingClientRect().width);assert.ok(tile>=40);assert.ok(await p.$('.call-options'));await shot(p,'polish-phone-call');assert.deepEqual(p.errors,[]);});
  await check('phone result is a fixed bottom sheet with hero value and can reveal the table',async()=>{const p=await open(result);await p.waitForSelector('.screen');const state=await p.$eval('.screen',el=>({position:getComputedStyle(el).position,maxHeight:getComputedStyle(el).maxHeight,bottom:el.getBoundingClientRect().bottom,hero:el.querySelector('.hero-score')?.textContent,buttons:getComputedStyle(el.querySelector('.buttons')).position}));assert.equal(state.position,'fixed');assert.ok(state.bottom<=845&&state.bottom>=842);assert.match(state.hero,/Ron|Tsumo/);assert.equal(state.buttons,'sticky');const review=await p.$('.screen .quiet');if(review){await review.click();await p.waitForSelector('.result-chip');assert.equal(await p.$eval('.screen',el=>getComputedStyle(el).display),'none');await p.click('.result-chip');assert.notEqual(await p.$eval('.screen',el=>getComputedStyle(el).display),'none');}await shot(p,'polish-phone-result');assert.deepEqual(p.errors,[]);});
@@ -136,6 +145,18 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
   assert.ok(tall.centre<tall.board/2,'from 900 pixels high the table has its room around the centre');
   assert.ok(tall.bottom<=tall.screen,`and the hand is on the screen: ${tall.bottom} of ${tall.screen}`);
  });
+ await check('as the turn comes the whole hand is on a low screen of middling width, and nothing moves where it is there already',async()=>{
+  for(const [width,height,low] of [[841,590,true],[768,560,true],[1366,650],[390,844],[390,664],[320,568],[844,390]]){
+   const p=await open(riichi,width,height),at=()=>p.evaluate(()=>{const hand=document.querySelector('.hand').getBoundingClientRect();return{top:hand.top,bottom:hand.bottom,scrolled:scrollY};});
+   await p.waitForSelector('.hand button.tile:not(:disabled)');
+   const seen=await at();
+   assert.ok(seen.top>=0&&seen.bottom<=height+1,`at ${width}x${height}: ${JSON.stringify(seen)}`);
+   // Moved only where the hand ended below the screen: in GitHub's wider letters that is the smallest phone's too.
+   const under=seen.bottom+seen.scrolled>height+1;if(low)assert.ok(under,`at ${width}x${height} the hand ends below the screen`);
+   assert.equal(seen.scrolled>0,under,`at ${width}x${height} the page has moved ${seen.scrolled}`);
+   assert.deepEqual(p.errors,[]);
+  }
+ });
  await check('from 761 pixels wide the hand is one row, the tile just drawn in it',async()=>{
   // Fourteen tiles of 52 pixels need a window 889 wide. Under that the drawn
   // tile wrapped onto a row of its own, on an upright tablet as in a narrow
@@ -162,6 +183,33 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
     assert.ok(hand.every(shown=>shown.width===tile),`${tile} pixels a tile at ${width} with a scrollbar: ${hand[0].width}`);
   }
  });
+ // Every row of discards but the last holds six tiles, each beside the next by the same gap: a riichi's tile, a third
+ // wider, widens its own row alone.
+ async function sixToARow(p,at){
+  const pools=await p.$$eval('.place .pool, .own-discards .pool',pools=>pools.map(pool=>{
+    const rows=new Map();
+    for(const tile of pool.querySelectorAll('.tile')){const box=tile.getBoundingClientRect(),foot=Math.round(box.bottom);rows.set(foot,[...rows.get(foot)??[],box]);}
+    return{gap:parseFloat(getComputedStyle(pool).columnGap),turned:Boolean(pool.querySelector('.rotated')),rows:[...rows.values()].map(row=>({tiles:row.length,gaps:row.slice(1).map((box,index)=>box.left-row[index].right)}))};
+  }));
+  assert.ok(pools.some(pool=>pool.turned&&pool.rows.length>1),`${at} a row holds a riichi\u2019s tile, and another does not`);
+  for(const pool of pools){
+    assert.deepEqual(pool.rows.slice(0,-1).map(row=>row.tiles),pool.rows.slice(0,-1).map(()=>6),`${at}: ${JSON.stringify(pool.rows)}`);
+    assert.ok(pool.rows.every(row=>row.tiles<=6&&row.gaps.every(gap=>Math.abs(gap-pool.gap)<.6)),`${at}: ${JSON.stringify(pool.rows)}`);
+  }
+ }
+ await check('rows of discards hold six tiles with no hole beside a riichi\u2019s, and an opponent\u2019s face-down hand is one row, at every width',async()=>{
+  const p=await open(riichi,1366,650);
+  for(const [width,height] of [[1366,650],[1920,940],[1024,768],[768,1024],[932,430],[844,390],[761,390],[740,360],[568,320],[320,568]]){
+    await p.setViewport({width,height});await p.waitForFunction(width=>innerWidth===width,{},width);
+    // Whole tiles: nothing is left easing, which takes a frame under reduced motion.
+    await p.waitForFunction(()=>!document.getAnimations().some(motion=>motion instanceof CSSTransition));
+    await sixToARow(p,`at ${width}`);
+    const backs=await p.$$eval('.place .held',hands=>hands.map(hand=>({rows:new Set([...hand.children].map(back=>Math.round(back.getBoundingClientRect().top))).size,
+      over:hand.lastElementChild.getBoundingClientRect().right-hand.closest('.seat').getBoundingClientRect().right})));
+    assert.equal(backs.length,3);for(const hand of backs)assert.ok(hand.rows===1&&hand.over<0,`at ${width}: ${JSON.stringify(hand)}`);
+  }
+  assert.deepEqual(p.errors,[]);
+ });
  await check('a phone draws the opponents\u2019 discards as large as six to a row fit, and the modes in one row',async()=>{
   // They were 14 pixels wide on every phone, and 11.5 under 360. The first
   // two screens are narrower than any step but the least, and the last is a
@@ -182,6 +230,7 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
       assert.ok(upright.every(tile=>tile.width>=least),`at ${width} a discard is at least ${least} pixels wide: ${upright[0].width}`);
       assert.ok(seat.row<=seat.inner+.5,`at ${width} no row is wider than its seat: ${seat.row} of ${seat.inner}`);
     }
+    await sixToARow(p,`at ${width}`);
     assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth),0);
     // A ring around a discard is no wider than the room between two of them.
     const rows=await p.$$eval('.place .pool',pools=>pools.map(pool=>({gap:parseFloat(getComputedStyle(pool).columnGap),
@@ -379,6 +428,30 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
     if(at.behind)behind.push(at.name);
    }
    assert.ok(stops>15,`${mode}: ${stops} controls`);assert.deepEqual(behind,[],mode);assert.deepEqual(p.errors,[]);
+  }
+ });
+ await check('the hand\'s keys keep the marked tile on the screen of a zoomed page, and move nothing where the hand is in sight',async()=>{
+  for(const [width,height] of [[320,256],[341,162],[1366,650]]){
+   // Opened as a laptop's page and then zoomed: one opened as narrow is a phone's, which has no keys.
+   const p=await open(start.snapshot,1366,650);await p.setViewport({width,height});
+   // Laid out for it, the settings gone from the page to their sheet too, which a script does a frame after the styles: on a slow machine the first key came between.
+   await p.waitForFunction((width,narrow)=>innerWidth===width&&(getComputedStyle(document.querySelector('.bar')).position==='sticky')===narrow&&Boolean(document.querySelector('dialog #game-preferences'))===narrow
+    &&!document.getAnimations().some(motion=>motion instanceof CSSTransition),{timeout:5000},width,width<600);
+   await p.evaluate(()=>{window.scrollTo(0,0);document.querySelector('.hand').focus({preventScroll:true});});
+   const off=[];
+   for(const key of [...Array(14).fill('ArrowLeft'),...Array(13).fill('ArrowRight'),'2','9']){
+    await p.keyboard.press(key);
+    const at=await p.evaluate(async()=>{
+     // Until the tile has risen: under reduced motion too that takes a frame.
+     do await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))); while(document.querySelector('.hand').getAnimations({subtree:true}).some(motion=>motion instanceof CSSTransition));
+     const el=document.activeElement,box=el.getBoundingClientRect(),bar=document.querySelector('.bar'),roof=getComputedStyle(bar).position==='sticky'?bar.getBoundingClientRect().bottom:0;
+     return {tile:el.dataset.tile,top:box.top,bottom:box.bottom,roof,scrolled:scrollY};
+    });
+    // A tile rises six pixels as it is marked, and may rise off the foot of the screen it was brought to.
+    if(!at.tile||at.top<at.roof-7||at.bottom>height+1)off.push(`${key}: ${JSON.stringify(at)}`);
+    if(width>600)assert.equal(at.scrolled,0,'the page stays where it is');
+   }
+   assert.deepEqual(off,[],`${width}x${height}`);assert.deepEqual(p.errors,[]);
   }
  });
  await check('a call\'s last button stops clear of the foot of a phone\'s screen',async()=>{

@@ -1,9 +1,9 @@
 <script>
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
 
   import { OPPONENT_LABELS, opponentName } from './opponents.js';
   import { playedNetwork } from './trained-network.js';
-  import { calledSet, points, seatAnnouncement } from './ui.js';
+  import { calledSets, points, seatAnnouncement } from './ui.js';
   import { SEAT_NAMES as NAMES } from './tiles.js';
   import Discards from './Discards.svelte';
   import Melds from './Melds.svelte';
@@ -25,10 +25,12 @@
    * same size and with the drawn tile's gap, so that they can be turned over
    * again without anything moving; their names, their hover text and the
    * page itself then hold nothing of what they are. `review` says the seat is
-   * drawn in such a review, where it says no call (below).
+   * drawn in such a review, where it says no call (below). `deal` names the
+   * hand being played, for its first call not to be taken for one of the last
+   * hand's (App).
    */
   let { seat, dealer = false, dora = [], thinking = false, hand = null, position = '', note = '', offered = false,
-    concealed = false, review = false } = $props();
+    concealed = false, review = false, deal = '' } = $props();
 
   // How long a call is said for: long enough to read from across the
   // table, gone well before the next one is made.
@@ -41,9 +43,9 @@
   // the table as it stood at a decision, not as it happened, so it says no
   // call: a word left on a timer would go on claiming a call at the step
   // before it, and its going would move the table under the reader.
-  let called = $state('');
+  let called = $state.raw([]);
   let melds = null;
-  let seated = null;
+  let seated = null, dealt = null;
   // The seat's view is a new object on every event, so this effect runs
   // many times a turn. The timer is held here rather than returned as the
   // effect's teardown, which each of those runs would cancel.
@@ -52,26 +54,26 @@
   $effect(() => {
     const now = seat.melds.map((meld) => meld.kind);
     const person = seat.player;
-    // Nobody remembered in this chair yet, or a different person in it,
-    // is the first look or the next deal, and neither is a call.
-    const was = seated === person ? melds : null;
+    // Nobody remembered in this chair yet, or a different person in it, is a
+    // first look and no call. A new deal starts from no sets: Club may have
+    // called in it before the player's first turn.
+    const was = seated !== person ? null : dealt === deal ? melds : [];
     melds = now;
     seated = person;
-    const word = calledSet(was, now);
-    if (!word || review) return;
-    called = word;
+    dealt = deal;
+    const words = calledSets(was, now);
+    if (!words.length || review) return;
+    // The same call again before the first one's word has gone is said as the
+    // second: a line that reads as it did is not heard.
+    called = untrack(() => (`${called}` === `${words}` ? [...called, ...words] : words));
     clearTimeout(timer);
-    timer = setTimeout(() => { called = ''; }, SAID_FOR);
+    timer = setTimeout(() => { called = []; }, SAID_FOR);
   });
 
   onDestroy(() => clearTimeout(timer));
 
-  let announcement = $derived(seat.riichi ? 'Riichi' : called);
-  // The badge comes and goes with its word, which is for the eye. A screen
-  // reader listens to a live region only once it exists, and JAWS and NVDA
-  // often miss one inserted along with its words, so the same news is said
-  // by a region that is always here, naming the seat it is about.
-  let spoken = $derived(seatAnnouncement(NAMES[seat.seat], seat.riichi, called));
+  // The badge has room for one word, the last.
+  let announcement = $derived(seat.riichi ? 'Riichi' : called.at(-1));
   const shortScore = score => `${score < 0 ? '−' : ''}${(Math.abs(score) / 1000).toFixed(1)}k`;
   // Face-up tiles are a list named for the seat and the player in it, as a
   // screen reader moves from hand to hand: "South's tiles, Right (Club)", and
@@ -100,7 +102,13 @@
       <span class="called" aria-hidden="true">{announcement}</span>
     {/if}
     {#if note}<span class="note">{note}</span>{/if}
-    <span class="visually-hidden" role="status">{spoken}</span>
+    <!-- The badge comes and goes with its word, which is for the eye. A screen
+         reader listens to a live region only once it exists, and JAWS and NVDA
+         often miss one inserted along with its words, so these are always
+         here: one for riichi and one for calls, so that a quad after riichi is
+         heard, and riichi not again as the quad's word goes. -->
+    <span class="visually-hidden" role="status">{seatAnnouncement(NAMES[seat.seat], seat.riichi ? ['Riichi'] : [])}</span>
+    <span class="visually-hidden" role="status">{seatAnnouncement(NAMES[seat.seat], called)}</span>
   </header>
 
   {#if hand}
@@ -119,7 +127,7 @@
       </ul>
     </div>
   {:else}
-    <div class="held" role="img" aria-label="{seat.hand_size} tiles in hand">
+    <div class="held" role="img" aria-label="{seat.hand_size} tile{seat.hand_size === 1 ? '' : 's'} in hand">
       {#each Array(Math.min(seat.hand_size, 14)) as _, index (index)}
         <span class="back"></span>
       {/each}
@@ -240,7 +248,7 @@
   .held {
     display: flex;
     gap: 1px;
-    flex-wrap: wrap;
+    min-width: 0;
   }
 
   .back {
@@ -249,7 +257,8 @@
     border-radius: 2px;
     background: linear-gradient(180deg, var(--rail) 0%, var(--rail-dark) 100%);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
-    flex: none;
+    /* Narrower where the seat is, so that they stay one row. */
+    flex: 0 1 auto;
   }
 
   /* A review's face-up tiles, on a darker rack that sets the hand apart from

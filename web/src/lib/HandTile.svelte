@@ -32,6 +32,7 @@
 
   // The words are heard after the tile's own name.
   let note = $derived(tag ? tag.map(word => TAG_SAID[word] ?? word).join(', ') : '');
+  let counted = $derived(`${remaining} unseen ${tileWords(tile)} ${remaining === 1 ? 'remains' : 'remain'}`);
 </script>
 
 <span class="hand-tile" class:small={size === 'small'} class:tagged={tag !== null} data-hand-drawn={drawn ? 'true' : undefined} role={listed ? 'listitem' : undefined}>
@@ -41,11 +42,8 @@
   <Tile {tile} {size} {handIndex} {onclick} {toggle} {pressed} {disabled} {muted} {selected} {drawn}
     {discardShanten} {safe} {dora} {note} />
   {#if showRemaining && remaining !== null}
-    <span class="copy-count" class:dead={remaining === 0} class:thin={remaining === 1} role="img"
-      title={`${remaining} unseen ${tileWords(tile)} ${remaining === 1 ? 'remains' : 'remain'}`}
-      aria-label={`${remaining} unseen ${tileWords(tile)} ${remaining === 1 ? 'remains' : 'remain'}`}>
-      {remaining}
-    </span>
+    <!-- Its words for a pointer are on what is in it, as a tile's are (Tile). -->
+    <span class="copy-count" class:dead={remaining === 0} class:thin={remaining === 1} role="img" aria-label={counted}><span title={counted}>{remaining}</span></span>
   {/if}
 </span>
 
@@ -95,6 +93,7 @@
     line-height: 1;
     text-align: center;
   }
+  .copy-count > span { display: block; }
   .hand-tile.small { width: calc(var(--tile-width) * 0.62); }
 
   .copy-count.thin {

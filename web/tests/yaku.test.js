@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { tilesFor, noteFor, YAKU_NOTES } from '../src/lib/yaku.js';
+import { tilesFor, litWords, noteFor, YAKU_NOTES } from '../src/lib/yaku.js';
 
 // A yaku the engine can print must have something to say about it, or the
 // result screen offers a person an empty explanation.
@@ -28,6 +28,16 @@ test('a yaku about how the hand was won points at no tiles', () => {
     assert.deepEqual(tilesFor({ name }, hand), [], name);
   }
   assert.ok(noteFor('Riichi').length > 10, 'but it still explains itself');
+});
+
+test('the tiles that make a yaku are named for a player who does not see them lifted', () => {
+  const hand = win(['2m', '3m', '4m', '2m', '3m', '4m', '5p'], '5p', [{ kind: 'pon', tiles: ['1z', '1z', '1z'] }, { kind: 'concealed-kan', tiles: ['7z', '7z', '7z', '7z'] }]);
+  const named = (...places) => litWords(new Set(places), hand);
+  assert.equal(named(...tilesFor({ name: 'Half Flush' }, hand)), 'the whole hand');
+  assert.equal(named('meld:0:0', 'meld:0:1', 'meld:0:2'), 'east wind three times');
+  assert.equal(named('meld:1:0', 'meld:1:1', 'meld:1:2', 'meld:1:3'), 'red dragon four times');
+  assert.equal(named('hand:0', 'hand:1', 'hand:2', 'hand:3', 'hand:4', 'hand:5'), '2 characters twice, 3 characters twice, 4 characters twice');
+  assert.equal(named('hand:0', 'hand:1', 'hand:2', 'won'), '2 characters, 3 characters, 4 characters, 5 circles');
 });
 
 test('an unreadable hand asks for nothing rather than guessing', () => {

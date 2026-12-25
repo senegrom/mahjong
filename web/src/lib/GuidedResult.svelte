@@ -6,7 +6,7 @@
   import TileEntry from './TileEntry.svelte';
   import Tile from './Tile.svelte';
   import Melds from './Melds.svelte';
-  import { tilesFor, noteFor, isCircumstance } from './yaku.js';
+  import { tilesFor, litWords, noteFor, isCircumstance } from './yaku.js';
   import { byMouse, points, signed } from './ui.js';
 
   /** Physical facts consumed by the Rust settlement adapter.
@@ -157,7 +157,7 @@
             </button>
             {#if showing(winner, yaku)}
               <p class="yaku-note" role="status">{noteFor(yaku.name)}
-                {#if shape?.size}<span class="lit">The tiles that make it are lifted above.</span>
+                {#if shape?.size}<span class="lit">The tiles that make it are lifted above<span class="visually-hidden">: {litWords(shape, asking.win)}</span>.</span>
                 {:else if isCircumstance(yaku.name)}<span class="lit">It is about how the hand was won, so no tile makes it.</span>
                 {:else}<span class="lit">Tile attribution is unavailable for this saved result.</span>{/if}
               </p>

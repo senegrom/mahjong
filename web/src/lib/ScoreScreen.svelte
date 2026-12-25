@@ -2,7 +2,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import Tile from './Tile.svelte';
   import Melds from './Melds.svelte';
-  import { tilesFor, noteFor, isCircumstance } from './yaku.js';
+  import { tilesFor, litWords, noteFor, isCircumstance } from './yaku.js';
   import { RESULT_SHEET, byMouse, onePress, paymentWords, points, signed, winValue } from './ui.js';
   import { SEAT_NAMES as NAMES } from './tiles.js';
 
@@ -70,6 +70,10 @@
     onchip = null,
   } = $props();
 
+  // The result is named by its headline, which a screen reader reads as focus
+  // comes to it: how the hand ended.
+  const uid = $props.id();
+
   // What becomes of the riichi bets a draw leaves on the table.
   let betsWords = $derived(`${bets} riichi bet${bets > 1 ? 's' : ''} ${lastHand || finalHand
     ? `go${bets > 1 ? '' : 'es'} to the winner of the game.` : `stay${bets > 1 ? '' : 's'} on the table for the next winner.`}`);
@@ -128,7 +132,8 @@
   // (app.css), and Safari moves the page itself as it turns.
   onMount(() => {
     const media = matchMedia(RESULT_SHEET), upright = matchMedia('(orientation: portrait)');
-    const easing = () => document.getAnimations().some(motion => motion instanceof CSSTransition);
+    // One that has finished stays listed for good where a folded panel hides it: Chrome updates nothing in there.
+    const easing = () => document.getAnimations().some(motion => motion instanceof CSSTransition && motion.playState !== 'finished');
     const turned = async () => {
       // The review of the game lies over all this, and brings the page to a
       // place of its own as it closes (App).
@@ -241,11 +246,11 @@
   <div class="shade" role="presentation" onclickcapture={onePress(stepAside)}></div>
 {/if}
 
-<section class="screen" class:minimized aria-label="how the hand ended" tabindex="-1" bind:this={sheet} use:reveal style:--buttons-high={`${buttonsHigh}px`}>
+<section class="screen" class:minimized aria-labelledby="{uid}-line" tabindex="-1" bind:this={sheet} use:reveal style:--buttons-high={`${buttonsHigh}px`}>
   <header class="result-header">
     <div class="result-title">
       <span class="eyebrow">Hand result</span>
-      <h2>{outcome.line}</h2>
+      <h2 id="{uid}-line">{outcome.line}</h2>
     </div>
     {#if primaryWin}
       <div class="hero-score" role="img" aria-label={`${NAMES[primaryWin.seat]} ${primaryWin.by === 'self-draw' ? 'Tsumo' : 'Ron'}, ${primaryWin.limit ?? `${primaryWin.han} han`}, ${primaryValue}`}>
@@ -289,7 +294,7 @@
             inShape={asking?.win === win && Boolean(shape?.has(`hand:${index}`))} />
         {/each}
         <span class="gap"></span>
-        <span class="winning"><Tile tile={win.winning_tile} size="small" dora={hints && (win.dora_types ?? dora).includes(win.winning_tile)}
+        <span class="winning"><Tile tile={win.winning_tile} size="small" note="the winning tile" dora={hints && (win.dora_types ?? dora).includes(win.winning_tile)}
           inShape={asking?.win === win && Boolean(shape?.has('won'))} /></span>
         {#if win.melds.length}
           <span class="gap"></span>
@@ -329,7 +334,7 @@
               {#if showing(win, yaku)}
                 <p class="yaku-note" id="yaku-note" role="status">
                   {noteFor(yaku.name)}
-                  {#if shape?.size}<span class="lit">The tiles that make it are lifted above.</span>
+                  {#if shape?.size}<span class="lit">The tiles that make it are lifted above<span class="visually-hidden">: {litWords(shape, win)}</span>.</span>
                   {:else if isCircumstance(yaku.name)}<span class="lit">It is about how the hand was won, so no tile makes it.</span>
                   {:else}<span class="lit">Tile attribution is unavailable for this saved result.</span>{/if}
                 </p>

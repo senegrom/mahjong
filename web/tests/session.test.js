@@ -23,6 +23,8 @@ class FakeGame {
     // `lift` by tile; and how often the questions read only when wanted were
     // read.
     this.open = [0, 37]; this.dama = {}; this.decline = 0; this.lift = {};
+    // The tiles a riichi may throw: two, since an only move is not asked.
+    this.tiles = [0, 1];
     this.reads = { reachRenamed: 0, dama: 0, decline: 0, lift: 0 };
   }
   view() { assert.ok(!this.freed); return { phase: 'act', hands_played: 0, seats: [{discards: Array(this.moves).fill('1m'), melds: [], riichi: false}], moves: this.moves, pending: this.pending }; }
@@ -33,7 +35,7 @@ class FakeGame {
    * Move 0 discards; move 37 declares a reach, which plays nothing until a
    * second answer names the tile it discards; a test may open a win (43), a
    * pon (41) or the pass (45). */
-  opponent_mask_mortal() { const mask = new Uint8Array(46); for (const move of this.awaitingTile ? [0] : this.open) mask[move] = 1; return mask; }
+  opponent_mask_mortal() { const mask = new Uint8Array(46); for (const move of this.awaitingTile ? this.tiles : this.open) mask[move] = 1; return mask; }
   opponent_observation_mortal() { return new Float32Array([this.awaitingTile ? 1 : 0]); }
   /** The renamed game's planes, other than the game's own. */
   opponent_observation_mortal_renamed() { this.renamedReads = (this.renamedReads ?? 0) + 1; assert.ok(!this.freed); return new Float32Array([this.awaitingTile ? 11 : 10]); }
@@ -41,7 +43,7 @@ class FakeGame {
    * reads as the pending reach does once its riichi is played. */
   opponent_observation_after_reach() { assert.ok(!this.freed); return new Float32Array([1]); }
   opponent_observation_after_reach_renamed() { this.reads.reachRenamed++; assert.ok(!this.freed); return new Float32Array([11]); }
-  opponent_mask_after_reach() { assert.ok(!this.freed); const mask = new Uint8Array(46); mask[0] = 1; return mask; }
+  opponent_mask_after_reach() { assert.ok(!this.freed); const mask = new Uint8Array(46); for (const move of this.tiles) mask[move] = 1; return mask; }
   opponent_all_last_dama() { this.reads.dama++; assert.ok(!this.freed); return Uint8Array.from({ length: 34 }, (_, tile) => this.dama[tile] ?? 0); }
   opponent_all_last_decline() { this.reads.decline++; assert.ok(!this.freed); return this.decline; }
   opponent_all_last_lift() { this.reads.lift++; assert.ok(!this.freed); return Uint8Array.from({ length: 34 }, (_, tile) => this.lift[tile] ?? 0); }
@@ -288,7 +290,7 @@ test('a declared reach is answered twice and replays without asking again', asyn
 test('a Trained opponent that hesitates is asked the renamed game too, with its moves renamed, and plays the mean', async () => {
   // Move 0 (1m) at 0.6 and the reach at 0.4: hesitant. The renamed game,
   // where 1m is called 1p (move 9), puts 0.2 on it and 0.8 on the reach, and
-  // the mean declares. The tile the reach then throws is its only move.
+  // the mean declares. It is sure of the tile the reach then throws.
   const asked = [], plain = { action: 0, weights: weightsOf({ 0: 0.6, 37: 0.4 }) }, renamed = { action: 37, weights: weightsOf({ 9: 0.2, 37: 0.8 }) };
   const match = new MatchSession(FakeGame, 1, 'neural', { ai: async (planes, mask, signal) => {
     asked.push({ planes: Array.from(planes), mask: Array.from(mask), signal });
@@ -298,11 +300,24 @@ test('a Trained opponent that hesitates is asked the renamed game too, with its 
     assert.equal(await match.run(), true, match.failure);
     const reachMask = Array.from(match.engine.opponent_mask_mortal(), (_, move) => Number([0, 37].includes(move)));
     assert.deepEqual(asked.map(({ planes, mask }) => ({ planes, mask })), [
-      { planes: [0], mask: reachMask }, { planes: [10], mask: swapMoves(reachMask) }, { planes: [1], mask: Array.from(weightsOf({ 0: 1 })) }]);
+      { planes: [0], mask: reachMask }, { planes: [10], mask: swapMoves(reachMask) }, { planes: [1], mask: Array.from(weightsOf({ 0: 1, 1: 1 })) }]);
     assert.ok(asked.every(({ signal }) => signal === match.abort.signal));
     assert.equal(average(plain.weights, renamed.weights, reachMask).action, 37);
     assert.deepEqual(match.commands, [{ type: 'opponent', action: 37 }, { type: 'opponent', action: 0 }]);
   } finally { match.dispose(); }
+});
+
+test('a Trained opponent plays an only move without the network: a tile drawn in riichi, a riichi\'s one tile', async () => {
+  const asked = [], ai = async (planes, mask) => { asked.push(Array.from(planes)); return sure(mask[37] ? 37 : 0); };
+  class Drawn extends FakeGame { constructor(...deal) { super(...deal); this.open = [0]; } }
+  class OneTile extends FakeGame { constructor(...deal) { super(...deal); this.tiles = [0]; } }
+  for (const [Engine, moves, questions] of [[Drawn, played(0), []], [OneTile, played(37, 0), [[0]]]]) {
+    const match = new MatchSession(Engine, 1, 'neural', { ai });
+    try {
+      assert.equal(await match.run(), true, match.failure);
+      assert.deepEqual([match.commands, asked.splice(0)], [moves, questions], Engine.name);
+    } finally { match.dispose(); }
+  }
 });
 
 test('a sure Trained opponent is asked once, and one closed while it was asked reads no renamed game from a freed engine', async () => {
@@ -428,7 +443,7 @@ test('a save stopped between a riichi and its tile restores, and asks only the t
     // The codes would throw the tile undeclared, were they asked.
     restored.engine.dama = { 0: DAMA.KEEPS_FIRST };
     assert.equal(await restored.run(), true, restored.failure);
-    assert.deepEqual(asked, [{ planes: [1], mask: Array.from(weightsOf({ 0: 1 })) }]);
+    assert.deepEqual(asked, [{ planes: [1], mask: Array.from(weightsOf({ 0: 1, 1: 1 })) }]);
     assert.deepEqual(restored.engine.reads, { reachRenamed: 0, dama: 0, decline: 0, lift: 0 });
     assert.deepEqual(restored.commands, played(37, 0));
     assert.deepEqual([restored.engine.declared, restored.engine.applied], [1, 1]);

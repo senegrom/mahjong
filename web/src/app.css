@@ -62,6 +62,13 @@
   box-sizing: border-box;
 }
 
+/* An iPhone held sideways else enlarges the words of its wide blocks, up to
+   1.7 times, beside others it leaves as they are. */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 html,
 body {
   margin: 0;
@@ -140,7 +147,7 @@ select {
    chevron has the theme's colour. */
 @media (forced-colors: active) {
   select { appearance: auto; background-image: none !important; }
-  .tile, .back, .stick, .swatch { forced-color-adjust: none; }
+  .tile, .back, .stick, .swatch, .winning { forced-color-adjust: none; }
   :is([aria-pressed='true'], [aria-current='step']):not(.tile, :focus-visible) { outline: 3px solid Highlight; outline-offset: -3px; }
 }
 
