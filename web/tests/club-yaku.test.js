@@ -92,6 +92,13 @@ test('no set with a 1 or a 9 is called on the way to All Simples', () => {
   assert.equal(club(throws(south('23p456m34s66s567p8m'), 0, '4p')), 'chii 2p');
 });
 
+test('a call that leaves a wait it wins on is taken, whatever the yaku', () => {
+  // A 9 bars All Simples, but all in circles the hand wins on the 2 and the 5.
+  assert.equal(club(table('22p34p678p78p3s', { sets: ['chii 4p'], thrown: '9p' })), 'chii 7p');
+  // The same shape in two suits has no yaku.
+  assert.equal(club(table('22p34p678s78p3s', { sets: ['chii 4p'], thrown: '9p' })), 'pass');
+});
+
 /** A match against three Club players, the player throwing what it drew, or
  * its first legal tile, and passing every call. */
 function played(options, seed, turns, preset = 'club') {

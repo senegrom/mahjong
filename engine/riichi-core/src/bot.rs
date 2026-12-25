@@ -192,7 +192,13 @@ impl Bot {
             };
             // Only call if it brings the hand closer and the hand can still
             // be declared once it is open.
-            if after < best_shanten && self.open_hand_has_a_future(hand, seat, tile, call) {
+            if after < best_shanten
+                && (self.open_hand_has_a_future(hand, seat, tile, call)
+                    || (self.style.minds_yaku
+                        && !player.is_concealed()
+                        && after == shanten::TENPAI
+                        && waits_to_win_after(hand, seat, *call)))
+            {
                 best_shanten = after;
                 best = *call;
             }
@@ -519,6 +525,28 @@ fn winning_width(hand: &Hand, player: &Player, left: &TileSet, unseen: &TileSet)
         })
         .map(|(tile, _)| unseen.count(tile) as u32)
         .sum()
+}
+
+/// Whether some discard after this call leaves a wait the hand wins on, by
+/// whatever yaku the scorer finds in it, such as a hand of one suit. It is
+/// asked of an open hand only: a closed one can still declare riichi, and was
+/// no better for such a call, 81 points a hand, give or take 340, over 315
+/// hands played both ways.
+fn waits_to_win_after(hand: &Hand, seat: Wind, call: Call) -> bool {
+    let mut called = hand.clone();
+    // A kan is followed by a tile nobody has seen yet, so it is not tried.
+    if call == Call::Kan || called.resolve_calls(&[(seat, call)]).is_err() {
+        return false;
+    }
+    let player = &called.players[seat.index()];
+    let unseen = called.unseen_by(seat);
+    let discards = called.legal_actions();
+    discards.iter().filter_map(discarded_tile).any(|tile| {
+        let mut left = player.hand;
+        left.remove(tile)
+            && shanten::shanten(&left, player.melds.len()) == shanten::TENPAI
+            && winning_width(&called, player, &left, &unseen) > 0
+    })
 }
 
 /// How far the hand is from complete once the player has called `tile` for a
