@@ -160,10 +160,10 @@ selector remains available; **Edit opponents** reopens a custom setup.
 
 The dialog says in one line that opponents keep their type as the seat winds
 change. How each type plays is its option's title, shown as a tooltip:
-Beginner plays simply, Club uses tile efficiency and defence and keeps an opened
-hand to a yaku it can win with, and Trained plays
+Beginner plays simply, Club uses tile efficiency and defence, and Trained plays
 the network picked under **Trained network** in the settings, all Trained
-players sharing one loaded model. While the trained network cannot be had and
+players sharing one loaded model. Club also plays an opened hand for a yaku it
+can win with. While the trained network cannot be had and
 no Trained player sits at the table, Trained cannot be picked, and the dialog
 says "The trained network is not available right now."
 
