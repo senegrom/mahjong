@@ -453,6 +453,16 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
    assert.deepEqual(p.errors,[]);
   }
  });
+ await check('in high contrast the result\'s buttons still cover what scrolls beneath them',async()=>{
+  for(const [width,height] of [[390,844],[683,384]]){
+   const p=await open(result,width,height);await p.waitForSelector('.screen .buttons');
+   const client=await p.createCDPSession();await client.send('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'},{name:'prefers-reduced-motion',value:'reduce'}]});
+   await p.waitForFunction(()=>matchMedia('(forced-colors: active)').matches&&!document.getAnimations().some(motion=>motion instanceof CSSTransition));
+   const row=await p.$eval('.screen .buttons',el=>[getComputedStyle(el).position,getComputedStyle(el).backgroundColor]);
+   assert.equal(row[0],'sticky');assert.doesNotMatch(row[1],/transparent|, 0\)$/,`the row has a ground at ${width}x${height}`);
+   assert.deepEqual(p.errors,[]);
+  }
+ });
  await check('in high contrast a tile keeps its own colours, and the mode in use is outlined, and in the game\'s review the decision on show',async()=>{
   const forced=async p=>{const client=await p.createCDPSession();await client.send('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'},{name:'prefers-reduced-motion',value:'reduce'}]});
    await p.waitForFunction(()=>matchMedia('(forced-colors: active)').matches);};

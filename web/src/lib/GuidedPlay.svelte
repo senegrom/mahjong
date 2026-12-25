@@ -277,8 +277,8 @@
   onDestroy(() => { closed = true; adviser.cancel(); loadedStore?.close(); });
 </script>
 
-<section class="guided-play" use:wheelMovesPage aria-label="Agent guided physical game">
-  <header class="guided-heading"><h2>Agent guided physical game</h2><div class="buttons"><button onclick={undo} disabled={blocked || !game.past.length}>Undo last step</button><button onclick={restart} disabled={!loaded || Boolean(conflict)}>New guided game</button></div></header>
+<section class="guided-play" use:wheelMovesPage aria-label="Guided physical game">
+  <header class="guided-heading"><h2>Guided physical game</h2><div class="buttons"><button onclick={undo} disabled={blocked || !game.past.length}>Undo last step</button><button onclick={restart} disabled={!loaded || Boolean(conflict)}>New guided game</button></div></header>
   {#if !loaded}<p role="status">Loading your guided game…</p>{/if}
   {#if conflict}<p role="alert">{conflict} <button onclick={load}>Reload saved game</button></p>{/if}
   {#if unreadable}<p role="alert">The saved guided game could not be read: it is damaged, or was saved by an earlier version of this site. It has been preserved. Choose New guided game to replace it.</p>{/if}
@@ -310,9 +310,9 @@
           <label>Your points<input aria-label="Your points" type="number" step="100" bind:value={() => mine.score, value => edit(s => { s.position.players[s.position.seat].score = value ?? null; })} /></label>
           {#each position.players as player, i (i)}{#if i !== position.seat}<label>{WINDS[i]} points<input type="number" step="100" bind:value={() => player.score, value => edit(s => { s.position.players[i].score = value ?? null; })} /></label>{/if}{/each}
         </div>
-        <details><summary>Round and sticks</summary><div class="fields">
+        <details><summary>Round and riichi bets</summary><div class="fields">
           <label>Round wind<select value={position.round} onchange={e => edit(s => { s.position.round = Number(e.currentTarget.value); })}>{#each WINDS as wind, index (wind)}<option value={index}>{wind}</option>{/each}</select></label>
-          {#each [['kyoku', 'Hand number', 1, 4], ['counters', 'Honba', 0, 100], ['riichi_sticks', 'Riichi sticks', 0, 100]] as [key, label, min, max] (key)}<label>{label}<input type="number" {min} {max} bind:value={() => position[key], value => edit(s => { s.position[key] = value ?? null; })} /></label>{/each}
+          {#each [['kyoku', 'Hand number', 1, 4], ['counters', 'Honba', 0, 100], ['riichi_sticks', 'Riichi bets', 0, 100]] as [key, label, min, max] (key)}<label>{label}<input type="number" {min} {max} bind:value={() => position[key], value => edit(s => { s.position[key] = value ?? null; })} /></label>{/each}
         </div></details>
         <button class="primary" onclick={press => step({ type: 'setup' }, press)}>Next · starting tiles</button>
       {:else if state.stage === 'hand'}
@@ -368,9 +368,9 @@
             ondraft={draft => edit(s => { s.draft = draft; })} />{/key}
         {:else}
           <p>This hand is not scored automatically.</p>
-        <p>Settle at the physical table, then enter the points, sticks and honba.</p>
+        <p>Settle at the physical table, then enter the points, riichi bets and honba.</p>
         <div class="fields">{#each position.players as player, i (i)}<label>{WINDS[i]} points<input aria-label={`${WINDS[i]} settled points`} type="number" step="100" bind:value={() => player.score, value => edit(s => { s.position.players[i].score = value ?? null; })} /></label>{/each}
-          <label>Riichi sticks remaining<input aria-label="Riichi sticks remaining" type="number" min="0" max="100" bind:value={() => position.riichi_sticks, value => edit(s => { s.position.riichi_sticks = value ?? null; })} /></label>
+          <label>Riichi bets remaining<input aria-label="Riichi bets remaining" type="number" min="0" max="100" bind:value={() => position.riichi_sticks, value => edit(s => { s.position.riichi_sticks = value ?? null; })} /></label>
           <label>Honba next hand<input aria-label="Honba next hand" type="number" min="0" max="100" bind:value={() => position.counters, value => edit(s => { s.position.counters = value ?? null; })} /></label>
         </div><div class="buttons"><button class="primary" onclick={press => step({ type: 'next-hand', repeat: false }, press)}>{endsGame(position, false) ? 'Final standings' : 'Next hand'} · dealer moves</button><button onclick={press => step({ type: 'next-hand', repeat: true }, press)}>Next hand · dealer repeats</button>
             {#if !endsGame(position, false)}<button onclick={press => step({ type: 'next-hand', repeat: false, end: true }, press)}>End the game here</button>{/if}</div>

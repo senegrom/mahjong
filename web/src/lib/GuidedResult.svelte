@@ -140,7 +140,7 @@
     <h4 class="answer" bind:this={answer}>{gameState.settlement ? 'Points applied' : 'Settlement preview'}</h4>
     {#each result.winners as winner (winner.seat)}
       <article aria-label={`${WINDS[winner.seat]} scored hand`}>
-        <h4>{WINDS[winner.seat]} · {winner.limit ?? `${winner.han} han · ${winner.fu} fu`}</h4>
+        <h4>{WINDS[winner.seat]} · {winner.limit ?? `${winner.han} han · ${winner.fu} minipoints`}</h4>
         <div class="tiles">{#each winner.hand as tile, i (i)}<Tile {tile} size="tiny"
           inShape={asking?.seat === winner.seat && Boolean(shape?.has(`hand:${i}`))} />{/each}</div>
         <Melds melds={viewMelds(p.players[winner.seat])} size="tiny"
@@ -164,19 +164,19 @@
             {/if}
           </li>
         {/each}</ul>
-        <p>Dora: {winner.dora} han · Ura-dora: {winner.ura_dora} han · Total: {winner.han} han</p>
+        <p>Dora: {winner.dora} han · Ura-dora: {winner.ura_dora} han · Total: {winner.limit === 'yakuman' ? 'yakuman' : `${winner.han} han`}</p>
         {#if winner.limit === 'yakuman'}<p>Dora do not increase this yakuman payment.</p>{/if}
         <div class="tiles" role="group" aria-label={`${WINDS[winner.seat]} dora indicators`}><span>Dora indicators</span>{#each winner.indicators as tile, i (i)}<Tile {tile} size="tiny" />{/each}</div>
         {#if winner.ura_indicators.length}<div class="tiles" role="group" aria-label={`${WINDS[winner.seat]} ura-dora indicators`}><span>Ura-dora indicators</span>{#each winner.ura_indicators as tile, i (i)}<Tile {tile} size="tiny" />{/each}</div>{/if}
-        {#if winner.fu_detail.length}<details><summary>Fu calculation · {winner.fu} fu</summary><ul>{#each winner.fu_detail as [reason, fu], i (i)}<li>{fuWords(reason)}: {fu}</li>{/each}</ul></details>{/if}
+        {#if winner.fu_detail.length}<details><summary>Minipoints · {winner.fu}</summary><ul>{#each winner.fu_detail as [reason, fu], i (i)}<li>{fuWords(reason)}: {fu}</li>{/each}</ul></details>{/if}
       </article>
     {/each}
     {#if draw}<p>Tenpai: {result.tenpai.length ? result.tenpai.map(i => WINDS[i]).join(', ') : 'none'}.</p>{/if}
     <div class="ledger"><table aria-label="Guided score changes"><thead><tr><th>Seat</th><th>Settlement</th>{#if gameState.opening}<th>Whole hand</th>{/if}<th>New score</th></tr></thead><tbody>
       {#each WINDS as wind, i (wind)}<tr><th>{wind}</th><td>{signed(result.deltas[i])}</td>{#if gameState.opening}<td>{signed(result.after[i] - gameState.opening[i])}</td>{/if}<td>{points(result.after[i])}</td></tr>{/each}
     </tbody></table></div>
-    <p>{draw ? '' : 'Settlement includes honba and the riichi pot. '}Riichi bets were deducted when declared; whole-hand changes include those earlier deductions.</p>
-    <p>Riichi sticks: {result.sticks_before} → {result.sticks_after}. {#if last}The game ends.{:else}Dealer {result.repeat ? 'repeats' : 'moves'}; next hand has {result.next_counters} honba.{/if}</p>
+    <p>{draw ? 'Riichi bets' : 'Settlement includes honba and the riichi bets. The bets'} were deducted when declared; whole-hand changes include those earlier deductions.</p>
+    <p>Riichi bets: {result.sticks_before} → {result.sticks_after}. {#if last}The game ends.{:else}Dealer {result.repeat ? 'repeats' : 'moves'}; next hand has {result.next_counters} honba.{/if}</p>
     {#if result.refunded_riichi != null}<p>{WINDS[result.refunded_riichi]}’s 1,000-point declaration bet is refunded because the declaration discard was won on.</p>{/if}
     <!-- Each takes its button from the page, so the click goes with it for
          focus to be handed on (GuidedPlay). -->

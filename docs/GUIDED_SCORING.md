@@ -29,10 +29,10 @@ For an exhaustive draw, select each tenpai declaration and reveal any unknown
 hand being declared tenpai. Riichi players must show a valid waiting hand.
 Non-riichi players may declare noten. The Rust engine applies the noten split.
 
-**Calculate hand settlement** previews the yaku, han, fu calculation, limit and
+**Calculate hand settlement** previews the yaku, han, minipoints, limit and
 four-seat ledger without changing any balance. **Apply settlement** recomputes
 and applies it once. The result determines dealer continuation, next honba and
-remaining riichi sticks. You cannot advance an unpaid scored hand or override
+remaining riichi bets. You cannot advance an unpaid scored hand or override
 its dealer continuation.
 
 Once the deal passes on from South 4, or **End the game here** is pressed
@@ -40,12 +40,12 @@ beside an earlier **Next hand**, the next step is the final standings. The
 engine works them out as it does for a game played here (`physical_standings`,
 by `Table::final_scores`): the bonus of each place, shared on a tie, and the
 bets left on the table to the winner (EMA 3.7 and 3.7.1). They are not saved:
-the game keeps its last hand's points and sticks, and shows them again from
+the game keeps its last hand's points and bets, and shows them again from
 those.
 
 ## Accounting and persistence
 
-The settlement column includes win/draw transfers, honba, awarded riichi sticks,
+The settlement column includes win/draw transfers, honba, awarded riichi bets,
 and any refund for ron on a riichi declaration discard. The whole-hand column
 also includes the riichi bets deducted earlier in the hand. This distinction
 prevents an own riichi bet from appearing as an extra 1,000-point profit.
@@ -84,7 +84,7 @@ Older finished saves remain explicitly manual and are never retrospectively
 paid. **Other hand end** remains an explicitly labelled manual path for referee
 adjudications, penalties and results outside normal win/exhaustive settlement.
 It does not pretend to compute yaku or transfers. It asks for each seat's
-points, the riichi sticks remaining and the **Honba next hand**, filled with
+points, the riichi bets remaining and the **Honba next hand**, filled with
 the count on the table, which a chombo leaves as it was and a draw raises by
 one: the next hand has what was entered, whether the dealer moves or repeats.
 
@@ -95,7 +95,7 @@ to add the engine's formatting, lints and tests.
 
 `guided-settlement-state.test.js` isolates the bookkeeping boundary with a mock
 scorer. `guided-settlement.test.js` uses real WASM for ron, dealer/nondealer
-tsumo, fu exceptions, dora/ura, no-yaku and furiten rejection, declaration-bet
+tsumo, minipoint exceptions, dora/ura, no-yaku and furiten rejection, declaration-bet
 refunds, multi-ron, first-turn yaku, chankan, rinshan, responsibility payments,
 and every exhaustive-draw split. The production guided browser checks cover
 preview/apply, reload, undo, next hand and narrow-screen ura display with hints

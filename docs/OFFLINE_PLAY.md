@@ -269,9 +269,9 @@ page loads again in the mode it was in. The files of the version it replaces go
 with that version's worker, so the waiting version counts the site's windows
 and refuses while another is open, a tab or the installed app beside a tab: the
 page then says **Close the other Mahjong windows first.** over whatever is on
-the screen, as it asked: on a phone a result's sheet covers the page, not the
-bar. Closing every window brings the new version too, the next time one is
-opened.
+the screen, as it asked. Closing every window brings the new version too, the
+next time one is opened. On a phone a hand's result shades the bar with the
+page, and is put aside before **Update** can be pressed.
 
 When Trained AI was ever requested, the update's runtime and network are saved
 while you play, and the update is offered only once they are, or could not be,

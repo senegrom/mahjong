@@ -127,6 +127,12 @@ select {
   :where(main) :where(button, select, input, textarea, summary, [tabindex]) { scroll-margin-top: 64px; }
 }
 
+/* The same at the foot of a phone's screen while the result's chip lies over
+   it (App): a control that focus brings into view stops above it. */
+@media (max-width: 760.98px) {
+  :where(main.chip) :where(button, select, input, textarea, summary, [tabindex]):not(.result-chip) { scroll-margin-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+}
+
 /* Windows' high contrast draws no background and no shadow of the page's: a
    white dragon, which is all frame, was nothing at all, a tile had no ring or
    edge, and of the modes and the lists, and the decisions of the game's

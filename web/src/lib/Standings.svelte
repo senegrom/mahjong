@@ -1,6 +1,6 @@
 <script>
   import { tick, untrack } from 'svelte';
-  import { placeLabel, points, signed } from './ui.js';
+  import { onePress, placeLabel, points, signed } from './ui.js';
   import { SEAT_NAMES as NAMES } from './tiles.js';
   /**
    * Where everybody finished. A game is played for placement rather than
@@ -88,9 +88,9 @@
   </table>
 
   <div class="buttons" bind:this={buttons}>
-    <button class="primary" disabled={blocked} onclick={onagain}>{again}</button>
-    {#if onreview}<button class="quiet" data-review-game disabled={blocked} onclick={() => done(onreview())}>Review whole game</button>{/if}
-    {#if onsave}<button class="quiet" data-save-game disabled={blocked} onclick={() => done(onsave())} title="Every hand of this game from East 1 as one mjai event log, which replayers and other riichi programs read">Save whole game</button>{/if}
+    <button class="primary" disabled={blocked} onclick={onePress(onagain)}>{again}</button>
+    {#if onreview}<button class="quiet" data-review-game disabled={blocked} onclick={onePress(() => done(onreview()))}>Review whole game</button>{/if}
+    {#if onsave}<button class="quiet" data-save-game disabled={blocked} onclick={onePress(() => done(onsave()))} title="Every hand of this game from East 1 as one mjai event log, which replayers and other riichi programs read">Save whole game</button>{/if}
     <!-- Why a press on these buttons could not be done, said where the
          player pressed one. A screen reader hears a status line only once it
          knows it, so the line waits here, empty and out of sight, from the
@@ -121,13 +121,11 @@
     font-weight: 600;
   }
 
-  /* The heading takes focus as the game ends, and a press by keyboard, the
-     only press that moves the page to it, scrolls to it with as little
-     movement as will show it and the focus ring drawn just outside it (App).
-     So it lands a ring's width and a little from the edge of the screen,
-     below the game's bar where that stays at the top of the screen
-     (AppSettings), and on a phone clear of the result's chip at the foot of
-     the screen (ScoreScreen). */
+  /* The heading takes focus as the game ends, and the page goes to it (App,
+     AgentWatch). It lands a ring's width and a little from the edge of the
+     screen, for the focus ring drawn just outside it, below the game's bar
+     where that stays at the top of the screen (AppSettings), and on a phone
+     clear of the result's chip at the foot of the screen (ScoreScreen). */
   h2:focus { outline: none; }
   h2:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
   h2 { scroll-margin: 8px 0; }

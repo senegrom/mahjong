@@ -64,7 +64,7 @@ export function parsePhysical(text) {
  * live wall's also depends on the kans, which the engine says itself. */
 export function missingNumber(position) {
   const fields = [['wall', 'live wall count', 0, 70], ['kyoku', 'hand number', 1, 4], ['counters', 'honba count', 0, 100],
-    ['riichi_sticks', 'riichi sticks', 0, 100]];
+    ['riichi_sticks', 'riichi bets', 0, 100]];
   for (const [key, name, least, most] of fields) {
     const value = position?.[key];
     if (!Number.isInteger(value)) return `Enter the ${name}`;

@@ -205,13 +205,25 @@ offered when an agent fails, deals the same table again with Club in every
 Trained seat. Assignments follow players when seat winds rotate. Pause to inspect
 weights or use Auto play at the chosen pace. The pause-at-hand-end option waits
 for the watcher to deal the next hand; disabling it permits automatic continuation.
+One line under the controls says that the game is paused before the followed
+agent's next choice, that the agents are thinking, or that a hand is over and
+Auto play waits. The three others stand on the sides they are called by, Left,
+Opposite and Right, and where the followed agent answers a discard, or a kan
+that may be robbed, the tile and whose it is are named over the weights.
 
-**Play this choice** applies the displayed decision. Choosing another legal
+**Play this choice** applies the displayed decision. It keeps a keyboard's
+focus while the agents think, so that Enter plays on, one move a press;
+**Start watching**, a move chosen by hand, **Retry agent**, the result's **Next
+hand** and **Play again** hand focus on to it, and the page goes with it. A
+hand's result takes focus as it comes, unless Auto play is about to deal over
+it. Choosing another legal
 move asks for confirmation, pauses autoplay, and applies only that original
 decision. A press on a tile of the hand throws it, and on the ringed one makes
 the agent's own move, its riichi too: the question names the move. Cancelling
-leaves the position unchanged. Leaving Watch cancels its outstanding work.
-Watched games start fresh and do not replace regular saves. Hints and markings
+leaves the position unchanged. Watched games start fresh and do not replace
+regular saves, nor are they saved themselves: leaving Watch, or starting a new
+watched game, ends the one on the table, and asks first once something of it has
+been played ("End this watched game?"). Hints and markings
 apply here too; blue marks the recommendation and combines with dora,
 readiness, and safety markings. Once a hand has ended, the watched game can be
 saved as one mjai log from East 1, as in Play; the hand being played is left
@@ -230,7 +242,7 @@ and five where it does not, as on a phone: each suit as 1 to 5 over 6 to 9,
 then the winds and the dragons. A panel or a palette stays open or folded as
 you leave it.
 
-Set the current round, scores, sticks, wall count, dora indicators, melds, and
+Set the current round, scores, riichi bets, wall count, dora indicators, melds, and
 discards. Scores are after paid riichi declarations. Discard order starts at
 zero across the whole table; retain claimed discards and mark their claim. For
 chii enter the lowest tile and Left as the source. Concealed kan uses Self.

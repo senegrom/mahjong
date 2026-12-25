@@ -268,7 +268,7 @@ test('a draft is asked for each number it lacks or holds out of range, in a sent
   assert.equal(said(p => { p.counters = null; }), 'Enter the honba count');
   assert.equal(said(p => { p.counters = 1.5; }), 'Enter the honba count');
   assert.equal(said(p => { p.counters = -1; }), 'The honba count must be 0 to 100');
-  assert.equal(said(p => { p.riichi_sticks = 101; }), 'The riichi sticks must be 0 to 100');
+  assert.equal(said(p => { p.riichi_sticks = 101; }), 'The riichi bets must be 0 to 100');
   assert.equal(said(p => { p.kyoku = 0; }), 'The hand number must be 1 to 4');
   assert.equal(said(p => { p.wall = -1; }), 'The live wall count must be 0 to 70');
   assert.equal(said(p => { p.wall = null; }), 'Enter the live wall count');

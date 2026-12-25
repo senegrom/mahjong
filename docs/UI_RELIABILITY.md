@@ -220,6 +220,9 @@ between hands.
   - the hand review's two lines, that Trained AI is reviewing and that Club
     reviews in its place, which wait in the review until it has been drawn,
     and a tenth of a second more;
+  - Agent watch's line under its controls, which says that the game is paused
+    before the followed agent's next choice, that the agents are thinking or
+    that Auto play waits, and is there from the moment a game starts;
   - the line that says which decisions the game's review now steps through,
     under the filter at the top of its list, which comes into the page with
     the filter's buttons, speaks only when one is pressed, and goes quiet
@@ -237,9 +240,9 @@ between hands.
   loading, a yaku's explanation on a hand's result, the game review's
   headline and its step bar's line, which says the step, the table and both
   moves in one line as the step changes, or that Trained AI's move is hidden,
-  and again as the player reveals it, both with the review, and the status
-  lines of Agent watch (its file note among them), the guided physical game
-  and physical agent play.
+  and again as the player reveals it, both with the review, Agent watch's
+  file note, and the status lines of the guided physical game and physical
+  agent play.
 
 ## Verification
 
@@ -267,12 +270,15 @@ acquiring the lock later. A window that finds the lock taken says that another
 window is playing the match, since reloading is no help until its move is done,
 which may be the network's whole download. Other windows stop accepting moves
 when storage changes and offer **Reload latest match**, in an alert at the top
-of the page. Where the player is says it too, since that alert lies above the
+of the page, in Play alone: the other modes go on without its match, and a
+reload would end a watched game. Where the player is says it too, since that alert lies above the
 screen from a result at desktop width and under the result's sheet on a phone:
 the turn's prompt while a hand is played, and at a hand's result or the final
 standings the line after their buttons, which cannot be pressed there any more
 ("Reload the latest match to continue here.", or, while the other window's move
-is still under way, "Another window is playing this match."). A button there
+is still under way, "Another window is playing this match."). Only the result's
+**View table** can, which on a phone puts the sheet aside from over the alert,
+and goes on to its **Reload latest match**. A button there
 that had focus hands it on to that line, which a screen reader then reads,
 rather than letting it fall to the page as the button is disabled. Nothing is
 saved by `pagehide`; successful commands were already saved in their
