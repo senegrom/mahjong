@@ -164,7 +164,9 @@ with `IncompleteGamesError` rather than read provisional scores as final
 results. The default budget is 4,000 steps (`--max-steps` in the arena and
 duels); a game that finishes on the last permitted step counts. The
 heuristic benchmark seats the network as one fixed player against three
-native bots whose actions and claims the arena settles itself; if a
+native bots, the engine's yardstick (`Style::yardstick`: the page's Club as it
+played until 24 December 2026, which these documents call Club), whose actions
+and claims the arena settles itself; if a
 `riichi_py` build ever hands one of their decisions to Python,
 `evaluate_games` stops and asks for a rebuild.
 

@@ -98,6 +98,9 @@ initial seed, original opponent mode, a validated sequence of legal commands,
 and the final visible state. Neural action choices are recorded too. Reloading
 replays these exact choices on the rules engine; it does not ask the network to
 choose the past moves again. A pending opponent turn resumes after restoration.
+Beginner's and Club's moves are not recorded: they are made again from the seed,
+by those players as they were when the match was dealt, which the save's format
+says ([UI.md](UI.md#final-hand-review-and-saves)).
 
 Replay is deliberately fail-closed: malformed records, illegal actions and an
 engine version producing a different state are rejected without overwriting the
@@ -106,7 +109,8 @@ failure leaves play available and displays a warning. A new match takes its
 identity only inside its first real save, so missing storage, Web Locks or
 `crypto.randomUUID` never stop unsaved play. This is local restoration,
 not cloud sync or an offline-installation feature. Clearing website data removes
-the saved match. A future change to engine rules may require a save migration.
+the saved match. A future change to engine rules may require a save migration,
+and one to how Beginner or Club plays requires a new format.
 
 Preferences (opponent strength, hints, discard confirmation, shortcuts, and the
 game review's filter and its two hiding settings) are stored separately. A
