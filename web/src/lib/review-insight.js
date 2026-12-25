@@ -12,6 +12,7 @@
  * change that is true but not the reason is said with what it really
  * changed. Nothing here asks the network: `ask(positions, signal)` answers
  * each position with Trained AI's weights, `{ moves: [{ kind, tile, weight }] }`,
+ * a riichi with the tile it `throws` where that is known (judge),
  * or with why the engine refused it, `{ refused }`, marked `ruled` where one
  * of the last hand's rules, not the weights, would decide Trained AI's move
  * there, and `facts(position)` is review_facts. The page asks the policy
@@ -23,7 +24,7 @@
  * back are left alone, and the scores and the hand of the game are kept to
  * what the hands played can have given; a choice Trained AI made by more than
  * e^7 to one is not searched, since no small change moves it; and pairs of
- * changes are tried only when no single change flips the choice.
+ * changes are tried only when no single change asked flips the choice.
  */
 import { sameMove } from './action-weights.js';
 import { TILE_TYPES, WINDS, tileWords } from './tiles.js';
@@ -54,6 +55,8 @@ export const PASS = 8;
  * far within the bound, and a table that replayed differently moves its
  * weights far beyond it. */
 const SAME_WEIGHT = WEIGHT_BOUND;
+/** The points up or down the search asks about before any halving. */
+const SCORE_STEPS = [-16000, -8000, 8000, 16000];
 /** The single changes nearest to flipping it that are paired, two at a time. */
 const PAIRED = 8;
 /** The most tables a search asks after its single changes: every pair of the
@@ -73,7 +76,7 @@ const nth = index => ORDINALS[index] ?? `${index + 1}th`;
 const COUNT = ['no', 'one', 'two', 'three', 'four'];
 const points = value => Math.round(value).toLocaleString('en');
 const capital = text => `${text[0].toUpperCase()}${text.slice(1)}`;
-const lower = text => `${text[0].toLowerCase()}${text.slice(1)}`;
+const lower = text => (text.startsWith('Trained AI') ? text : `${text[0].toLowerCase()}${text.slice(1)}`);
 const sentence = text => text.replace(/\.$/, '');
 const list = (items, and = 'and') => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} ${and} ${items.at(-1)}`);
 const stopped = () => new DOMException('Search stopped', 'AbortError');
@@ -81,32 +84,46 @@ const stopped = () => new DOMException('Search stopped', 'AbortError');
 /** A decision's weights as the review keeps them (`weighted`, one entry a
  * listed choice) as moves: a riichi is one move whichever tile it names, as
  * the network weighs it, and a choice the network has no move for is left
- * out. */
+ * out. Where one tile alone can declare the riichi, that is what it
+ * `throws`, a field of its own, since sameMove compares a move's tile. */
 export function movesOf(weighted) {
-  const moves = [];
+  const moves = [], declares = weighted.filter(choice => choice.kind === 'riichi');
   for (const choice of weighted) {
-    if (choice.weight == null || (choice.kind === 'riichi' && moves.some(move => move.kind === 'riichi'))) continue;
-    moves.push({ kind: choice.kind, tile: choice.kind === 'riichi' ? null : choice.tile ?? null, weight: choice.weight });
+    if (choice.weight == null || (choice.kind === 'riichi' && choice !== declares[0])) continue;
+    moves.push(choice.kind === 'riichi' ? { kind: 'riichi', tile: null, weight: choice.weight, throws: declares.length === 1 ? choice.tile : null }
+      : { kind: choice.kind, tile: choice.tile ?? null, weight: choice.weight });
   }
   return moves;
 }
 
 const marginOf = (mine, other) => Math.log(Math.max(mine, 1e-9)) - Math.log(Math.max(other, 1e-9));
+/** The heaviest of an answer's moves, the first of moves weighed alike. */
+const heaviest = moves => moves.reduce((best, move) => (move.weight > best.weight ? move : best));
 
-/** One answer judged against the player's move: its weight and Trained AI's
- * choice's, the move it now rates highest, the margin of the player's move
- * over the best other, and whether the player's move now leads. */
-export function judge(moves, played, preferred) {
-  const mine = moves.find(move => sameMove(move, played));
-  if (!mine) return { refused: 'The move played is not open on this table' };
-  const theirs = moves.find(move => sameMove(move, preferred));
-  let best = null, other = null;
-  for (const move of moves) {
-    if (!best || move.weight > best.weight) best = move;
-    if (move !== mine && (!other || move.weight > other.weight)) other = move;
-  }
+/** An answer's moves by what they throw: declaring riichi throws its tile
+ * (EMA 2025, 3.3.10), so a riichi whose tile is known is that tile's
+ * discard, its weight added to the plain one's. */
+export function asThrown(moves) {
+  const riichi = moves.find(move => move.kind === 'riichi'), plain = moves.find(move => move.kind === 'discard' && move.tile === riichi?.throws);
+  if (!plain) return moves;
+  return moves.filter(move => move !== riichi).map(move => (move === plain ? { ...plain, weight: plain.weight + riichi.weight } : move));
+}
+
+/** One answer judged against the player's tile: its weight and Trained AI's
+ * choice's, the move it now rates highest, the margin of the player's tile
+ * over the best other, and whether the player's tile is now thrown, by a
+ * plain discard or a riichi (asThrown). What Trained AI does is its heaviest
+ * single move, the riichi one of them: where a tile would lead only with the
+ * two added up, they are kept apart. `top` says whether it is `declared`. */
+export function judge(answer, played, preferred) {
+  if (!answer.some(move => sameMove(move, played))) return { refused: 'The move played is not open on this table' };
+  const lead = heaviest(answer), thrown = asThrown(answer);
+  const led = moves => moves.find(move => sameMove(move, lead)) ?? moves.find(move => move.kind === 'discard' && move.tile === lead.throws);
+  const moves = heaviest(thrown) === led(thrown) ? thrown : answer, best = led(moves);
+  const mine = moves.find(move => sameMove(move, played)), theirs = moves.find(move => sameMove(move, preferred)), others = moves.filter(move => move !== mine);
   return { played: mine.weight, preferred: theirs ? theirs.weight : null, removesPreferred: !theirs,
-    top: { kind: best.kind, tile: best.tile ?? null, weight: best.weight }, margin: marginOf(mine.weight, other?.weight ?? 0), flips: best === mine };
+    top: { kind: best.kind, tile: best.tile ?? null, weight: best.weight, declared: lead.kind === 'riichi' }, flips: best === mine,
+    margin: marginOf(mine.weight, others.length ? heaviest(others).weight : 0) };
 }
 
 /** How exposed a tile is against a riichi, safest first, with the rough share
@@ -296,7 +313,7 @@ export function singleEdits(position, { played, preferred }) {
       const into = neutral(discard.tile, player.discards.filter(other => !other.claimed && other.tile === discard.tile).length);
       if (!into) return;
       add('river', [`river:${seat}:${index}`], `${seat === me ? 'your' : `${WINDS[seat]}'s`} ${nth(index)} discard had been ${an(into)}, not the ${tileWords(discard.tile)}`,
-        table => { table.players[seat].discards[index].tile = into; }, { seat, index, from: discard.tile, into });
+        table => { table.players[seat].discards[index].tile = into; }, { seat, own: seat === me, index, from: discard.tile, into });
     });
     if (seat === me || player.riichi === 'none') return;
     const declared = player.discards.findIndex(discard => discard.riichi);
@@ -324,7 +341,7 @@ export function singleEdits(position, { played, preferred }) {
   // it touches every riichi too. At East 1 the scores are changed only as
   // the hands played there can have left them (firstHandGives).
   const scored = edit => { if (firstHandGives(applyEdits(position, edit))) edits.push(edit); };
-  for (const delta of [-16000, -8000, 8000, 16000]) scored(scoreEdit(position, delta));
+  for (const delta of SCORE_STEPS) scored(scoreEdit(position, delta));
   if (new Set(position.players.map(player => player.score)).size > 1 && total(position) % 400 === 0) {
     scored({ family: 'scores', touches: ['scores', ...position.players.map((_, seat) => `riichi:${seat}`)], words: 'everyone had had the same score',
       cost: 1, apply: table => { const level = total(table) / 4; table.players.forEach(player => { player.score = level; }); } });
@@ -357,11 +374,15 @@ export function applyEdits(position, ...edits) {
 /** What a change did, in the engine's facts about the two tiles and the hand:
  * among them the seats in riichi after it (`standing`), and those whose
  * riichi it took back or added, which a count alone would hide where a pair
- * of changes takes one back and adds another. */
+ * of changes takes one back and adds another; and whether each tile stopped
+ * being dora (`plainP`, `plainA`) or one the player had thrown (`freshP`,
+ * `freshA`), a wait on which is furiten. */
 function factDelta(F0, F1, P, A) {
   const p0 = F0.tiles[P], p1 = F1.tiles[P], a0 = F0.tiles[A], a1 = F1.tiles[A];
   const both = (x, y, read) => (x && y ? read(y) - read(x) : 0);
-  return { shantenP: both(p0, p1, t => t.shanten), leftP: p1?.shanten, accP: both(p0, p1, t => t.acceptance), shantenA: both(a0, a1, t => t.shanten),
+  const gone = (x, y, read) => Boolean(x && y && read(x) && !read(y));
+  return { plainP: gone(p0, p1, t => t.dora), plainA: gone(a0, a1, t => t.dora),
+    freshP: gone(p0, p1, t => t.ownRiver), freshA: gone(a0, a1, t => t.ownRiver), shantenP: both(p0, p1, t => t.shanten), leftP: p1?.shanten, accP: both(p0, p1, t => t.acceptance), shantenA: both(a0, a1, t => t.shanten),
     dora: F1.doraHeld - F0.doraHeld, valuedPairs: F1.valuedPairs.length - F0.valuedPairs.length,
     standing: F1.threats, taken: F0.threats.filter(seat => !F1.threats.includes(seat)), added: F1.threats.filter(seat => !F0.threats.includes(seat)),
     tierA: a0 && a1 && a0.tier !== a1.tier ? [a0.tier, a1.tier] : null, tierP: p0 && p1 && p0.tier !== p1.tier ? [p0.tier, p1.tier] : null,
@@ -394,15 +415,16 @@ function ideasOf(edit, d) {
 const deadOrLive = (tile, before, by) => honour(tile) && Boolean(by) && (before === 0 || before + by === 0);
 
 /** The one idea a change is said under. A hand swap is read by what it does
- * to the hand first. Moving the indicator also changes what is in sight,
- * which is the reason only when it makes a tile in question dead or live
- * again, or changes how safe it is against a riichi. */
+ * to the hand first. Moving the indicator, or changing a discard of the
+ * player's own, also changes what is in sight, which is the reason only when
+ * it makes a tile in question dead or live again, or changes how safe it is
+ * against a riichi: otherwise the discard was only the player's furiten. */
 function primary(change, A, P, unseen) {
   if (TABLE.has(change.family)) return 'table';
   if (change.family === 'hand') return ['faster', 'worth more', 'safety'].find(idea => change.ideas.includes(idea)) ?? 'shape';
-  if (change.family !== 'dora') return 'safety';
   const d = change.delta;
-  return d.tierA || d.tierP || deadOrLive(A, unseen.A, d.unseenA) || deadOrLive(P, unseen.P, d.unseenP) ? 'safety' : 'worth more';
+  if (d.tierA || d.tierP || deadOrLive(A, unseen.A, d.unseenA) || deadOrLive(P, unseen.P, d.unseenP)) return 'safety';
+  return change.family === 'dora' ? 'worth more' : change.own ? 'own' : 'safety';
 }
 
 /** How a tile in question stands after a change, its exposure `[was, is]`
@@ -461,9 +483,22 @@ function formWords(F0, F1, A) {
   });
 }
 
+/** What a change took from the tiles in question or the hand. Only the
+ * search says it: a Why line's check is made to take such a fact away, and
+ * its tooltip (deltaWords) names what else it did. */
+function lostWords(d, A, P) {
+  const out = [];
+  if (d.plainA) out.push(`${the(A)} no longer dora`);
+  if (d.plainP) out.push(`${your(P)} no longer dora`);
+  if (d.dora < 0 && !out.length) out.push(`${-d.dora} dora fewer in your hand`);
+  if (d.freshA) out.push(`${the(A)} no longer furiten`);
+  if (d.freshP) out.push(`${your(P)} no longer furiten`);
+  return out;
+}
+
 /** What a change did, in the few words said in brackets after it: what it
  * did to a special hand that Trained AI's tile keeps, then to the facts. */
-const changeSaid = (F0, change, A, P, unseen) => [...formWords(F0, change.facts, A), ...deltaWords(change.delta, A, P, unseen)];
+const changeSaid = (F0, change, A, P, unseen) => [...formWords(F0, change.facts, A), ...deltaWords(change.delta, A, P, unseen), ...lostWords(change.delta, A, P)];
 
 /** How many hand swaps of each kind are asked at most (pickSwaps). */
 const SWAPS = { closer: 5, pair: 2, dora: 2 };
@@ -619,7 +654,7 @@ export function tablesAtMost(question) {
 /** What would change Trained AI's mind: the single changes, of the budget the
  * prototype measured, that make it throw the player's tile, grouped by what
  * they changed in the engine's facts; the smallest score step that does it;
- * and where no single change does, the best pair of the eight changes that
+ * and where no single change asked does, the best pair of the eight changes that
  * came nearest. The first table asked is the unedited one, and a search whose
  * unedited table Trained AI does not answer as the review recorded stops
  * there, since nothing it found could be compared. `onProgress({ asked,
@@ -670,7 +705,9 @@ export async function whatWouldChangeItsMind({ position, played, preferred, weig
       tried++;
       if (step.flips) [high, atHigh] = [middle, step]; else low = middle;
     }
-    thresholds.push({ ...atHigh, label: sign > 0 ? 'ahead' : 'behind', at: high, tried });
+    // Trained AI's answers go up and down with the score: the step holds from
+    // there on, as far as was asked, only where the largest does it too.
+    thresholds.push({ ...atHigh, label: sign > 0 ? 'ahead' : 'behind', at: high, tried, beyond: Boolean(steps[1]?.flips) });
   }
 
   // Pairs of the eight changes nearest to flipping it, only when no single
@@ -702,8 +739,10 @@ export async function whatWouldChangeItsMind({ position, played, preferred, weig
 const UNLIKE = 'Asked again, Trained AI answered this table differently, so no change was tried.';
 const UNCHECKED = 'Asked again, Trained AI answered this table differently, so the check was not run.';
 
-const IDEAS = ['faster', 'worth more', 'safety', 'shape', 'table'];
-const TITLES = { faster: 'A faster hand', 'worth more': 'A hand worth more', safety: 'What is safe', shape: 'The shape of the hand', table: 'The table' };
+const IDEAS = ['faster', 'worth more', 'safety', 'own', 'shape', 'table'];
+// Moving the indicator can leave the hand worth less, so its line does not say more.
+const TITLES = { faster: 'A faster hand', 'worth more': 'What the hand is worth', safety: 'What is safe', own: 'Your discards', shape: 'The shape of the hand',
+  table: 'The table' };
 
 /** A move as the panel names it: a discard by its tile, and a quad of either
  * kind a kan of its tile, as the hand's list of decisions calls it. */
@@ -725,12 +764,13 @@ function weightsAfter(change, A, P) {
 const byMargin = (x, y) => y.margin - x.margin;
 
 /** The table's line, or null where nothing at the table flips the choice:
- * the smallest score step found either way, everyone level, and the round
+ * the smallest score step found either way, "from" it where 16,000 points
+ * does it too and "at" it where not, everyone level, and the round
  * that does it most. A step found past 8,000 points is said with the rest:
  * it is one change, if a large one, and the line of what moved nothing
  * leaves the score out once any step has moved it. */
 function tableSaid(one, thresholds, A, P) {
-  const parts = thresholds.map(step => `from ${points(Math.abs(step.at))} points ${step.at > 0 ? 'more' : 'fewer'}: ${weightsAfter(step, A, P)}`);
+  const parts = thresholds.map(step => `${step.beyond ? 'from' : 'at'} ${points(Math.abs(step.at))} points ${step.at > 0 ? 'more' : 'fewer'}: ${weightsAfter(step, A, P)}`);
   const level = one.find(change => change.family === 'scores' && change.param == null && change.flips);
   if (level) parts.push(`if ${level.words}: ${weightsAfter(level, A, P)}`);
   const [round] = one.filter(change => change.family === 'round' && change.flips).sort(byMargin);
@@ -764,8 +804,8 @@ function searchSaid({ changes, pairs, thresholds, A, P, F0, unseen }) {
     const pair = pairs.filter(change => !change.refused && change.flips).sort(byMargin)[0];
     const near = [...one].sort(byMargin)[0];
     if (pair) {
-      const also = deltaWords(pair.delta, A, P, unseen);
-      said.lead = 'No single change does it. Two together:';
+      const also = [...deltaWords(pair.delta, A, P, unseen), ...lostWords(pair.delta, A, P)];
+      said.lead = 'No single change asked does it. Two together:';
       said.detail = `if ${pair.words}${also.length ? ` (${list(also)})` : ''}: ${weightsAfter(pair, A, P)}.`;
       named = pair.family.split('+');
     } else {
@@ -774,15 +814,19 @@ function searchSaid({ changes, pairs, thresholds, A, P, F0, unseen }) {
       named = near?.family.split('+') ?? [];
     }
   }
-  // A family one of whose changes a last-hand rule would decide is not said
-  // to move nothing: there Trained AI's move is not the network's. Nor is one
-  // just named: the pair's, which with its other half did, or the nearest's.
+  // A family moved nothing where Trained AI still threw its own tile, as
+  // silently as before, at every change of it: a third tile is a move too.
+  // Nor is it said of one whose change a last-hand rule would decide, where
+  // Trained AI's move is not the network's, or of one just named: the pair's,
+  // which with its other half did, or the nearest's.
   const tried = changes.filter(change => !change.refused);
+  const kept = ({ top }) => top.kind === 'discard' && top.tile === A && !top.declared;
   const still = ['scores', 'round'].filter(family => !named.includes(family) && tried.some(change => change.family === family)
-    && !tried.some(change => change.family === family && change.flips) && !changes.some(change => change.family === family && change.ruled));
-  // The score's reach is said where both of its largest steps were asked; at
-  // East 1 a step its hands cannot have given is not (firstHandGives).
-  const reach = [16000, -16000].every(step => tried.some(change => change.family === 'scores' && change.param === step)) ? ` (±${points(16000)})` : '';
+    && tried.every(change => change.family !== family || kept(change)) && !changes.some(change => change.family === family && change.ruled));
+  // The steps of the score are said, since a smaller one between them can
+  // move it, where all four were asked; at East 1 one its hands cannot have
+  // given is not (firstHandGives).
+  const reach = SCORE_STEPS.every(step => tried.some(change => change.family === 'scores' && change.param === step)) ? ` (±${points(8000)}, ±${points(16000)})` : '';
   if (still.length) said.still = `Not moved by ${list(still.map(family => (family === 'scores' ? `the score${reach}` : 'the round')), 'or')}.`;
   return said;
 }
@@ -800,8 +844,8 @@ function differences(A, P, F) {
     const d = A.acceptance - P.acceptance, most = Math.max(A.acceptance, P.acceptance);
     if (Math.abs(d) >= Math.max(4, 0.2 * most)) {
       add('speed', d > 0 ? 'ai' : 'you', Math.abs(d) / Math.max(most, 1), A.shanten === 0
-        ? `Both leave the hand waiting: ${A.waitsLeft} tiles left to win on after ${a}, ${P.waitsLeft} after ${p}.`
-        : `Both leave the hand ${fromWaiting(A.shanten)}; ${A.acceptance} unseen tiles would improve it after ${a}, ${P.acceptance} after ${p}.`);
+        ? `Both leave the hand waiting: ${A.waitsLeft} tile${A.waitsLeft === 1 ? '' : 's'} left to win on after ${a}, ${P.waitsLeft} after ${p}.`
+        : `Both leave the hand ${fromWaiting(A.shanten)}; ${A.acceptance} unseen tile${A.acceptance === 1 ? '' : 's'} would improve it after ${a}, ${P.acceptance} after ${p}.`);
     }
   }
   const exposed = tile => (tile.tier === 'safe' ? 'cannot deal in' : `is ${TIER_WORDS[tile.tier]}`);
@@ -848,11 +892,14 @@ function leading(diffs, F) {
   return diffs.filter(d => d.favours === 'ai').sort((x, y) => order.indexOf(x.family) - order.indexOf(y.family) || y.size - x.size)[0] ?? null;
 }
 
-/** Trained AI's weight on the tiles that share its tile's leading fact. */
-function massOf(fact, F, weight, A, P) {
+/** Trained AI's weight on the tiles that share its tile's leading fact,
+ * `riichi` being that of a riichi more than one tile could declare. */
+function massOf(fact, F, weight, A, P, riichi) {
   const sum = shared => Object.values(F.tiles).filter(shared).reduce((total, tile) => total + (weight[tile.tile] ?? 0), 0);
   switch (fact?.family) {
-    case 'distance': return { what: `tiles that keep the hand ${fromWaiting(A.shanten)}`, mass: sum(t => t.shanten <= A.shanten) };
+    // Whichever tile declares a riichi leaves the hand waiting (EMA 2025,
+    // 3.3.10), and none leaves it nearer.
+    case 'distance': return { what: `tiles that keep the hand ${fromWaiting(A.shanten)}`, mass: sum(t => t.shanten <= A.shanten) + riichi };
     // The fact is that Trained AI's tile is the safer by the order of TIERS,
     // so the tiles that share it are those at least as safe: the tiles that
     // cannot deal in only where its own cannot.
@@ -932,8 +979,8 @@ export async function explainWhy({ position, played, preferred, weights, facts, 
   if (!start) return null;
   const { F0, A, P, unseen } = start;
   const diffs = differences(A, P, F0), fact = leading(diffs, F0);
-  const weight = Object.fromEntries(weights.filter(move => move.kind === 'discard').map(move => [move.tile, move.weight]));
-  const mass = massOf(fact, F0, weight, A, P), unchecked = factSaid({ fact, mass, diffs, P: P.tile });
+  const thrown = asThrown(weights), weight = Object.fromEntries(thrown.filter(move => move.kind === 'discard').map(move => [move.tile, move.weight]));
+  const mass = massOf(fact, F0, weight, A, P, thrown.find(move => move.kind === 'riichi')?.weight ?? 0), unchecked = factSaid({ fact, mass, diffs, P: P.tile });
   const after = edit => { const table = applyEdits(position, edit); return factsOf(facts(table), table); };
   const tries = probeFor(fact, singleEdits(position, { played, preferred }), F0.me, position.players[F0.me].discards, A, P, after);
   let probes = [];
@@ -975,16 +1022,16 @@ export function notChecked(why) {
   return { ...why, verdict: 'unlike the review', label: 'Not checked', text: why.unchecked ?? why.text, check: UNCHECKED };
 }
 
-/** The differences of the families named that favour the player's tile, in
- * words to follow a colon or a semicolon. */
-const favouring = (diffs, families) => diffs.filter(d => d.favours === 'you' && families.includes(d.family)).map(d => lower(sentence(d.text)));
+/** The differences that favour the player's tile, of every family or of the
+ * one named, in words to follow a colon or a semicolon. */
+const favouring = (diffs, family = null) => diffs.filter(d => d.favours === 'you' && (!family || d.family === family)).map(d => lower(sentence(d.text)));
 
 /** What the Why line says before any check: its fact, and the weight Trained
  * AI puts on the tiles that share it; or, where no fact favours its tile,
  * what the counts say. All of it is said where the check cannot be run. */
 function factSaid({ fact, mass, diffs, P }) {
   if (fact) return `${sentence(fact.text)}.${mass ? ` Trained AI puts ${percent(mass.mass)} on ${mass.what}.` : ''}`;
-  const yours = favouring(diffs, ['distance', 'speed', 'safety']), neutral = diffs.find(d => d.favours === 'neither');
+  const yours = favouring(diffs), neutral = diffs.find(d => d.favours === 'neither');
   return yours.length ? `The counts favour ${your(P)}.` : neutral ? `${sentence(neutral.text)}.` : 'The counts do not separate the two tiles.';
 }
 
@@ -995,7 +1042,7 @@ function whySaid({ verdict, fact, mass, probe, voided, diffs, A, P, unseen }) {
   const text = factSaid({ fact, mass, diffs, P });
   if (verdict === 'explained') return { label: 'Why', check: '', text: `${text}${probe ? ` If ${probe.words}: ${weightsAfter(probe, A, P)}.` : ''}` };
   if (verdict === 'partly explained') {
-    const yours = favouring(diffs, ['safety']);
+    const yours = favouring(diffs, 'safety');
     let said = text;
     if (probe && !probe.halved) said += ` If ${probe.words}, it still does not choose yours: ${weightsAfter(probe, A, P)}.`;
     if (yours.length) said += ` On your side: ${yours.join('; ')}.`;
@@ -1008,6 +1055,6 @@ function whySaid({ verdict, fact, mass, probe, voided, diffs, A, P, unseen }) {
     if ((mass?.mass ?? 0) < MASS) check.push(`Explained needs ${Math.round(MASS * 100)}% or more of its weight on ${mass ? 'those tiles' : 'tiles that share the fact'}.`);
     return { label: 'Partly', text: said, check: check.join(' ') };
   }
-  const yours = favouring(diffs, ['distance', 'speed', 'safety']);
+  const yours = favouring(diffs);
   return { label: 'Not explained', text, check: `No fact the engine counts favours ${the(A)}${yours.length ? `; for yours, ${yours.join('; ')}` : ''}.` };
 }

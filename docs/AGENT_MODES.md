@@ -98,8 +98,8 @@ answer, greedily, as the ruler plays them: decline-last, which declines a win
 that would leave it alone in last, a ron for the pass and a self-draw for its
 best other move
 ([Ruler](RULER.md#declining-a-win-that-leaves-the-player-last-decline-last));
-then all-last dama, which throws a riichi's tile undeclared where that tile
-keeps it first through every win ([Ruler](RULER.md#all-last-dama)); then
+then all-last dama, which throws a riichi's tile undeclared where every win
+the hand could then make leaves it first ([Ruler](RULER.md#all-last-dama)); then
 silent-last, which throws a riichi's tile undeclared where no win the reach
 could make would leave it anywhere but alone in last
 ([Ruler](RULER.md#riichi-that-could-not-lift-the-player-off-last-silent-last)).

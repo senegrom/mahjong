@@ -70,11 +70,11 @@ export const RULE_REFUSED = 'A last-hand rule could not be applied';
 /** The words for a move a rule made: `tag`, in place of its weight, and
  * each rule's line, which is the tag's title, the note in Trained AI's view
  * and what a screen reader hears (ruleLine, ruleSaid). "It" is the seat
- * Trained AI plays or advises. */
+ * Trained AI plays or advises, which need not be first before the win. */
 export const RULE_WORDS = Object.freeze({
   tag: 'by rule',
   [DECLINE_RULE]: 'Last hand: this win would leave it last',
-  [DAMA_RULE]: 'Last hand: every win keeps it first, so no riichi',
+  [DAMA_RULE]: 'Last hand: every win leaves it first, so no riichi',
   [SILENT_RULE]: 'Last hand: no win could lift it off last, so no riichi',
 });
 

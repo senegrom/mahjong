@@ -134,21 +134,21 @@ test('until the Why line is had, neither it nor the button is drawn, and the sta
   }
   // A Why line that failed before it had its fact says why, as not checked,
   // and leaves the button to be pressed all the same.
-  const failed = panel({ ...had, why: { state: 'failed', result: null, failure: 'The trained opponent did not answer in time' } });
+  const failed = panel({ ...had, why: { state: 'failed', result: null, failure: 'Trained AI did not answer in time' } });
   assert.match(failed, /data-settled=""/);
   assert.match(whyLine(failed)[0], /data-why="failed"/);
-  assert.equal(words(whyLine(failed)[1]), 'Not checked: The trained opponent did not answer in time.');
+  assert.equal(words(whyLine(failed)[1]), 'Not checked: Trained AI did not answer in time.');
   assert.ok(button(failed), 'the button is offered');
 });
 
 test("a Why line whose check was not run says its fact under Not checked, a button whose tooltip says why, and the button is offered unless Trained AI answered the table otherwise", async () => {
   // Trained AI could not be asked: the line is had with its fact, and failed.
-  const unasked = await explainWhy({ ...entry, facts: review_facts, ask: async () => { throw new Error('The trained opponent did not answer in time'); } });
+  const unasked = await explainWhy({ ...entry, facts: review_facts, ask: async () => { throw new Error('Trained AI did not answer in time'); } });
   const html = panel({ ...had, why: { state: 'failed', result: unasked, failure: unasked.failure } });
   const verdict = /<button type="button" class="verdict[^"]*"([^>]*)>([^<]*)<\/button>/.exec(whyLine(html)[1]);
   assert.match(whyLine(html)[0], /data-why="not checked"/);
   assert.equal(words(whyLine(html)[1]), 'Not checked: You had already thrown a 7 characters, so a wait on it would be furiten. Trained AI puts 93.0% on tiles you had already thrown.');
-  assert.deepEqual([verdict[2], attribute(verdict[1], 'title')], ['Not checked', 'The check was not run: The trained opponent did not answer in time.']);
+  assert.deepEqual([verdict[2], attribute(verdict[1], 'title')], ['Not checked', 'The check was not run: Trained AI did not answer in time.']);
   assert.ok(button(html), 'the button is offered');
   // Trained AI answered the table otherwise than the review: no button.
   const unlike = panel({ ...had, why: { state: 'done', result: notChecked(why) }, offered: false });
@@ -197,13 +197,13 @@ test('what a search found is set out under the Why line, its lead in bold, a lin
   assert.equal(words(lead), 'One change and it throws your west wind:');
   const items = [...result.matchAll(/<li>([^]*?)<\/li>/g)].map(([, item]) => words(item));
   assert.deepEqual(items, found.said.items);
-  assert.deepEqual(items.map(item => item.split(' (')[0]), ['A faster hand', 'A hand worth more', 'What is safe'], 'grouped by what each change did');
-  assert.match(result, /<p[^>]*>Not moved by the score \(±16,000\) or the round\.<\/p>/);
+  assert.deepEqual(items.map(item => item.split(' (')[0]), ['A faster hand', 'What the hand is worth', 'What is safe'], 'grouped by what each change did');
+  assert.match(result, /<p[^>]*>Not moved by the score \(±8,000, ±16,000\) or the round\.<\/p>/);
   assert.doesNotMatch(html, /data-insight-search|data-insight-cancel|data-insight-searching/);
   assert.ok(html.indexOf('data-why=') < html.indexOf('data-insight-result'), 'under the Why line');
   // A pair found where no single change does: the lead, then the pair after
   // it in the same line.
-  const pair = { lead: 'No single change does it. Two together:', detail: 'if North had not declared riichi, and your 7 characters had been a 2 circles: your west wind 80.0%, the 7 characters 9.0%.',
+  const pair = { lead: 'No single change asked does it. Two together:', detail: 'if North had not declared riichi, and your 7 characters had been a 2 circles: your west wind 80.0%, the 7 characters 9.0%.',
     items: [], still: '' };
   const paired = /<div class="found[^"]*" data-insight-result="">([^]*?)<\/div>/.exec(panel({ ...had, search: { state: 'done', status: 'searched', said: pair } }))[1];
   assert.equal(words(paired), `${pair.lead} ${pair.detail}`);
@@ -211,9 +211,9 @@ test('what a search found is set out under the Why line, its lead in bold, a lin
 });
 
 test('a search that failed says why under the button, which asks again', () => {
-  const html = panel({ ...had, search: { state: 'failed', failure: 'The trained opponent did not answer in time' } });
+  const html = panel({ ...had, search: { state: 'failed', failure: 'Trained AI did not answer in time' } });
   assert.ok(button(html), 'the button is back');
-  assert.match(html, /<p class="failed[^"]*" data-insight-failure="">Search stopped: The trained opponent did not answer in time<\/p>/);
+  assert.match(html, /<p class="failed[^"]*" data-insight-failure="">Search stopped: Trained AI did not answer in time<\/p>/);
   assert.ok(html.indexOf('data-insight-search') < html.indexOf('data-insight-failure'));
 });
 

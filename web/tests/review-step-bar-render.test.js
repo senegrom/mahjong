@@ -29,11 +29,10 @@ const decision = (step, advised, values = {}) => ({ played_kind: hand.frames[ste
   judgement: { flagged: false }, weighted: hand.frames[step].choices, ...values });
 
 const bar = props => render(ReviewStepBar, { props: { hand, step: 1, decision: null, previous: null, next: null, onstep() {}, ...props } }).body;
-/** The bar's Previous and Next: what each is named and shows, whether it is
- * disabled, and whether it waits, disabled to a screen reader and the eye
- * but focusable all the same. */
+/** The bar's Previous and Next: what each is named and shows, and whether it
+ * is disabled. */
 const buttons = markup => [...markup.matchAll(/<button[^>]*\bdata-(previous|next)=""[^>]*aria-label="([^"]*)"([^>]*)>([^<]*)<\/button>/g)]
-  .map(([, which, label, rest, shown]) => ({ which, label, disabled: /(?:^|\s)disabled=""/.test(rest), waiting: /\baria-disabled="true"/.test(rest), shown }));
+  .map(([, which, label, rest, shown]) => ({ which, label, disabled: /disabled=/.test(rest), shown }));
 /** The bar's line of moves: its words, the tiles being pictures, and the
  * tiles it shows, by name. */
 function line(html) {
@@ -73,8 +72,8 @@ test('the step bar says where it is, steps by the filter its buttons are named f
   assert.ok(html.includes(`role="status" data-step-said="">${stepSaid({ hand, step: 1, decision: flagged })}</p>`));
   assert.match(html, /<div class="steps[^"]*" role="group" aria-label="Steps" data-steps="">/);
   // Each button shows its word and is named for the decisions it steps to.
-  assert.deepEqual(buttons(html), [{ which: 'previous', label: 'Previous flagged decision', disabled: false, waiting: false, shown: 'Previous' },
-    { which: 'next', label: 'Next flagged decision', disabled: false, waiting: false, shown: 'Next' }]);
+  assert.deepEqual(buttons(html), [{ which: 'previous', label: 'Previous flagged decision', disabled: false, shown: 'Previous' },
+    { which: 'next', label: 'Next flagged decision', disabled: false, shown: 'Next' }]);
   assert.deepEqual(buttons(bar({ filter: 'differed', next: { hand: 3, step: 4 } })).map(({ label, disabled }) => [label, disabled]),
     [['Previous decision where Trained AI differed', true], ['Next decision where Trained AI differed', false]]);
   // Only at the ends is a button disabled.
@@ -90,7 +89,7 @@ test("with Trained AI's move kept back, the step bar gives the player's move wit
   assert.match(html, /<span class="long[^"]*">Trained <\/span>AI \?/, '"AI ?" on the narrowest screens');
   assert.ok(html.includes(`role="status" data-step-said="">${stepSaid({ hand, step: 1, decision: flagged, hidden: true })}</p>`));
   // Nothing holds the player at a hidden decision: both ways on stay open.
-  assert.deepEqual(buttons(html).map(({ disabled, waiting }) => [disabled, waiting]), [[false, false], [false, false]]);
+  assert.deepEqual(buttons(html).map(({ disabled }) => disabled), [false, false]);
   // Agreed, nothing says so; an answer to another's discard still says
   // whose tile it was, which the table shows.
   assert.deepEqual(line(bar({ step: 4, decision: decision(4, discards[1], { agreed: true, judgement: null }), moveHidden: true })),
@@ -163,7 +162,7 @@ test("a move one of the last hand's rules made is given \"by rule\" in place of 
     onstep() {}, ...values } }).body;
   const html = at(0, ruled(0));
   assert.deepEqual(line(html), { said: 'You Riichi 97.0% · Trained AI by rule', tiles: ['9 circles', '9 circles'] });
-  assert.match(html, /<span class="rule[^"]*" title="Last hand: every win keeps it first, so no riichi">by rule<\/span>/);
+  assert.match(html, /<span class="rule[^"]*" title="Last hand: every win leaves it first, so no riichi">by rule<\/span>/);
   assert.ok(html.includes(`role="status" data-step-said="">${stepSaid({ hand: last, step: 0, decision: ruled(0) })}</p>`));
   // Agreed, the player's move is the rule's.
   assert.deepEqual(line(at(1, ruled(1, { agreed: true, judgement: null }))), { said: 'You by rule · Trained AI agreed', tiles: ['9 circles'] });
@@ -171,16 +170,9 @@ test("a move one of the last hand's rules made is given \"by rule\" in place of 
   // gives both lines, decline's first.
   const picked = at(0, ruled(0, { ruled: { rules: [DECLINE_RULE, DAMA_RULE] } }), { pick: { kind: 'discard', tile: '9p' } });
   assert.equal(line(picked).said, 'You Riichi 97.0% · Now by rule · Trained AI by rule');
-  assert.equal((picked.match(/title="Last hand: this win would leave it last · Last hand: every win keeps it first, so no riichi">by rule</g) ?? []).length, 2);
+  assert.equal((picked.match(/title="Last hand: this win would leave it last · Last hand: every win leaves it first, so no riichi">by rule</g) ?? []).length, 2);
   // Trained AI's move kept back: neither its weight nor its rule.
   assert.deepEqual(line(at(0, ruled(0), { moveHidden: true })), { said: 'You Riichi · Trained AI ? Show answer', tiles: ['9 circles'] });
-});
-
-test('Next, waiting for the answers of the hand on show, says it is disabled but is not disabled outright, so that it keeps its focus', () => {
-  const html = bar({ previous: { hand: 3, step: 0 }, waiting: true, filter: 'flagged' });
-  assert.deepEqual(buttons(html).map(({ which, label, disabled, waiting }) => ({ which, label, disabled, waiting })), [
-    { which: 'previous', label: 'Previous flagged decision', disabled: false, waiting: false },
-    { which: 'next', label: 'Next flagged decision', disabled: false, waiting: true }]);
 });
 
 test("a tile of the step bar's line that is dora is marked so, as it is in the list, the hand and Trained AI's view, and not with hints off", () => {

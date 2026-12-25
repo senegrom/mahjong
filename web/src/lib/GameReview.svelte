@@ -59,8 +59,8 @@
 
   const read = owner => ({
     hands: owner.hands.map(hand => ({ ...hand })), busy: owner.busy, failure: owner.failure, held: owner.held,
-    slow: owner.slow, estimate: owner.estimate, complete: owner.complete, requested: owner.requested,
-    positionMs: owner.positionMs, decisionMs: owner.decisionMs, over: owner.over,
+    estimate: owner.estimate, complete: owner.complete, requested: owner.requested,
+    positionMs: owner.positionMs, decisionMs: owner.decisionMs, over: owner.over, upNext: owner.upNext,
   });
   // The review tells this screen when it changes; the screen reads it again.
   let version = $state(0);
@@ -82,16 +82,18 @@
   // they leave it across steps and hands. The states are held here rather
   // than set on the lists from the review's: the page sets that afresh at
   // each hand reviewed, which would undo what the player did. The list
-  // starts folded, the decision taking the screen; a slow device holds after
-  // each hand, and the list then offers any hand to review next, so it opens
-  // by itself once, when the review turns out slow.
-  let listOpen = $state(untrack(() => status.slow && !status.complete));
+  // starts folded, the decision taking the screen; a slow device's review
+  // holds after a hand, and the list then offers any hand to review next, so
+  // it opens by itself at the first hold. Not where the device is only slow:
+  // a player who reviews hand by hand never meets a hold, and found the list
+  // open over the decision each time.
+  let listOpen = $state(untrack(() => status.held && !status.complete));
   let trendOpen = $state(false);
   let gamesOpen = $state(false);
-  let openedForSlow = untrack(() => listOpen);
+  let openedForHold = untrack(() => listOpen);
   $effect(() => {
-    if (openedForSlow || !status.slow || status.complete) return;
-    openedForSlow = true;
+    if (openedForHold || !status.held || status.complete) return;
+    openedForHold = true;
     listOpen = true;
   });
 
@@ -146,10 +148,10 @@
   let shown = $derived(at ? status.hands[at.hand] : null);
   let current = $derived(shown?.decisions?.[at.step] ?? null);
   // What Previous and Next step through: what the filter keeps. Of a hand not
-  // reviewed no decision is known to be flagged or to differ, and without the
-  // network none ever is, so from one of those, and while no hand is
-  // reviewed, they go through every one.
-  let stepping = $derived(decisions.length && shown?.status !== 'waiting' ? filter : 'every');
+  // reviewed yet, under review or not, no decision is known to be flagged or
+  // to differ, and without the network none ever is, so from one of those
+  // they go through every one, and nothing waits for its answers.
+  let stepping = $derived(shown?.status === 'done' ? filter : 'every');
   let list = $derived(playlist(status.hands, stepping));
   // Where the review lands is kept as the player's place, so that nothing but
   // the player moves it on: not the hands reviewed later, nor another filter.
@@ -157,13 +159,9 @@
     if (at && at !== place) place = { hand: at.hand, step: at.step };
   });
   // Previous and Next go to the decision the filter keeps before or after
-  // the one on show, across hands, wherever the one on show is. A hand being
-  // reviewed holds no decision the flagged or the differing ones keep until
-  // its answers arrive, so Next waits for them there, rather than passing
-  // over decisions about to be kept; every decision is held already.
+  // the one on show, across hands, wherever the one on show is.
   let previous = $derived(at ? neighbour(list, at, -1) : null);
-  let waiting = $derived(Boolean(at) && shown.status === 'reviewing' && stepping !== 'every');
-  let next = $derived(!at || waiting ? null : neighbour(list, at, 1));
+  let next = $derived(at ? neighbour(list, at, 1) : null);
   // What the player has revealed of the decision on show, and what it keeps
   // back from them now (hiddenAt): Trained AI's move, the other players'
   // tiles, both or neither. A decision never holds Next back, however much
@@ -223,7 +221,7 @@
   // there lie between the player's seat and the table, and the step bar's
   // line of moves can take another row once it gives the answer. So the page
   // is moved by as far as the table moved, before focus is handed on, alike
-  // in every browser, as Safari has no scroll anchoring; unless the table
+  // in every browser, as Safari before 27 has no scroll anchoring; unless the table
   // lies wholly below the screen, where it is not what the player is looking
   // at, and what they are looking at, above it, has not moved.
   async function revealHere(move, byKeyboard) {
@@ -259,12 +257,13 @@
   // play's do, and not on a touch screen; never while a dialog is open over
   // the page, such as the settings' or the table's discards, nor in a field.
   // Whatever the shortcuts, a held Enter presses the step bar's buttons, the
-  // reasoning's and the review's controls only once (heldEnter): held on Show
-  // answer or a tile of the live hand, it would press Next as the reveal
-  // handed focus there, and step past the answer it had just shown; held on
-  // "What would change its mind?", it would press Cancel as the search handed
-  // focus there, and the button again as Cancel handed it back; and held on
-  // Stop, Continue and Stop by turns.
+  // reasoning's, the review's controls and the list's only once (heldEnter):
+  // held on Show answer or a tile of the live hand, it would press Next as the
+  // reveal handed focus there, and step past the answer it had just shown;
+  // held on "What would change its mind?", it would press Cancel as the search
+  // handed focus there, and the button again as Cancel handed it back; held on
+  // Stop, Continue and Stop by turns; and held on a hand's Review, the hand's
+  // name.
   function press(event) {
     if (heldEnter(event)) {
       event.preventDefault();
@@ -341,7 +340,7 @@
     if (status.held && status.decisionMs != null) {
       return `Reviewed ${reviewed} of ${status.hands.length} hands; about ${(status.decisionMs / 1000).toFixed(1)} seconds a decision on this device.`;
     }
-    return `Reviewed ${reviewed} of ${status.hands.length} hands.`;
+    return `Reviewed ${reviewed} of ${status.hands.length} hand${status.hands.length === 1 ? '' : 's'}.`;
   });
   let detail = $derived(status.complete || !total ? ''
     : `${done} of ${total} decisions${status.estimate ? ` · about ${duration(status.estimate)} left` : ''}${status.busy && download ? ` · ${download}` : ''}`);
@@ -406,7 +405,7 @@
          top of the screen while the rest of the stage is scrolled under it. -->
     <div class="stage" data-stage style:--steps-height={barHeight ? `${barHeight}px` : undefined}>
       {#if at}
-        <ReviewStepBar hand={shown} step={at.step} decision={current} {previous} {next} {waiting} filter={stepping} {hints} moveHidden={hidden.move}
+        <ReviewStepBar hand={shown} step={at.step} decision={current} {previous} {next} filter={stepping} {hints} moveHidden={hidden.move}
           tilesHidden={hidden.tiles} hiding={hideMove || hideTiles} {pick} onstep={go} onreveal={byKeyboard => revealHere(null, byKeyboard)}
           bind:height={barHeight} />
       {/if}
@@ -441,7 +440,7 @@
      the line keeps clear of as a step makes the bar taller. -->
 {#snippet index(open)}
   <ReviewIndex hands={status.hands} place={at} bind:filter {counts} {hints} {trainedAvailable} {empty} complete={status.complete} over={status.over}
-    {open} bar={barHeight} {hideMove} {revealed}
+    upNext={status.upNext} {open} bar={barHeight} {hideMove} {revealed}
     onplace={go} onreview={hand => review.review([hand])}>
     {#if figure.decisions}
       <ReviewTrend {figure} complete={status.complete && status.over} over={status.over} games={trend} current={review.id}
@@ -488,7 +487,7 @@
      below; the box leaves room inside it for a line's focus ring. The list
      keeps its line in view, and what the player is looking at still, itself
      (ReviewIndex), in every browser alike, rather than by the browser's
-     scroll anchoring, which Safari lacks. */
+     scroll anchoring, which Safari before 27 lacks. */
   .list :global(.hands) { max-height: 60dvh; overflow-y: auto; overflow-anchor: none; padding: 4px 6px; border-radius: 10px; background: #0002; }
   /* On a wide screen the list is a column of its own on the left, beside the
      decision, which comes first in the page. It stays on the screen as the

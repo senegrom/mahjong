@@ -1,3 +1,10 @@
+<script module>
+  // A look at another mode takes the notes from the page, and the page has the
+  // same hand's to give again: Trained AI's answers, once it gave them all,
+  // and the filter and the shown answers are kept here for it.
+  let cached = null, left = null;
+</script>
+
 <script>
   import { onMount, untrack } from 'svelte';
   import Tile from './Tile.svelte';
@@ -41,7 +48,7 @@
   let completed = $state(0);
   let failure = $state('');
   let retry = $state(0);
-  let cached = null;
+  const before = untrack(() => (left?.source === notes ? left : null));
   // Trained AI needs the network. While it cannot be had (offline before it
   // was downloaded, or no hand left to ask about), Club reviews in its place
   // and says so; the chosen adviser is kept, and takes over once it can.
@@ -85,7 +92,7 @@
   let count = $derived(progress ? `${completed} of ${notes.length}${download ? ` · ${download}` : ''}` : '');
 
   let disputed = $derived(activeNotes.filter((note) => !note.agreed));
-  let shown = $state('disputed');
+  let shown = $state(before?.shown ?? 'disputed');
   // How many of the decisions with a choice matched the adviser, counted as
   // the review of the game counts them (agreement), so that the two give a
   // hand the same figure: an only move is left out, and its line says so
@@ -94,7 +101,8 @@
   let figure = $derived(agreement(activeNotes));
   let onlyMoves = $derived(activeNotes.some((note) => note.forced));
 
-  // A whole hand played the way the adviser would have is worth saying.
+  // A whole hand played as well as the adviser would have is worth saying: a
+  // tile Club ranks as its own counts as matched, though it named another.
   let clean = $derived(activeNotes.length > 0 && disputed.length === 0);
   let listed = $derived(shown === 'all' || clean ? activeNotes : disputed);
 
@@ -106,9 +114,10 @@
   // made, but not whether the adviser agreed with it, which would give its
   // answer away: until they are shown, every decision is edged alike. Once
   // asked, the answers stay for as long as the notes are open, through a
-  // change of filter or of adviser.
-  let answersShown = $state(false);
+  // change of filter or of adviser, or a look at another mode.
+  let answersShown = $state(before?.answersShown ?? false);
   let hiding = $derived(hideAnswers && !answersShown);
+  $effect(() => { left = { source: notes, shown, answersShown }; });
 
   $effect(() => {
     const source = notes, owner = engine;
@@ -198,7 +207,7 @@
     <p role="alert">{failure} <button class="retry" data-review-retry onclick={event => { leaveFailure(event); retry++; }}>Retry Trained review</button>
       <button class="retry" data-review-club onclick={event => { leaveFailure(event); adviser = 'club'; }}>Review with Club</button></p>
   {:else}
-    {#if clean}<p class="clean">Every move was the one the adviser would have made.</p>{/if}
+    {#if clean}<p class="clean">Every move was as good as the adviser's.</p>{/if}
     {#if !clean}
     <div class="tabs" role="group" aria-label="which decisions to show">
       <button class:on={shown === 'disputed'} aria-pressed={shown === 'disputed'} onclick={() => (shown = 'disputed')}>

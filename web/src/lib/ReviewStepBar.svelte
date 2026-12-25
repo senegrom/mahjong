@@ -21,8 +21,7 @@
    * own, which would say it twice.
    *
    * `previous` and `next` are the places Previous and Next go to, across
-   * hands, or null at either end, and Next while the hand on show is being
-   * reviewed, which `waiting` says (GameReview); `filter` is the decisions
+   * hands, or null at either end; `filter` is the decisions
    * they step through, which their names say; `onstep(place)` goes there.
    * `height` is the bar's own, for whatever lies under it to keep clear of
    * it.
@@ -39,7 +38,7 @@
    * `hints` a tile of the line that is dora is marked so, as the same tile is
    * in the list, in the hand and in Trained AI's view.
    */
-  let { hand, step, decision = null, previous = null, next = null, waiting = false, filter = 'every', moveHidden = false, tilesHidden = false,
+  let { hand, step, decision = null, previous = null, next = null, filter = 'every', moveHidden = false, tilesHidden = false,
     hiding = false, pick = null, hints = true, onstep, onreveal = () => {}, height = $bindable(0) } = $props();
 
   // What Previous and Next step to, after the word each shows, which their
@@ -106,12 +105,7 @@
   <div class="buttons">
     <button class="app-control" data-previous aria-label={`Previous ${STEPS[filter]}`} disabled={!previous} bind:this={previousButton}
       onclick={() => press(previous, previousButton, nextButton)}>Previous</button>
-    <!-- Waiting for the answers of the hand on show, Next is drawn and named
-         as disabled but stays focusable, and a press does nothing: disabled
-         outright, it would lose focus to Previous as the hand's review
-         began, and leave it there once the answers came. -->
-    <button class="app-control" data-next aria-label={`Next ${STEPS[filter]}`} disabled={!next && !waiting}
-      aria-disabled={waiting ? 'true' : undefined} bind:this={nextButton}
+    <button class="app-control" data-next aria-label={`Next ${STEPS[filter]}`} disabled={!next} bind:this={nextButton}
       onclick={() => press(next, nextButton, previousButton)}>Next</button>
   </div>
   <!-- "decision" goes on the narrowest screens, as "Trained" does below. -->

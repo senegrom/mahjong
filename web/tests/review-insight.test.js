@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import init, { Game, PhysicalAnalysis, review_facts } from '../src/wasm/riichi.js';
 import { BATCH } from '../src/lib/game-review.js';
-import { MARGIN_FLOOR, PASS, applyEdits, changesMeet, explainWhy, firstHandGives, judge, moveWords, notChecked, scoreEdit, searchOffered,
+import { MARGIN_FLOOR, PASS, applyEdits, changesMeet, explainWhy, firstHandGives, judge, moveWords, movesOf, notChecked, scoreEdit, searchOffered,
   singleEdits, tablesAtMost, tablesFirstAsked, visibleCounts, whatWouldChangeItsMind } from '../src/lib/review-insight.js';
 import { RULE_DECIDES, trainedAsk } from '../src/lib/review-insight-policy.js';
 import { WEIGHT_BOUND, agreement } from '../src/lib/webgpu.js';
@@ -32,20 +32,22 @@ const searched = questions.filter(entry => searchOffered(entry));
  * 7-9 of circles waits on it holding none. And no table is made that no game
  * reaches: East 1 #20, the game's first deal, where nobody has scored, asks
  * no score step, and no hand is made East 1, which leaves South 4 #18 no
- * other hand to try. */
+ * other hand to try. Nor is the score said to move nothing where it had
+ * Trained AI throw a third tile: at South 1 #9 the north wind with 16,000
+ * points fewer, and at South 4 #18 the 9 circles with everyone level. */
 const PANELS = {
   'e3-5': [
     'Partly: You had already thrown a 7 characters, so a wait on it would be furiten. Trained AI puts 93.0% on tiles you had already thrown.',
     'One change and it throws your west wind:',
     '- A faster hand (7 of 7 tried): if your white dragon had been a 2 circles (your hand a step closer to waiting and one safe tile fewer): your west wind 99.6%, the 7 characters 0.2%.',
-    '- A hand worth more (4 of 14 tried): if the dora indicator had been the 8 bamboo, not the 9 bamboo, making the 9 bamboo dora (2 more dora in your hand): your west wind 94.3%, the 7 characters 2.0%.',
+    '- What the hand is worth (4 of 14 tried): if the dora indicator had been the 8 bamboo, not the 9 bamboo, making the 9 bamboo dora (2 more dora in your hand): your west wind 94.3%, the 7 characters 2.0%.',
     '- What is safe (2 of 8 tried): if South had declared riichi with their last discard, the west wind (a second riichi and the 7 characters no longer safe): your west wind 70.8%, the 7 characters <0.1%.',
-    'Not moved by the score (±16,000) or the round.',
+    'Not moved by the score (±8,000, ±16,000) or the round.',
   ],
   's3-4': [
     'Why: Against North\'s riichi your 7 characters is a 3 or 7 with no suji; Trained AI\'s white dragon cannot deal in. Trained AI puts 98.3% on tiles that cannot deal in. If North had not declared riichi: the 1 circles 39.7%, your 7 characters 5.8%, the white dragon 1.8%.',
-    'No single change does it. Two together: if North\'s third discard had been the 7 characters, not the 2 bamboo, and North\'s first discard had been a 2 characters, not the white dragon (the white dragon no longer safe and your 7 characters safe): your 7 characters 94.4%, the white dragon <0.1%.',
-    'Not moved by the score (±16,000) or the round.',
+    'No single change asked does it. Two together: if North\'s third discard had been the 7 characters, not the 2 bamboo, and North\'s first discard had been a 2 characters, not the white dragon (the white dragon no longer safe and your 7 characters safe): your 7 characters 94.4%, the white dragon <0.1%.',
+    'Not moved by the score (±8,000, ±16,000) or the round.',
   ],
   'e1-20': [
     'Not explained: Every copy of both tiles is in sight, so neither can deal in.',
@@ -59,20 +61,19 @@ const PANELS = {
   's1-9': [
     'Why: Your 6 circles leaves the hand 5 from waiting; Trained AI\'s 3 bamboo leaves it 4 from waiting. Trained AI puts 98.3% on tiles that keep the hand 4 from waiting.',
     'One change and it throws your 6 circles:',
-    '- A hand worth more (2 of 14 tried): if the dora indicator had been the 3 bamboo, not the 9 bamboo, making the 4 bamboo dora (1 more dora in your hand): your 6 circles 60.7%, the 3 bamboo 20.3%.',
-    'Not moved by the score (±16,000) or the round.',
+    '- What the hand is worth (2 of 14 tried): if the dora indicator had been the 3 bamboo, not the 9 bamboo, making the 4 bamboo dora (1 more dora in your hand): your 6 circles 60.7%, the 3 bamboo 20.3%.',
+    'Not moved by the round.',
   ],
   's4-18': [
     'Partly: Your 8 circles leaves the hand 3 from waiting; Trained AI\'s 9 characters leaves it 2 from waiting. Trained AI puts 84.9% on tiles that keep the hand 2 from waiting.',
     'One change and it throws your 8 circles:',
-    '- What is safe (2 of 7 tried): if South had declared riichi with their last discard, the 8 bamboo (a riichi, the 9 characters less safe and your 8 circles safe): your 8 circles 98.3%, the 9 characters 1.5%.',
-    'Not moved by the score (±16,000).',
+    '- What is safe (2 of 6 tried): if South had declared riichi with their last discard, the 8 bamboo (a riichi, the 9 characters less safe and your 8 circles safe): your 8 circles 98.3%, the 9 characters 1.5%.',
   ],
   'why7-1m': [
     'Partly: Trained AI\'s 7 characters keeps thirteen orphans 4 from waiting; your 1 characters leaves it 5 from waiting. Trained AI puts 66.0% on tiles that keep thirteen orphans 4 from waiting.',
     'One change and it throws your 1 characters:',
     '- A faster hand (3 of 7 tried): if your east wind had been a 3 bamboo (thirteen orphans a step further and your hand a step closer to waiting): your 1 characters 94.8%, the 7 characters <0.1%.',
-    '- A hand worth more (12 of 15 tried): if the dora indicator had been the green dragon, not the white dragon, making the red dragon dora (2 more dora in your hand): your 1 characters 99.7%, the 7 characters <0.1%.',
+    '- What the hand is worth (12 of 15 tried): if the dora indicator had been the green dragon, not the white dragon, making the red dragon dora (2 more dora in your hand): your 1 characters 99.7%, the 7 characters <0.1%.',
     '- The table: from 7,000 points more: your 1 characters 56.0%, the 7 characters 30.2%; if this had been South 4, the last hand: your 1 characters 78.4%, the 7 characters 1.0%.',
   ],
   'why7-2s': [
@@ -275,10 +276,10 @@ test('a search stops at the unedited table where Trained AI does not answer it a
 
 test('a Why line whose check cannot ask Trained AI says its fact all the same, not checked, with why in its tooltip', async () => {
   const entry = question('e3-5');
-  const failing = await explainWhy({ ...entry, facts, ask: async () => { throw new Error('The trained opponent did not answer in time'); } });
+  const failing = await explainWhy({ ...entry, facts, ask: async () => { throw new Error('Trained AI did not answer in time'); } });
   assert.deepEqual(saidLines(failing), ['Not checked: You had already thrown a 7 characters, so a wait on it would be furiten. Trained AI puts 93.0% on tiles you had already thrown.']);
   assert.deepEqual([failing.verdict, failing.failure, failing.check],
-    ['not checked', 'The trained opponent did not answer in time', 'The check was not run: The trained opponent did not answer in time.']);
+    ['not checked', 'Trained AI did not answer in time', 'The check was not run: Trained AI did not answer in time.']);
   // A line stopped while it asks is stopped, not said.
   const stop = new AbortController();
   await assert.rejects(explainWhy({ ...entry, facts, signal: stop.signal,
@@ -533,6 +534,18 @@ test('a family one of whose tables a last-hand rule would decide is not said to 
   assert.equal(said.still, 'Not moved by the score.');
 });
 
+test('a score that has Trained AI declare riichi where it threw its tile silently, or throw a third tile, is not said to move nothing', async () => {
+  // South 1 #9's question, Trained AI answering every table as the unedited
+  // one but for 8,000 points fewer.
+  const entry = question('s1-9'), fewer = JSON.stringify(applyEdits(entry.position, scoreEdit(entry.position, -8000)));
+  const still = async moves => (await whatWouldChangeItsMind({ ...entry, facts,
+    ask: async tables => tables.map(table => ({ moves: JSON.stringify(table) === fewer ? moves : entry.weights })) })).said.still;
+  const own = entry.weights.find(move => move.tile === entry.preferred.tile), others = entry.weights.filter(move => move !== own);
+  assert.equal(await still(entry.weights), 'Not moved by the score (±8,000, ±16,000) or the round.');
+  assert.equal(await still([...others, { ...own, weight: 0.01 }, { kind: 'riichi', tile: null, weight: own.weight, throws: own.tile }]), 'Not moved by the round.');
+  assert.equal(await still([...others.filter(move => move.tile !== '4z'), { ...own, weight: 0.1 }, { kind: 'discard', tile: '4z', weight: 0.5 }]), 'Not moved by the round.');
+});
+
 test('everyone is made level only where the points on the table share out in hundreds, and then has one score', () => {
   // With a riichi stick on the table 119,000 points do not: Club seed 16's
   // South 3 #21 was asked "if everyone had had the same score" of 29,800,
@@ -612,11 +625,11 @@ test('only an honour with every copy in sight is said to be one nobody can wait 
   assert.deepEqual([lines, dead], [3626, 917]);
 });
 
-/** What the Why line says of two of the player's tiles that differ only as
- * `mine`, the engine's facts about the player's, and `theirs`, about Trained
- * AI's, say: at the review check's East 1 #1, where the two are alike in all
- * else, against North's riichi where `riichi`. */
-async function whyApart(mine, theirs, { riichi = false } = {}) {
+/** The Why line of two of the player's tiles that differ only as `mine`, the
+ * engine's facts about the player's, and `theirs`, about Trained AI's, say:
+ * at the review check's East 1 #1, where the two are alike in all else,
+ * against North's riichi where `riichi`; and what it says before any check. */
+async function whyOf(mine, theirs, { riichi = false } = {}) {
   const asking = questionAt(reviewCheck, 'East 1 #1', ['8s', '3m']);
   const plain = { shanten: 2, acceptance: 20, forms: { regular: 2, seven_pairs: 5, thirteen_orphans: 9 }, own_river: false, unseen: 3, held: 1, dora: 0,
     valued: false, tiers: [] };
@@ -624,10 +637,28 @@ async function whyApart(mine, theirs, { riichi = false } = {}) {
   const discards = [made({ tile: '8s', ...mine }), made({ tile: '3m', ...theirs })];
   const question = { ...asking, played: { kind: 'discard', tile: discards[0].tile }, preferred: { kind: 'discard', tile: discards[1].tile } };
   question.weights = [{ ...question.played, weight: 0.2 }, { ...question.preferred, weight: 0.8 }];
-  const why = await explainWhy({ ...question, ask: async tables => tables.map(() => ({ moves: question.weights })),
+  return explainWhy({ ...question, ask: async tables => tables.map(() => ({ moves: question.weights })),
     facts: () => ({ dora_held: 0, valued_pairs: [], threats: riichi ? [{ seat: 3, safe: [] }] : [], discards }) });
-  return why.unchecked;
 }
+const whyApart = async (...facts) => (await whyOf(...facts)).unchecked;
+
+test('where only facts of the player\'s tile speak, whichever they are, the line says that the counts favour it, and its tooltip which', async () => {
+  const none = 'No fact the engine counts favours the ', favour = 'Not explained: The counts favour your 8 bamboo.';
+  for (const [mine, theirs, fact, tile = '3 characters'] of [
+    [{}, { dora: 1 }, "Trained AI's 3 characters is dora"],
+    [{ own_river: true }, {}, 'you had already thrown an 8 bamboo, so a wait on it would be furiten'],
+    [{}, { tile: '1z', valued: true, held: 2 }, "Trained AI's east wind breaks a pair of a valued honour", 'east wind'],
+    [{ forms: { regular: 2, seven_pairs: 2, thirteen_orphans: 9 } }, { forms: { regular: 2, seven_pairs: 3, thirteen_orphans: 9 } },
+      "your 8 bamboo keeps seven pairs 2 from waiting; Trained AI's 3 characters leaves it 3 from waiting"],
+    [{}, { acceptance: 1 }, "both leave the hand 2 from waiting; 1 unseen tile would improve it after Trained AI's 3 characters, 20 after your 8 bamboo"],
+    [{ shanten: 0, acceptance: 7 }, { shanten: 0, acceptance: 1 }, "both leave the hand waiting: 1 tile left to win on after Trained AI's 3 characters, 7 after your 8 bamboo"],
+  ]) {
+    const why = await whyOf(mine, theirs);
+    assert.deepEqual([saidLines(why)[0], why.check], [favour, `${none}${tile}; for yours, ${fact}.`]);
+  }
+  const alike = await whyOf({}, {});
+  assert.deepEqual([alike.text, alike.check], ['The counts do not separate the two tiles.', `${none}3 characters.`]);
+});
 
 test('two tiles told apart by how exposed they are against a riichi are never said in the same words', async () => {
   // Every exposure the engine names (discard_facts.rs), each against each: a
@@ -668,10 +699,10 @@ test('after a pair that names the score or the round, that one is not said to ha
   const change = words => singles.find(edit => edit.words.startsWith(words));
   const score = change('you had had 8,000 points more'), round = change('this had been South 4'), dora = change('the dora indicator');
   const riichi = change('South had declared riichi');
-  for (const [pair, still] of [[[score, dora], 'Not moved by the round.'], [[round, riichi], 'Not moved by the score (±16,000).'], [[score, round], ''],
-    [[dora, riichi], 'Not moved by the score (±16,000) or the round.']]) {
+  for (const [pair, still] of [[[score, dora], 'Not moved by the round.'], [[round, riichi], 'Not moved by the score (±8,000, ±16,000).'], [[score, round], ''],
+    [[dora, riichi], 'Not moved by the score (±8,000, ±16,000) or the round.']]) {
     const { said } = await searchWhereOnly(asking, facts, ...pair);
-    assert.equal(said.lead, 'No single change does it. Two together:');
+    assert.equal(said.lead, 'No single change asked does it. Two together:');
     for (const { words } of pair) assert.ok(said.detail.includes(words), `${words}: ${said.detail}`);
     assert.equal(said.still, still, said.detail);
   }
@@ -679,8 +710,8 @@ test('after a pair that names the score or the round, that one is not said to ha
 
 test('nor is the score or the round, where it is the nearest change', async () => {
   const asking = questionAt(reviewCheck, 'East 3 #5', ['3z', '7m']), singles = singleEdits(asking.position, asking);
-  for (const [words, still] of [['you had had 8,000 points more', 'Not moved by the round.'], ['this had been South 4', 'Not moved by the score (±16,000).'],
-    ['the dora indicator', 'Not moved by the score (±16,000) or the round.']]) {
+  for (const [words, still] of [['you had had 8,000 points more', 'Not moved by the round.'], ['this had been South 4', 'Not moved by the score (±8,000, ±16,000).'],
+    ['the dora indicator', 'Not moved by the score (±8,000, ±16,000) or the round.']]) {
     const edit = singles.find(each => each.words.startsWith(words)), { said } = await searchNearest(asking, facts, edit);
     assert.match(said.lead, /^Nothing asked makes it throw /);
     assert.ok(said.detail.startsWith(`Nearest: if ${edit.words}`), said.detail);
@@ -693,13 +724,47 @@ test('a dora indicator moved onto the last unseen copy of an honour in question 
   // west wind, one copy of it unseen, and Trained AI the 7 bamboo. With the
   // west wind for the indicator every west wind is in sight, so the change
   // is said under what is safe, the dora it brings beside it; it was said
-  // under a hand worth more, the west wind's death left unsaid.
+  // under what the hand is worth, the west wind's death left unsaid.
   const asking = questionAt(reviewCheck, 'East 1 #6', ['3z', '7s']);
   const words = 'the dora indicator had been the west wind, not the north wind, making the north wind dora';
   const { said } = await searchWhereOnly(asking, facts, singleEdits(asking.position, asking).find(edit => edit.words === words));
   const line = said.items.find(item => item.includes(words));
   assert.match(line, /^What is safe \(1 of \d+ tried\): /);
   assert.equal(saidOfChange(line), '1 more dora in your hand and every west wind in sight');
+});
+
+test('a discard of the player\'s own that only made a tile furiten is said under their discards, and under what is safe only where it changed that', async () => {
+  const changed = async (where, tiles, words) => {
+    const asking = questionAt(reviewCheck, where, tiles), edit = singleEdits(asking.position, asking).find(each => each.words === words);
+    return (await searchWhereOnly(asking, facts, edit)).said.items.find(item => item.includes(words));
+  };
+  // The review check's East 1 #4, nobody in riichi: it was said under what is
+  // safe, with nothing of the furiten.
+  assert.match(await changed('East 1 #4', ['3m', '7s'], 'your third discard had been a 1 characters, not the 7 bamboo'),
+    /^Your discards \(1 of 1 tried\): if your .* bamboo \(the 7 bamboo no longer furiten\): your 3 characters 90\.0%, the 7 bamboo 10\.0%\.$/);
+  // East 3 #5's 7 characters cannot deal in to North's riichi only because the
+  // player threw one after it.
+  const safe = await changed('East 3 #5', ['3z', '7m'], 'your fourth discard had been a 2 circles, not the 7 characters');
+  assert.match(safe, /^What is safe \(1 of \d tried\): /);
+  assert.equal(saidOfChange(safe), 'the 7 characters no longer safe and the 7 characters no longer furiten');
+});
+
+test('a dora indicator moved is said by what the hand is then worth, more or less, and a tile in question that is dora no more is named', async () => {
+  // The review check's East 2 · 1 honba #1 holds one dora, the 6 circles. With
+  // the 1 characters for the indicator it holds one still, the 2 characters:
+  // that was "A hand worth more", with nothing said of the 6 circles.
+  const words = 'the dora indicator had been the 1 characters, not the 5 circles, making the 2 characters dora';
+  const line = async (where, tiles, twice = false) => {
+    const asking = questionAt(reviewCheck, where, tiles);
+    // The second indicator, a quad's, made the first's tile: dora twice over.
+    if (twice) asking.position = { ...asking.position, indicators: ['5p', '5p'] };
+    const { said } = await searchWhereOnly(asking, facts, singleEdits(asking.position, asking).find(edit => edit.words === words));
+    return said.items.find(item => item.includes(words));
+  };
+  assert.match(await line('East 2 · 1 honba #1', ['6p', '2m']), /^What the hand is worth \(1 of \d+ tried\): if the dora .* dora \(your 6 circles no longer dora\): /);
+  assert.equal(saidOfChange(await line('East 2 · 1 honba #1', ['2m', '6p'])), 'the 6 circles no longer dora');
+  // Dora by two indicators, the 6 circles is dora by one of them still.
+  assert.equal(saidOfChange(await line('East 2 · 1 honba #13', ['6p', '2m'], true)), '1 dora fewer in your hand');
 });
 
 test('a dora is probed by moving the first indicator only where that leaves the two tiles worth the same as dora', async () => {
@@ -773,6 +838,57 @@ test('the table\'s line gives the score at which Trained AI changes its mind eac
     '- The table: from 10,000 points more: your 6 circles 60.7%, the 3 bamboo 20.3%; from 5,000 points fewer: your 6 circles 60.7%, the 3 bamboo 20.3%.',
     'Not moved by the round.',
   ]);
+});
+
+test('a riichi throws the tile it is declared with, whose weight takes the riichi\'s in, while Trained AI does what its heaviest single move says', () => {
+  const [played, preferred] = [{ kind: 'discard', tile: '3s' }, { kind: 'discard', tile: '4m' }];
+  const moves = (mine, theirs, riichi, throws) => [{ ...played, weight: mine }, { ...preferred, weight: theirs }, { kind: 'riichi', tile: null, weight: riichi, throws }];
+  const judged = (...given) => { const { played: P, preferred: A, top, flips } = judge(moves(...given), played, preferred); return [P, A, top.tile, top.declared, flips]; };
+  assert.deepEqual(judged(0, 0.25, 0.75, '3s'), [0.75, 0.25, '3s', true, true], "the player's tile, by riichi");
+  assert.deepEqual(judged(0, 0.25, 0.75, '4m'), [0, 1, '4m', true, false], "Trained AI's own tile, by riichi");
+  assert.deepEqual(judged(0, 0.25, 0.75, '9p'), [0, 0.25, null, true, false], 'a tile with no discard of its own keeps the riichi apart');
+  // The two together would lead, but the 4 characters is the heaviest single
+  // move, and thrown: they are not added up, or its tile would trail another.
+  assert.deepEqual(judged(0.25, 0.5, 0.375, '3s'), [0.25, 0.5, '4m', false, false]);
+  assert.deepEqual(judged(0.125, 0.5, 0.25, '3s'), [0.375, 0.5, '4m', false, false]);
+  // The unedited table is read so too: a tile Trained AI would throw only by
+  // riichi is no tile it is too sure against.
+  const question = weights => ({ played, preferred, weights });
+  assert.deepEqual([searchOffered(question(moves(1e-6, 0.9, 0.1, null))), searchOffered(question(moves(1e-6, 0.9, 0.1, '3s')))], [false, true]);
+  // As the review lists it, a riichi has its tile where one alone can declare it.
+  const listed = tiles => movesOf(tiles.map(tile => ({ kind: 'riichi', tile, weight: 0.5 })));
+  assert.deepEqual([listed(['3s']), listed(['3s', '6s'])], [[{ kind: 'riichi', tile: null, weight: 0.5, throws: '3s' }], [{ kind: 'riichi', tile: null, weight: 0.5, throws: null }]]);
+});
+
+test('a Why line\'s check counts a riichi as the tile it throws, the player\'s or Trained AI\'s', async () => {
+  // South 3 #4 with North's riichi taken back, where Trained AI, stood in for,
+  // now declares riichi itself.
+  const entry = question('s3-4'), said = async throws => {
+    const declares = [{ kind: 'riichi', tile: null, weight: 0.97, throws }, { ...entry.preferred, weight: 0.01 }, { ...entry.played, weight: 0.003 }];
+    return saidLines(await explainWhy({ ...entry, facts, ask: async () => [{ moves: entry.weights }, { moves: declares }] }))[0];
+  };
+  assert.match(await said('7m'), /^Why: .* If North had not declared riichi: your 7 characters 97\.3%, the white dragon 1\.0%\.$/);
+  assert.match(await said('5z'), /^Partly: .* If North had not declared riichi, it still does not choose yours: the white dragon 98\.0%, your 7 characters 0\.3%\.$/);
+});
+
+test('a score step is said "from" there on only where 16,000 points does it too, and "at" it where the search saw that it does not', async () => {
+  const table = async flips => (await scoreSearch(flips)).said.items.find(item => item.startsWith('The table: '));
+  const weights = 'your 6 circles 60.7%, the 3 bamboo 20.3%';
+  assert.equal(await table(gain => gain >= 5000 && gain <= 12000), `The table: at 5,000 points more: ${weights}.`);
+  assert.equal(await table(gain => gain >= 2000 || (gain <= -3000 && gain > -16000)), `The table: from 2,000 points more: ${weights}; at 3,000 points fewer: ${weights}.`);
+});
+
+test('a riichi is weighed among the tiles that keep the hand waiting, whichever of them declares it, and once', async () => {
+  // Club seed 5's East 4 #2, where the 4 or the 7 circles can declare it, and
+  // East 2 #5, where the 2 characters alone can: thrown silently 70% of the
+  // time and by riichi 28%, against a tile that breaks the wait.
+  const why = async (where, [P, A], throws) => {
+    const [played, preferred] = [P, A].map(tile => ({ kind: 'discard', tile })), weights = [{ ...preferred, weight: 0.7 }, { ...played, weight: 0.02 }, { kind: 'riichi', tile: null, weight: 0.28, throws }];
+    return saidLines(await explainWhy({ position: clubFive.get(where).position, played, preferred, weights, facts, ask: async () => assert.fail('nothing to ask') }))[0];
+  };
+  assert.equal(await why('East 4 #2', ['5p', '4p'], null),
+    'Why: Your 5 circles leaves the hand 1 from waiting; Trained AI\'s 4 circles leaves it waiting. Trained AI puts 98.0% on tiles that keep the hand waiting.');
+  assert.match(await why('East 2 #5', ['4m', '2m'], '2m'), /^Why: .* puts 98\.0% on tiles that keep the hand waiting\.$/);
 });
 
 test('a quad is named a kan of its tile, as the hand\'s list of decisions names it', () => {

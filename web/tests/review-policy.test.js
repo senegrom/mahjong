@@ -130,6 +130,48 @@ test('the trained review sends historical positions sequentially and matches mov
   } finally { match.dispose(); }
 });
 
+test('a decision is written for Trained AI only as it is asked, one in the press that opens the notes, and in a batch the page has a turn between two', async () => {
+  const match = new MatchSession(Game, 1, 'club', { formerClub: true });
+  try {
+    match.advance(false); finishHand(match);
+    const { engine } = match, notes = engine.review(), read = engine.review_observation_mortal;
+    // Each decision as it is written posts a message to the page, which must
+    // have been heard by the time the next is written.
+    const written = [], heard = [], { port1, port2 } = new MessageChannel();
+    port1.onmessage = ({ data }) => { heard.push(data); };
+    engine.review_observation_mortal = index => {
+      assert.deepEqual(heard, written, `heard before decision ${index}`);
+      written.push(index);
+      port2.postMessage(index);
+      return read.call(engine, index);
+    };
+    const sure = mask => { const best = open(mask).at(-1); return { action: best, weights: spread(mask, best, .95) }; };
+    // Answered by a message, as by the worker, which comes after those posted
+    // before it: a timer that is due can come before them.
+    const later = answers => new Promise(resolve => {
+      const { port1: here, port2: there } = new MessageChannel();
+      here.onmessage = () => { here.close(); resolve(answers); };
+      there.postMessage(null);
+    });
+    const all = notes.map((_, index) => index), asked = { batch: { size: () => 8, analyze: async positions => later(positions.map(({ mask }) => sure(mask))) } };
+    try {
+      for (const [analyze, options] of [[async (planes, mask) => later(sure(mask)), {}], [null, asked]]) {
+        written.length = heard.length = 0;
+        const going = reviewWithStrong(engine, notes, analyze, options);
+        assert.deepEqual(written, [0], 'one at once');
+        await going;
+        assert.deepEqual(written, all);
+      }
+      // Stopped between two of a batch it reads no more: the engine may be gone.
+      written.length = heard.length = 0;
+      const stop = new AbortController(), stopped = assert.rejects(reviewWithStrong(engine, notes, null, { ...asked, signal: stop.signal }), { name: 'AbortError' });
+      stop.abort();
+      await stopped;
+      assert.deepEqual(written, [0]);
+    } finally { port1.close(); }
+  } finally { match.dispose(); }
+});
+
 test('leaving the hand cancels the trained review before another inference or late result', async () => {
   const match = new MatchSession(Game, 1, 'club', { formerClub: true }); match.advance(false); finishHand(match);
   const abort = new AbortController(), progress = [];

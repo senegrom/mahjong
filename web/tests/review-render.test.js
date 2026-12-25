@@ -72,7 +72,9 @@ test('a self-draw win passed up is explained as a missed ron is, and a riichi le
   assert.ok(even.length, 'two tiles as good');
   for (const note of even) {
     assert.equal(note.reason, "as good as the adviser's move");
-    assert.match(review([note]).replace(/\s+/g, ' '), /1 of 1 decision matched Club\./);
+    // The hand is matched, and no more is said of it than that: Club named
+    // another tile.
+    assert.match(review([note]).replace(/\s+/g, ' '), /1 of 1 decision matched Club\..*>Every move was as good as the adviser's\.</);
   }
 });
 
@@ -280,7 +282,7 @@ test("the hand's notes shut the review's gate before their first question, and o
 
   // A failure, or no answer in time, which fails every request the worker
   // holds: open as it comes, and said.
-  for (const error of [new Error('The opponent worker failed'), new Error('The trained opponent did not answer in time')]) {
+  for (const error of [new Error('Trained AI failed'), new Error('Trained AI did not answer in time')]) {
     asking = new Asking();
     notes = askingNotes(asking);
     notes.run();

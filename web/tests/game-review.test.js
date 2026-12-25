@@ -572,7 +572,7 @@ test('a decision a last-hand rule made is staged as the rule\'s, not flagged for
   assert.deepEqual(moveWeight(declared, choices[2]), { weight: 0.97, given: false });
   const hand = { name: 'South 4', frames: [frame({ kind: 'riichi', tile: '9p' })] };
   const said = (decision, options = {}) => stepSaid({ hand, step: 0, decision: { ...decision, judgement: judgement(decision) }, ...options });
-  const line = 'by rule (last hand: every win keeps it first, so no riichi)';
+  const line = 'by rule (last hand: every win leaves it first, so no riichi)';
   assert.equal(said(declared), 'South 4, decision 1 of 1. Your turn, 30 tiles left. You: declares riichi on the 9 circles, 97.0%. '
     + `Trained AI: discards the 9 circles, ${line}.`);
   assert.equal(said(declared, { pick: choices[0] }), 'South 4, decision 1 of 1. Your turn, 30 tiles left. You: declares riichi on the 9 circles, 97.0%. '
@@ -839,6 +839,70 @@ test('a slow device holds after each hand until the player asks for the next one
   } finally { review.dispose(); }
 });
 
+test('a hand named while another is under review is next, on a slow device too, which holds only after it', async () => {
+  let clock = 0;
+  const order = [], saved = savedAfter(game, scanMatch(Game, game)[3].end);
+  // What the player presses while a hand is under review: `presses[hand]`,
+  // as its third batch is asked, when the device is known to be slow.
+  const slow = (presses, batches = {}) => {
+    const review = new MatchReview(Game, saved, { now: () => clock, analyzeBatch: async (positions, signal) => {
+      clock += positions.length * (SLOW_MS + 100);
+      const at = review.current;
+      if (order.at(-1) !== at) order.push(at);
+      if ((batches[at] = (batches[at] ?? 0) + 1) === 3) presses[at]?.(review);
+      return network()(positions, signal);
+    } });
+    return review;
+  };
+  const said = [], review = slow({ 3: review => {
+    said.push(review.upNext);
+    review.review([1]);
+    said.push(review.upNext);
+    review.review([2]);
+    said.push(review.upNext);
+  } });
+  try {
+    assert.equal(review.upNext, null, 'nothing is under review');
+    review.review();
+    assert.equal(review.upNext, null, 'nor known to go on, the device not measured yet');
+    await settled(review);
+    // Slow, it would have held: nothing was next until a hand was named, and
+    // both named are reviewed, the last pressed first, before it holds.
+    assert.deepEqual([said, order, review.held, review.upNext, review.queue], [[null, 1, 2], [3, 2, 1], true, null, [0]]);
+  } finally { review.dispose(); }
+  // Named and then stopped, a hand has no word left that keeps a hold off.
+  order.length = 0;
+  const stopped = slow({ 3: review => { review.review([1]); review.stop(); } });
+  try {
+    stopped.review();
+    await settled(stopped);
+    stopped.review([2, 1]);
+    await settled(stopped);
+    assert.deepEqual([order, stopped.held, stopped.queue], [[3, 2], true, [1]]);
+  } finally { stopped.dispose(); }
+});
+
+test('the hand that follows by itself is next once the device is measured and is not slow, and none is next before which the review then holds', async () => {
+  let clock = 0;
+  const saved = savedAfter(game, scanMatch(Game, game)[3].end);
+  // What was said to be next while each hand was under review, and whether the
+  // review then held.
+  for (const [each, patient, expected] of [
+    [SLOW_MS - 100, false, [[[3, [null, 0]], [0, [1]], [1, [2]], [2, [null]]], false]],
+    [SLOW_MS + 100, false, [[[3, [null]]], true]],
+    [SLOW_MS + 100, true, [[[3, [0]], [0, [1]], [1, [2]], [2, [null]]], false]],
+  ]) {
+    const said = new Map(), review = new MatchReview(Game, saved, { now: () => clock,
+      analyzeBatch: async (positions, signal) => { clock += positions.length * each; return network()(positions, signal); },
+      onChange: ({ current, upNext }) => { if (current !== null) said.set(current, (said.get(current) ?? new Set()).add(upNext)); } });
+    try {
+      review.review(undefined, { patient });
+      await settled(review);
+      assert.deepEqual([[...said].map(([hand, next]) => [hand, [...next]]), review.held], expected, `${each} ms a position${patient ? ', the rest asked for' : ''}`);
+    } finally { review.dispose(); }
+  }
+});
+
 test('the time left is what the rest then takes, batch by batch within a hand as well as between hands, and a hand stopped counts whole again', async () => {
   // A clock of the test's own, 1.2 seconds a position. The game has no forced
   // move, and the network is sure of each and declares nothing: a decision is
@@ -1091,14 +1155,14 @@ test('stopping puts the hand being reviewed back, and a failure says what failed
 
   let fail = true;
   const flaky = async (positions, signal) => {
-    if (fail) throw new Error('The trained opponent did not answer in time');
+    if (fail) throw new Error('Trained AI did not answer in time');
     return network()(positions, signal);
   };
   const retried = new MatchReview(Game, game, { analyzeBatch: flaky });
   try {
     retried.review();
     await settled(retried);
-    assert.equal(retried.failure, 'The trained opponent did not answer in time');
+    assert.equal(retried.failure, 'Trained AI did not answer in time');
     assert.ok(retried.hands.every(hand => hand.status === 'waiting'));
     fail = false;
     retried.review();

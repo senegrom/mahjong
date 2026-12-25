@@ -3,7 +3,7 @@
   import Tile from './Tile.svelte';
   import DecisionFilter from './DecisionFilter.svelte';
   import { decisionInBrief, decisionKey, handEntry, hiddenAt, listedIn } from './game-review.js';
-  import { signed } from './ui.js';
+  import { repeatedClick, signed } from './ui.js';
 
   /**
    * The review's list of hands and decisions, from which the player goes to
@@ -12,7 +12,7 @@
    * its name, what it changed for the player and how it ended, with a line
    * for each decision the filter keeps, the player's move and Trained AI's in
    * tiles. A hand not yet reviewed says how far its review has got, and
-   * offers to be reviewed next.
+   * offers to be reviewed next; the one that is (`upNext`) says so instead.
    *
    * `place` is the decision on show, whose line is current; where the filter
    * does not keep it, its line is drawn in its place all the same, dim, until
@@ -28,7 +28,7 @@
    * line keeps it back too, "?" in its place, until the player reveals that
    * decision (`revealed`, by "hand:step", hiddenAt).
    */
-  let { hands, place = null, filter = $bindable('flagged'), counts, hints = true, trainedAvailable = false, empty = '', complete = true, over = true,
+  let { hands, upNext = null, place = null, filter = $bindable('flagged'), counts, hints = true, trainedAvailable = false, empty = '', complete = true, over = true,
     open = true, bar = 0, hideMove = false, revealed = {}, onplace, onreview, children } = $props();
   let root = $state(null);
 
@@ -49,7 +49,7 @@
   // where that is; else the first line or heading in view, unless the box is
   // at its top, where it stays. A line kept still whatever the player looks
   // at would move all they read above it by the lines arriving in between.
-  // Safari has no scroll anchoring, so the boxes have none (GameReview), and
+  // Safari before 27 has no scroll anchoring, so the boxes have none (GameReview), and
   // the list does it itself, alike in every browser. The line on show, kept
   // still, stays in view too, clear of the step bar as that grows over it. A
   // folded list keeps nothing: the browser may still lay out what it hides,
@@ -173,10 +173,15 @@
   // the one on show wherever the filter leaves it out.
   const steps = hand => hand.frames.flatMap((_, step) => (listedIn(hand.decisions?.[step] ?? null, filter) || on(hand.index, step) ? [step] : []));
 
+  // A hand's Review goes as it is pressed, and what was below it moves up
+  // under the pointer: the second press of a double click or tap was meant
+  // for the Review, not for that.
+  const once = act => event => { if (!repeatedClick(event)) act(); };
+
   function handState(hand) {
     if (!hand.frames.length) return 'No decisions';
     if (hand.status === 'reviewing') return `Reviewing, ${hand.done ?? 0} of ${hand.frames.length}`;
-    if (hand.status !== 'done') return `${hand.frames.length} decision${hand.frames.length === 1 ? '' : 's'}, not reviewed`;
+    if (hand.status !== 'done') return `${hand.frames.length} decision${hand.frames.length === 1 ? '' : 's'}, ${hand.index === upNext ? 'next' : 'not reviewed'}`;
     return '';
   }
 </script>
@@ -199,7 +204,7 @@
           <!-- A hand's name goes to its first decision the filter keeps, or
                to its first decision if the filter keeps none there. -->
           {#if hand.frames.length}
-            <button type="button" class="name" data-hand-row={hand.index} onclick={() => onplace(handEntry(hands, filter, hand.index))}>{hand.name}</button>
+            <button type="button" class="name" data-hand-row={hand.index} onclick={once(() => onplace(handEntry(hands, filter, hand.index)))}>{hand.name}</button>
           {:else}
             <span class="name">{hand.name}</span>
           {/if}
@@ -208,8 +213,8 @@
           {#if said}<span class="state">{said}</span>{/if}
           <!-- The header names the hand, so the button need only say what it
                does; its accessible name names the hand too, after that word. -->
-          {#if hand.status === 'waiting' && hand.frames.length && trainedAvailable}
-            <button type="button" class="app-control review" data-review-hand={hand.index} onclick={() => onreview(hand.index)}
+          {#if hand.status === 'waiting' && hand.index !== upNext && hand.frames.length && trainedAvailable}
+            <button type="button" class="app-control review" data-review-hand={hand.index} onclick={once(() => onreview(hand.index))}
               aria-label={`Review: ${hand.name}`}>Review</button>
           {/if}
         </div>
@@ -229,7 +234,7 @@
               <li>
                 <button type="button" class="line" class:flag={line.flagged} class:outside={!listedIn(decision, filter)}
                   data-step-to={key} data-flagged={line.flagged ? key : undefined} aria-current={on(hand.index, step) ? 'step' : undefined}
-                  aria-label={`Decision ${step + 1}. ${line.said}`} onclick={() => onplace({ hand: hand.index, step })}>
+                  aria-label={`Decision ${step + 1}. ${line.said}`} onclick={once(() => onplace({ hand: hand.index, step }))}>
                   <span class="number">{step + 1}</span>
                   {#if line.offered}<span class="token">on <Tile tile={line.offered} size="tiny" dora={dora.includes(line.offered)} /></span>{/if}
                   {@render token(line.you, dora)}

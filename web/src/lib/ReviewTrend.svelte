@@ -59,7 +59,9 @@
     <p class="count">{figure.matched} of {figure.decisions} decision{figure.decisions === 1 ? '' : 's'} with a choice</p>
     {#if change !== null}
       <p class="change">{change === 0 ? 'Same as' : `${change > 0 ? '+' : '−'}${Math.abs(change)} points against`} your {earlier.length === 1 ? 'previous game' : `previous ${earlier.length} games`} ({percent(earlierShare)})</p>
-    {:else if !complete && earlier.length}
+    {:else if !complete && earlier.length && !judged.some(game => game.id === current)}
+      <!-- A game reviewed whole before, its review gone with a reload, is in
+           the table below already. -->
       <p class="change">Joins your trend once {over ? '' : 'the game is over and '}fully reviewed.</p>
     {/if}
     {#if elsewhere}

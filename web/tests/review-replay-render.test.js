@@ -423,7 +423,7 @@ test("where one of the last hand's rules made Trained AI's move, its view says s
   };
   const note = markup => /<p class="note[^"]*" data-rule="">([^<]*)<\/p>/.exec(markup)?.[1] ?? null;
   const thrown = view(ruled(plain));
-  assert.equal(note(thrown), 'Last hand: every win keeps it first, so no riichi.');
+  assert.equal(note(thrown), 'Last hand: every win leaves it first, so no riichi.');
   assert.doesNotMatch(thrown, /Both declared riichi/);
   // One column left, the player's, so no table.
   assert.doesNotMatch(thrown, /What each move leaves/);
@@ -437,9 +437,9 @@ test("where one of the last hand's rules made Trained AI's move, its view says s
   assert.deepEqual(heads(view(ruled(other))), ['You', 'Trained AI']);
   // Both rules, decline's line first; agreed, the line all the same.
   assert.equal(note(view(ruled(plain, { ruled: { rules: [DECLINE_RULE, DAMA_RULE] } }))),
-    'Last hand: this win would leave it last · Last hand: every win keeps it first, so no riichi.');
+    'Last hand: this win would leave it last · Last hand: every win leaves it first, so no riichi.');
   assert.equal(note(view(ruled(plain, { played_kind: 'discard', agreed: true, judgement: null }))),
-    'Last hand: every win keeps it first, so no riichi.');
+    'Last hand: every win leaves it first, so no riichi.');
   // No rule, no line.
   assert.equal(note(view(at.decision)), null);
   assert.doesNotMatch(view(at.decision), /Last hand/);

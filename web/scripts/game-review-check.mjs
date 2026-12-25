@@ -48,9 +48,9 @@
  * stays on the screen and keeps still what the player is looking at, the
  * page not moving: a line pressed while later hands are reviewed, a filter
  * pressed at its top, and an earlier hand scrolled to while a later one is
- * reviewed. The review's buttons hand focus on as they go, and Next, waiting
- * for the answers of a hand the player went to, keeps its focus and then goes
- * on. A flagged answer to another's discard, from a game whose player calls
+ * reviewed. The review's buttons hand focus on as they go, and Next goes on
+ * through a hand under review, keeping its focus, and by the filter once the
+ * hand is answered. A flagged answer to another's discard, from a game whose player calls
  * everything, says in the step bar whose tile it answers, which that seat's
  * row outlines; with Trained AI's move kept back, it is answered by a call or
  * Pass picked by keyboard, kept as Now. The review's two settings, "Hide
@@ -954,8 +954,8 @@ async function workerQuiet(page) {
 /** The lines of what a search found that name the kinds of change: each
  * kind's line, "A faster hand (7 of 7 tried): if …", with how many of its
  * changes flip the choice of how many asked, and the table's, "The table: …". */
-const KINDS = ['A faster hand', 'A hand worth more', 'What is safe', 'The shape of the hand', 'The table'];
-const kindOf = item => /^(A faster hand|A hand worth more|What is safe|The shape of the hand) \((\d+) of (\d+) tried\): if .+: .+\.$/.exec(item)
+const KINDS = ['A faster hand', 'What the hand is worth', 'What is safe', 'Your discards', 'The shape of the hand', 'The table'];
+const kindOf = item => /^(A faster hand|What the hand is worth|What is safe|Your discards|The shape of the hand) \((\d+) of (\d+) tried\): if .+: .+\.$/.exec(item)
   ?? /^(The table): .+\.$/.exec(item);
 
 /** The tile-throwing game's decisions, by the saved command that made each. */
@@ -1394,10 +1394,9 @@ try {
     // position late, about a second for a full batch, so that later hands
     // are still being reviewed while the list is used, however fast the
     // machine. The delay is by the position, not by the batch, so that none
-    // reads as a slow device's, over half a second a position, which would
-    // open the list by itself (GameReview) whatever the player left it as: a
-    // second's delay on a batch of one position, such as a declaration's,
-    // would.
+    // reads as a slow device's, over half a second a position, whose review
+    // holds and then opens the list by itself (GameReview): a second's delay
+    // on a batch of one position, such as a declaration's, would.
     for (const [width, height] of [[390, 844], [320, 568], [844, 390], [800, 1280]]) {
       const size = `${width}x${height}`, page = await openPage(width, height, { touch: true, positionDelay: 120 });
       await reviewWholeGame(page);
@@ -1555,10 +1554,10 @@ try {
     assert.deepEqual(page.errors, []);
   });
 
-  await cases.check("on a slow device the list opens by itself once, offering each hand still to review, and the review's lists stay as the player leaves them: the list as the review goes on, a hand's events across a step with none and across hands, and the trend", async () => {
+  await cases.check("on a slow device the list opens by itself at the first hold, offering each hand still to review, and the review's lists stay as the player leaves them: the list as the review goes on, a hand's events across a step with none and across hands, and the trend", async () => {
     // Each batch reaches the worker four and a half seconds late, over half a
     // second a position: a device slow enough to hold after each hand, for
-    // which the list opens. A game reviewed before this one gives the trend a
+    // which the list opens, and not before. A game reviewed before this one gives the trend a
     // table of games. A tablet's width, where the list is folded above the
     // decision.
     const page = await openPage(800, 1280, { answerDelay: 4500,
@@ -1572,8 +1571,14 @@ try {
     };
     const list = 'details[data-review-index]', trendTile = '[data-game-review] details[data-trend]';
     await page.click('.standings [data-review-game]');
+    await page.waitForSelector(list);
+    // Whether it was open at any time while the hand was under review.
+    await page.$eval(list, details => { window.openedEarly = false; details.addEventListener('toggle', () => {
+      if (details.open && !document.querySelector('[data-game-review] [data-next-hand]')) window.openedEarly = true; }); });
     await page.waitForSelector('[data-game-review] [data-next-hand]', { timeout: 300000 });
-    assert.equal(await page.$eval(list, details => details.open), true, 'the list opens for the hold');
+    await page.waitForFunction(selector => document.querySelector(selector).open, { timeout: 5000 }, list)
+      .catch(() => assert.fail('the list opens for the hold'));
+    assert.equal(await page.evaluate(() => window.openedEarly), false, 'and not before it');
     // Each hand not reviewed yet offers to be reviewed next, in its header.
     const offered = await page.$$eval('[data-review-index] [data-review-hand]', buttons => buttons.map(button => button.getAttribute('aria-label')));
     assert.ok(offered.length && offered.every(label => /^Review: \w+ \d/.test(label)), offered.join(', '));
@@ -1706,7 +1711,7 @@ try {
     assert.deepEqual(page.errors, []);
   });
 
-  await cases.check("the review's own buttons hand focus on as they change, by keyboard", async () => {
+  await cases.check("the review's own buttons hand focus on as they change, by keyboard, Enter held down on a hand's Review too, and the hand pressed says that it is next", async () => {
     const page = await openPage(1100, 900);
     await page.click('.standings [data-review-game]');
     const focused = selector => page.waitForFunction(selector => document.activeElement?.matches(selector), { timeout: 15000 }, selector);
@@ -1723,14 +1728,29 @@ try {
     // focus goes to the hand's name, beside where the button was.
     await openList(page);
     await page.waitForSelector('[data-review-index] [data-review-hand]');
-    const hand = await page.$eval('[data-review-index] [data-review-hand]', button => button.dataset.reviewHand);
+    const hand = await page.$eval('[data-review-index] [data-review-hand]', button => button.dataset.reviewHand), place = await stepText(page);
+    assert.notEqual(place, placeOf(hands[hand], 0), 'a hand that is not on show');
     await page.focus(`[data-review-index] [data-review-hand="${hand}"]`);
-    await page.keyboard.press('Enter');
+    // Held down, Enter does not go on to press the name, which goes to the hand.
+    await page.keyboard.down('Enter');
     await focused(`[data-review-index] [data-hand-row="${hand}"]`);
+    await page.keyboard.down('Enter');
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await settle(page);
+    assert.equal(await stepText(page), place, 'a held Enter reviews the hand and goes nowhere');
+    // Another hand's Review, pressed while that one is under review: it says
+    // that it is next, and focus stays beside it.
+    const then = await page.$eval('[data-review-index] [data-review-hand]:not(:disabled)', button => button.dataset.reviewHand);
+    await page.focus(`[data-review-index] [data-review-hand="${then}"]`);
+    await page.keyboard.press('Enter');
+    await focused(`[data-review-index] [data-hand-row="${then}"]`);
+    const said = await page.$eval(`[data-review-index] [data-hand="${then}"]`, item => ({ status: item.dataset.status, state: item.querySelector('.state')?.textContent }));
+    assert.ok(said.status !== 'waiting' || / next$/.test(said.state), JSON.stringify(said));
     assert.deepEqual(page.errors, []);
   });
 
-  await cases.check("Next, on a hand still to be reviewed, keeps its focus as the review reaches the hand and it waits for the hand's answers, does nothing meanwhile, and then goes on", async () => {
+  await cases.check("Next goes on through a hand still to be reviewed as the review reaches it, a decision at a time, keeps its focus, and goes on by the filter once the hand is answered", async () => {
     // Each batch reaches the worker two seconds late, so that the player can
     // go to a hand before the review reaches it.
     const page = await openPage(1100, 900, { answerDelay: 2000 });
@@ -1744,31 +1764,30 @@ try {
     // A hand that has a decision to put to Trained AI, waiting behind another
     // that does, gone to by its name in the list.
     const waiting = await page.$$eval(`${rail} [data-hand][data-status="waiting"]`, items => items.map(item => Number(item.dataset.hand)));
-    const target = waiting.filter(index => facts[index].some(fact => !fact.forced))[1];
+    const target = waiting.filter(index => facts[index].length > 1 && facts[index].some(fact => !fact.forced))[1];
     assert.ok(target !== undefined, `a hand waiting behind another: ${waiting.join(', ')}`);
     await page.focus(`${rail} [data-hand-row="${target}"]`);
     await page.keyboard.press('Enter');
     await onPlace(page, hands[target], 0);
     await page.focus('[data-game-review] [data-next]');
-    /** Whether Next has focus, is disabled, and waits, said to be disabled. */
+    /** Whether Next has focus, whether it can be pressed, and its name. */
     const next = () => page.$eval('[data-game-review] [data-next]', button => ({ focused: document.activeElement === button,
-      disabled: button.disabled, waiting: button.getAttribute('aria-disabled') === 'true' }));
-    // As the review reaches the hand, Next waits for its answers, said to be
-    // disabled, and keeps focus; a press meanwhile goes nowhere.
+      disabled: button.disabled, name: button.getAttribute('aria-label') }));
+    // As the review reaches the hand, Next still goes on through it: none of
+    // its decisions is known yet to be one the filter keeps or not.
     await page.waitForSelector(`${rail} [data-hand="${target}"][data-status="reviewing"]`, { timeout: 300000 });
-    assert.deepEqual(await next(), { focused: true, disabled: false, waiting: true }, "Next waits for the hand's answers, keeping focus");
+    assert.deepEqual(await next(), { focused: true, disabled: false, name: 'Next decision' }, 'Next goes on as the hand is reviewed');
     await page.keyboard.press('Enter');
-    await settle(page);
-    assert.equal(await stepText(page), placeOf(hands[target], 0), 'Next waiting goes nowhere');
-    // Answered, Next goes on from where the player was, focus still on it.
+    await onPlace(page, hands[target], 1);
+    // Answered, Next goes on by the filter from there, focus still on it.
     await page.waitForSelector(`${rail} [data-hand="${target}"][data-status="done"]`, { timeout: 300000 });
     await settle(page);
-    assert.deepEqual(await next(), { focused: true, disabled: false, waiting: false }, 'Next goes on once the hand is answered, focus still on it');
+    assert.deepEqual(await next(), { focused: true, disabled: false, name: 'Next decision where Trained AI differed' }, 'Next goes by the filter once the hand is answered');
     await page.keyboard.press('Enter');
     await page.waitForFunction(text => document.querySelector('[data-game-review] [data-step]')?.textContent !== text, { timeout: 5000 },
-      placeOf(hands[target], 0));
+      placeOf(hands[target], 1));
     const [hand, step] = (await page.$eval(`${rail} [aria-current="step"]`, item => item.dataset.stepTo)).split(':').map(Number);
-    assert.ok(hand > target || (hand === target && step > 0), `Next goes on, to ${hand}:${step}`);
+    assert.ok(hand > target || (hand === target && step > 1), `Next goes on, to ${hand}:${step}`);
     assert.deepEqual(page.errors, []);
   });
 
@@ -2219,7 +2238,7 @@ try {
         .catch(async () => assert.fail(`focus on what the search found as Cancel goes, not on ${await focusedName(page)}`));
       const found = await insightAt(page);
       assert.deepEqual([found.button, found.searching, found.said], [null, null, '']);
-      assert.match(found.lead, /^(One change and it throws your .+:|No single change does it\. Two together: if .+\.|Nothing asked makes it throw your .+\.( Nearest: if .+\.)?|Asked again, Trained AI answered this table differently, so no change was tried\.)$/,
+      assert.match(found.lead, /^(One change and it throws your .+:|No single change asked does it\. Two together: if .+\.|Nothing asked makes it throw your .+\.( Nearest: if .+\.)?|Asked again, Trained AI answered this table differently, so no change was tried\.)$/,
         found.lead);
       if (!found.lead.startsWith('One change')) continue;
       // A line for each kind of change that flips it, in the order the kinds

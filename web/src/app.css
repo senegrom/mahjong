@@ -129,12 +129,13 @@ select {
 
 /* Windows' high contrast draws no background and no shadow of the page's: a
    white dragon, which is all frame, was nothing at all, a tile had no ring or
-   edge, and of the modes and the lists none looked chosen. Menus are the
-   browser's own there, whose chevron has the theme's colour. */
+   edge, and of the modes and the lists, and the decisions of the game's
+   review, none looked chosen. Menus are the browser's own there, whose
+   chevron has the theme's colour. */
 @media (forced-colors: active) {
   select { appearance: auto; background-image: none !important; }
   .tile, .back, .stick, .swatch { forced-color-adjust: none; }
-  [aria-pressed='true']:not(.tile, :focus-visible) { outline: 3px solid Highlight; outline-offset: -3px; }
+  :is([aria-pressed='true'], [aria-current='step']):not(.tile, :focus-visible) { outline: 3px solid Highlight; outline-offset: -3px; }
 }
 
 /* Heard by screen readers, never seen, and taking no room. A live region is

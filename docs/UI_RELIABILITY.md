@@ -56,7 +56,7 @@ behind the ones ahead of it does not count, so a note or a move queued behind
 a batch waits for the batch, however slow the device, and is timed only from
 when it begins. A request that runs past its deadline ends the worker and
 fails every request still waiting on it, those queued behind it too, and
-whoever asked says so: the notes that the trained opponent did not answer in
+whoever asked says so: the notes that Trained AI did not answer in
 time, the review the same as it stops, and a Trained opponent's table by
 offering its recovery. A request the worker never begins, as when the worker
 dies without an error, fails the same way when its backstop runs out: its own
@@ -183,8 +183,8 @@ between hands.
   at, as scroll anchoring would: the control in the box that has focus, else
   the line on show, else the first line in view. Keeping the line on show
   still whatever the player looked at moved everything they read above it by
-  the lines arriving in between. Safari has no scroll anchoring, so the boxes
-  turn Chromium's off (`overflow-anchor: none`) and behave alike in every
+  the lines arriving in between. Safari before 27 has no scroll anchoring, so the
+  boxes turn Chromium's off (`overflow-anchor: none`) and behave alike in every
   browser.
 - A screen reader announces a status line only once it already knows it. So
   these lines wait in the page, empty and out of sight, before their words

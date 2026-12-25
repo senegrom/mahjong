@@ -75,7 +75,8 @@ iPhone zooms the page in at a smaller one. Every menu is drawn by the page, its
 chevron too: Safari's engine lays a light box of its own over one it draws, on
 which the page's ivory words could not be read. In Windows' high contrast the
 tiles keep their own colours, rings and frames, without which a white dragon
-was not there at all, and a pressed mode or filter is outlined.
+was not there at all, and a pressed mode or filter is outlined, as is the line
+of the decision on show in the game's review.
 
 A window need not be a whole number of pixels wide: at a browser zoom of 125
 per cent, 951 of the screen's pixels are 760.8. The bounds of a phone's width
@@ -511,6 +512,11 @@ the page with the failure it answers, so as it is pressed focus goes on to the
 review's heading, where it came as the review opened, rather than dropping to
 the page; the page moves to show the heading only for a keyboard's press.
 
+A look at Watch, Physical or Guided play takes the notes from the page, and
+Play gives them back as they were left: once Trained AI has given all its
+answers none is asked again, the filter and the shown answers are the player's,
+and on a phone the result is still aside.
+
 With Trained AI as the adviser, each decision gives Trained AI's weight for its
 own choice and, where the player chose otherwise, for the player's move; a
 riichi gives its declaration weight and the discard's weight given riichi.
@@ -524,11 +530,11 @@ AI's percentages": "How strongly it prefers each move, not a chance of winning.
 Declaring riichi and the discard given riichi are weighed separately." Where
 one of the last hand's rules made Trained AI's move, whose weight did not
 choose it, the line says "Trained preference: by rule", the rule's line its
-title ("Last hand: every win keeps it first, so no riichi", or "Last hand: no
+title ("Last hand: every win leaves it first, so no riichi", or "Last hand: no
 win could lift it off last, so no riichi"), which a screen reader hears in
 full; the player's move keeps its weight. The tile guide says what the three
 rules do, under "by rule": "In South 4, the last hand, Trained AI skips riichi
-where every win keeps it first or none could lift it off last, and declines a
+where every win leaves it first or none could lift it off last, and declines a
 win that would leave it last."
 
 With Club as the adviser, a decision where the player chose otherwise gives
@@ -788,7 +794,8 @@ says how far the review has got, and once every hand is reviewed it says so,
 the whole game's ("All hands reviewed: 75 decisions."), and is no longer shown.
 **Back to the result** brings the table and the result back as they were left,
 with focus on the button that opened the review; on a phone the sheet is up
-again rather than stepping aside, the button in its row at its foot. Where the
+again rather than stepping aside, the hand's notes open or not, the button in
+its row at its foot. Where the
 player was, `{ hand, step }`, is kept for the match (App's `reviewPlace`): the
 review opens there again, from the result or from the standings, and only where
 it has been taken on to hands played since does it open on the newest of them
@@ -926,8 +933,8 @@ after a change of the screen's size. Where hands reviewed meanwhile or another
 filter draw the list again, what the player is looking at stays where it is, as
 a browser's scroll anchoring keeps it: the control in the list that has focus,
 else the line on show, else the first line in view, or the top of a list at its
-top. Safari has no scroll anchoring, so the boxes have none, and the list does
-it itself. Its lines are kept by their hand and number, so that lines of other
+top. Safari before 27 has no scroll anchoring, so the boxes have none, and the
+list does it itself. Its lines are kept by their hand and number, so that lines of other
 hands arriving as they are reviewed never take one away, or keyboard focus on
 it. Where the screen changes across that size, a control of the list that had
 focus has it again where the list is drawn now.
@@ -1024,7 +1031,7 @@ the page from the start, says the step in one line as it changes ("East 4,
 decision 12 of 15. Your turn, 36 tiles left. You: discards the red dragon,
 2.0%. Trained AI: discards the 8 bamboo, 95.5%. Flagged."), the table in the
 words the table itself uses for the wall and a riichi, and a rule's line in
-full ("Trained AI: discards the 9 circles, by rule (last hand: every win keeps
+full ("Trained AI: discards the 9 circles, by rule (last hand: every win leaves
 it first, so no riichi)."). In the hand, "You" stands over the tile the player
 threw and "AI" over Trained AI's, which is ringed in blue as Agent watch and
 Guided play ring the agent's choice, as the tile guide's blue ring says ("You
@@ -1037,7 +1044,7 @@ the hand is ("AI", "You"); a screen reader hears each in the engine's words
 ("discards the 8 bamboo, 95.5%, Trained AI's choice"). Where both declared
 riichi it says once that the tiles are compared given riichi; where one of the
 last hand's rules made Trained AI's move, agreed or not, it gives the rule's
-line instead ("Last hand: every win keeps it first, so no riichi."), over
+line instead ("Last hand: every win leaves it first, so no riichi."), over
 weights that stay the network's. It leads with the five heaviest moves and
 those it tags; **Show 3 more moves** shows the rest and stays, as **Show fewer
 moves**, so focus stays on it. The tile guide in the settings says what the
@@ -1058,94 +1065,99 @@ decision, and the saved match is never touched.
 
 **Why, and what would change its mind.** Where the player threw one tile and
 Trained AI chose to throw another, and no last-hand rule made its move, whose
-weights then did not choose it, its view ends with the review's reasoning
-about the two (`review-insight.js`), which App keeps for the match beside the
-review (`MatchInsight`). First the Why line: the engine's fact that separates
-the two tiles, with its verdict. **Why** where Trained AI puts 95% or more on
-the tiles that share the fact and, where the fact has a clean change, taking
-it away halves its lead; **Partly** where a check fails; **Not explained**
-where no fact favours its tile ("Partly: You had already thrown a 7
-characters, so a wait on it would be furiten. Trained AI puts 93.0% on tiles
-you had already thrown."); **Not checked** where the check could not be run,
-the fact said all the same: Trained AI, asked the table again, answered it
-otherwise than the review recorded, or could not be asked. Partly, Not
-explained and Not checked are buttons whose title, a tooltip, is the check's
-workings or why it was not run ("Asked again, Trained AI answered this table
-differently, so the check was not run."), and which show them under the line
-when pressed, for a keyboard, a finger or a screen reader. A line that fails
-before it has its fact says why ("Not checked: The trained opponent did not
-answer in time."), and a line that could not ask Trained AI asks again when
-its decision is next shown. The line is worked out as the decision is shown,
-in the page's engine and at most two forward passes, the second for its
-tables Trained AI hesitates over, renamed, and drawn with what follows it
-once it is had, so nothing moves under a pointer. Then **What would change
-its mind?**, with about how long the search takes, from the tables it asks
-first to the most it may ask, each 1.43 positions on average, those Trained
-AI hesitates over asked twice, at the review's own time a position as it
-stood when the decision came on show, so the words do not change under the
+weights then did not choose it, its view ends with the review's reasoning about
+the two (`review-insight.js`), which App keeps for the match beside the review
+(`MatchInsight`). First the Why line: the engine's fact that separates the two
+tiles, with its verdict. **Why** where Trained AI puts 95% or more on the tiles
+that share the fact and, where the fact has a clean change, taking it away
+halves its lead; **Partly** where a check fails; **Not explained** where no
+fact favours its tile ("Partly: You had already thrown a 7 characters, so a
+wait on it would be furiten. Trained AI puts 93.0% on tiles you had already
+thrown."); **Not checked** where the check could not be run, the fact said all
+the same: Trained AI, asked the table again, answered it otherwise than the
+review recorded, or could not be asked. Partly, Not explained and Not checked
+are buttons whose title, a tooltip, is the check's workings or why it was not
+run ("Asked again, Trained AI answered this table differently, so the check was
+not run."), and which show them under the line when pressed, for a keyboard, a
+finger or a screen reader. A line that fails before it has its fact says why
+("Not checked: Trained AI did not answer in time."), and a line that could not
+ask Trained AI asks again when its decision is next shown. The line is worked
+out as the decision is shown, in the page's engine and at most two forward
+passes, the second for its tables Trained AI hesitates over, renamed, or two
+more where it has to say which tile a riichi throws, and drawn with what
+follows it once it is had, so nothing moves under a pointer. Then **What would
+change its mind?**, with about how long the search takes, from the tables it
+asks first to the most it may ask, each 1.43 positions on average, those
+Trained AI hesitates over asked twice, at the review's own time a position as
+it stood when the decision came on show, so the words do not change under the
 player ("What would change its mind? · about 8–14 s"; one figure where both
 round alike, "about 1 s", and minutes from a minute, "about 4–5 min"). Where
 the review's batches have moved to the graphics card or back since that time
-was measured, the review has none until it measures one there, the page has
-it tell its screen, and the button says no time meanwhile, for the decision
-on show too: a time from the other runtime would be a hundred times out. It asks Trained AI about the table changed in one
-thing the player could see, a tile of the hand, a discard, the dora
-indicator, a riichi, the score or the round, only as a game can reach it, and
-never the wall, the dealer or a call taken back; pairs of changes only where
-no single change flips the choice. Pressed, it gives way at once to its
-progress, counted against the most it may ask, so the bar never runs back
-and fills early where no pair is needed ("Trying changes · 8 of 64"), and
+was measured, the review has none until it measures one there, the page has it
+tell its screen, and the button says no time meanwhile, for the decision on
+show too: a time from the other runtime would be a hundred times out. It asks
+Trained AI about the table changed in one thing the player could see, a tile of
+the hand, a discard, the dora indicator, a riichi, the score or the round, only
+as a game can reach it, and never the wall, the dealer or a call taken back;
+pairs of changes only where no single change asked flips the choice, of the
+swaps of a tile nine at the most. Pressed, it gives way at once to its
+progress, counted against the most it may ask, so the bar never runs back and
+fills early where no pair is needed ("Trying changes · 8 of 64"), and
 **Cancel**, focus going to Cancel, and then to what it found, focus going to
-its first line: "One change and it throws your west wind:",
-then a line for each kind of change that does, a faster hand, a hand worth
-more, what is safe, the shape of the hand and the table, each with how many of
-its changes did of how many were tried ("A faster hand (7 of 7 tried): if
-your white dragon had been a 2 circles (your hand a step closer to waiting
-and one safe tile fewer): your west wind 99.6%, the 7 characters 0.2%."), and
-what moved nothing ("Not moved by the score (±16,000) or the round."); or the
-pair that does ("No single change does it. Two together: …"), a score or a
-round it names then left out of what moved nothing; or "Nothing
-asked makes it throw your west wind." with the nearest change. The search
-judges a changed table by the network's own answer, so one where a last-hand
-rule would decide, a riichi any of whose tiles would keep the player first or
-a win that would leave them last, is not judged at all, and its kind of
-change is left out of what moved nothing. A status line
-says the search began and, unless focus went to it, what it found. The button
-and Cancel take each other's place, so Enter held down on either presses it
-once, and the second press of a double click or tap, which lands on the one
-that took the first one's place, is let go. The button is offered at every
-such discard, on a phone too, but not where Trained AI
-chose its tile by more than e^7 to one (a margin below −7, where nothing
-small moved it in the prototype), not at a call or a decision to declare
-riichi or not, not while Trained AI cannot be reached, and not where the Why
-line found that Trained AI does not answer the decision's table as the review
+its first line: "One change and it throws your west wind:", then a line for
+each kind of change that does, a faster hand, what the hand is worth, what is
+safe, the player's own discards where they only made a wait furiten, the shape
+of the hand and the table, each with how many of its changes did of how many
+were tried ("A faster hand (7 of 7 tried): if your white dragon had been a 2
+circles (your hand a step closer to waiting and one safe tile fewer): your west
+wind 99.6%, the 7 characters 0.2%."), in brackets what the change did to the
+hand and the two tiles, a dora lost as well as one gained ("your 7 bamboo no
+longer dora"), a score by the smallest step that does it ("from 7,000 points
+more", or "at" it where 16,000 more does not), and what moved nothing, not even
+to a third tile, the score by the steps asked ("Not moved by the score (±8,000,
+±16,000) or the round."); or the pair that does ("No single change asked does
+it. Two together: …"), a score or a round it names then left out of what moved
+nothing; or "Nothing asked makes it throw your west wind." with the nearest
+change. The search judges a changed table by the network's own answer, so one
+where a last-hand rule would decide, a riichi any of whose tiles would keep the
+player first or a win that would leave them last, is not judged at all, and its
+kind of change is left out of what moved nothing. A riichi throws the tile it
+is declared with, so it counts as that tile thrown, its weight added to the
+tile's; where more than one tile could declare it, Trained AI is asked which it
+throws, as in play. A status line says the search began and, unless focus went
+to it, what it found. The button and Cancel take each other's place, so Enter
+held down on either presses it once, and the second press of a double click or
+tap, which lands on the one that took the first one's place, is let go. The
+button is offered at every such discard, on a phone too, but not where Trained
+AI chose its tile by more than e^7 to one (a margin below −7, where nothing
+small moved it in the prototype), not at a call or a decision to declare riichi
+or not, not while Trained AI cannot be reached, and not where the Why line
+found that Trained AI does not answer the decision's table as the review
 recorded. A search finding that first says so ("Asked again, Trained AI
-answered this table differently, so no change was tried."), and the Why line
-is then Not checked too. A table is answered as the review recorded where each
+answered this table differently, so no change was tried."), and the Why line is
+then Not checked too. A table is answered as the review recorded where each
 move's weight is within a thousandth of the review's, the bound the graphics
 card's answers are held to against WebAssembly's before the card is given a
-review's batches ([WebGPU on desktops](ONNX_RUNTIME.md#webgpu-on-desktops)): the first hand of a visit is
-reviewed on WebAssembly and asked again on the card once that serves, so a
-tighter bound here told a card the page had let through that it answered
-differently. A search asks 23 to 61 tables, those Trained AI
-hesitates over twice (102 of the recorded searches' 237): 5 to 14 seconds at
-desktop Chromium's 157 ms a position, 16 to 44 seconds at half a second. A
-step to another decision, **Cancel**, closing the review, the next deal and
-leaving Play stop a search under way, which is forgotten; what was found
-stays with its decision alone, shown whenever it is again and never asked
-again. While the reasoning asks, the
-review of the rest of the game waits at its gate, as it waits for the hand's
-notes, for the whole of a Why line or a search, until the worker has
-answered its last pass. Each of its passes, as many tables as take about as
-long as the review's batch, those it hesitates over counted twice and asked
-again in a pass of their own, waits for any batch with the worker, and the
-review sends a batch in the turn
-it finds its gate open, so neither ever waits in the worker's queue for the
-other. Being part of Trained AI's
-view, all of it waits with the view while the settings keep Trained AI's move
-back: nothing of it is drawn, said or asked until the answer is shown. It
-explains Trained AI's choice, not good play, and changes only what the player
-could see, never a hidden hand.
+review's batches ([WebGPU on desktops](ONNX_RUNTIME.md#webgpu-on-desktops)):
+the first hand of a visit is reviewed on WebAssembly and asked again on the
+card once that serves, so a tighter bound here told a card the page had let
+through that it answered differently. A search asks 23 to 61 tables, those
+Trained AI hesitates over twice (102 of the recorded searches' 237): 5 to 14
+seconds at desktop Chromium's 157 ms a position, 16 to 44 seconds at half a
+second. A step to another decision, **Cancel**, closing the review, the next
+deal and leaving Play stop a search under way, which is forgotten; what was
+found stays with its decision alone, shown whenever it is again and never asked
+again. While the reasoning asks, the review of the rest of the game waits at
+its gate, as it waits for the hand's notes, for the whole of a Why line or a
+search, until the worker has answered its last pass. Each of its passes, as
+many tables as take about as long as the review's batch, those it hesitates
+over counted twice and asked again in a pass of their own, waits for any batch
+with the worker, and the review sends a batch in the turn it finds its gate
+open, so neither ever waits in the worker's queue for the other. Being part of
+Trained AI's view, all of it waits with the view while the settings keep
+Trained AI's move back: nothing of it is drawn, said or asked until the answer
+is shown. It explains Trained AI's choice, not good play, and changes only what
+the player could see, never a hidden hand.
 
 **Hidden answers.** Two settings make the review a quiz, both off unless the
 player turns them on: **Hide Trained AI's move in reviews** and **Hide other
@@ -1199,15 +1211,12 @@ third of it. **Previous** and **Next** go to the decision the filter keeps
 before or after the one on show, across hands, from wherever the one on show
 is, the filter's or not; they are named for the filter ("Next flagged
 decision", "Next decision where Trained AI differed", "Next decision") and
-disabled where the filter keeps nothing further on. Of a hand not reviewed, as
-none ever is without the network, no decision is known to be flagged or to
-differ, so from one of those, and until any hand is reviewed, they go through
-every one, whatever the filter, and are named so. While the hand on show is
-being reviewed, the flagged and the differing decisions hold nothing of it yet,
-so Next waits for its answers rather than passing over them: it is said to be
-disabled and drawn so, but keeps focus (`aria-disabled`), so that a player who
-tabbed to it is still on it when the answers arrive, not moved to Previous; All
-steps through it at once. Beside them is the place ("East 1 · decision 3 of 7",
+disabled where the filter keeps nothing further on. Of a hand not reviewed yet,
+under review or not, as none ever is without the network, no decision is known
+to be flagged or to differ, so from one of those they go through every one,
+whatever the filter, and are named so: Next steps through the hand just played
+as the review opens, and by the filter from where the player is once the hand
+is answered. Beside them is the place ("East 1 · decision 3 of 7",
 "East 1 · 3 of 7" up to 480 pixels wide). With "Keyboard shortcuts in your
 hand" on, and not on a touch screen, as play's keys are, ← and → step as
 Previous and Next do, Shift+← and Shift+→ go to the hand before or after, at
@@ -1288,7 +1297,10 @@ as many as take about ten seconds and at least one, so that on a device that
 takes up to ten seconds a position a batch ends well within its deadline and
 nothing waits long behind it ([UI reliability](UI_RELIABILITY.md)). The
 positions asked again, renamed, go in a batch of their own, so a hesitant
-group never counts as a slow device. The review runs in the
+group never counts as a slow device. Each decision is written for Trained AI
+only as it is asked, the page having a turn between two of a batch: up to some
+16 ms each there, all of a hand's at once held the page 22 ms in the middle and
+104 at the worst, and a phone's for several times as long. The review runs in the
 background with its progress and an estimate of the time left ("3 of 6
 decisions · about 2 minutes left"), which counts every position a decision has
 taken, goes on while its screen is closed, waits
@@ -1301,21 +1313,25 @@ takes over half a second a position holds after each hand
 ("Reviewed 1 of 3 hands; about 0.8 seconds a decision on this device.") and
 offers **Review next hand** or **Review the rest**; any hand can also be
 reviewed alone by **Review** in its header in the list, which opens by itself
-once, when the review turns out that slow. A hold is made for a device measured
+at the first hold, where it has hands to offer. Pressed while another hand is
+under review, it has its hand reviewed next, before any hold, and gives way to
+the word: "12 decisions, next". The hand that follows by itself says so too,
+but only once the device is measured and is not slow, since the review may hold
+before it until then. A hold is made for a device measured
 slow, so it is lifted where the review's batches move to the graphics card
 meanwhile, or back from it, as on the passes of a search pressed during the
 hold: the time measured says nothing of where they run now, the review has no
 time a decision to offer the next hand by, and it goes on by itself with the
 hands queued, holding again after the next only if it measures the device slow
-there too. After that the list, like the trend,
+there too. But for that opening the list, like the trend,
 stays as the player leaves it, open or folded, as the review goes on. These
 buttons replace one another as the review goes, so focus is handed on rather
 than dropped: from **Stop** to **Continue** and back, from a hand's **Review**
 to the hand's name once that hand is under review, and to Next, or Previous at
 the end, when nothing is left to press. Enter held down on **Stop**,
-**Continue** or a hold's two buttons presses it once, and there the second
-press of a double click or tap, which lands on the button that took the first
-one's place, is let go. A batch stopped by **Stop**
+**Continue**, a hold's two buttons or a hand's **Review** presses it once, and
+there the second press of a double click or tap, which lands on what took the
+first one's place, is let go. A batch stopped by **Stop**
 still runs to its end in the worker, and **Continue** sends the next only once
 it has. The review needs the network: while it
 cannot be reached the screen says so and waits ("Waiting until Trained AI can
@@ -1352,13 +1368,15 @@ game** could not save said beside its button, inside the settings' dialog on a
 phone, the sheet's buttons spanning it on a phone, the status lines that wait
 in the page, empty, before their words arrive, the hand's notes keeping the
 adviser's answers behind **Show answers** while Trained AI's move is hidden,
-every decision edged alike until then, its button keeping focus, the game's
+every decision edged alike until then, its button keeping focus, the notes as
+they were left after a look at another mode, and the result up all the same on
+a phone as the review of the game so far comes back to it, the game's
 review with the shipped network (its batches, the final hand asked about first
 and opened on, its flags hand by hand in the order played, Trained AI's move on
 show in the list, the step bar, the hand and the view, Previous and Next across
 hands by keyboard, focus handed on at either end and as a control goes, Next
-keeping focus while it waits for a hand's answers, the keys and where they are
-left alone, a hand entered by Shift and an arrow or by its name at its first
+going on through a hand under review and keeping focus, the keys and where they
+are left alone, a hand entered by Shift and an arrow or by its name at its first
 decision the filter keeps, and the trend, every hand face up at every step of a
 hand at desktop, tablet and phone sizes, the step bar on the screen as the
 screen changes size and at each step, the page staying where a scroll put it,

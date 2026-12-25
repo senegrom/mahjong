@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
+import vm from 'node:vm';
 import { parse } from 'svelte/compiler';
 import { render } from 'svelte/server';
-import { HELD_ELSEWHERE, RELOAD_TO_CONTINUE, meldWords, openHands } from '../src/lib/ui.js';
+import { HELD_ELSEWHERE, RELOAD_TO_CONTINUE, RESULT_SHEET, meldWords, openHands } from '../src/lib/ui.js';
 import { TILE_TYPES, tileShorthand, tileWords } from '../src/lib/tiles.js';
 import { componentLoader, moduleUrl } from './fixtures/load-component.js';
 import { text } from './fixtures/markup-text.js';
@@ -378,7 +379,7 @@ test("the tile guide says what Trained AI's percentages are: how strongly it pre
 test('the tile guide says, after the percentages, what "by rule" stands for: the last hand\'s three rules, in South 4', async () => {
   // "by rule" stands where a ruled move's weight would be, its line a title
   // that shows only under a mouse: the guide is where a finger finds it.
-  assert.match(await tileGuide(), /<dd[^>]*>How strongly it prefers each move[^<]*<\/dd>\s*<dt[^>]*>by rule<\/dt>\s*<dd[^>]*>In South 4, the last hand, Trained AI skips riichi where every win keeps it first or none could lift it off last, and declines a win that would leave it last\.<\/dd>/);
+  assert.match(await tileGuide(), /<dd[^>]*>How strongly it prefers each move[^<]*<\/dd>\s*<dt[^>]*>by rule<\/dt>\s*<dd[^>]*>In South 4, the last hand, Trained AI skips riichi where every win leaves it first or none could lift it off last, and declines a win that would leave it last\.<\/dd>/);
 });
 
 test("the tile guide says the blue ring is Trained AI's choice in a review, as it is the agent's in Agent watch and Guided play, and gives the review's keys and where each kind works", async () => {
@@ -539,6 +540,39 @@ const shown = [
   { seat: 'west', hand: ['1s', '1s', '1s', '5m', '6m', '7m', '9m', '9m', '7p', '8p'], waits: ['6p', '9p'],
     melds: [{ kind: 'pon', tiles: ['5z', '5z', '5z'], from: 'left', claimed_tile: '5z' }] },
 ];
+
+test('on a phone the result is drawn already aside where the standings or the hand\'s notes are open beneath it, as Play is come back to', async () => {
+  const aside = async (phone, props) => {
+    globalThis.matchMedia = query => ({ matches: phone && query === RESULT_SHEET });
+    try {
+      const markup = await sheet(ended([], 'Exhaustive draw'), props);
+      assert.equal(/class="screen[^"]* minimized"/.test(markup), markup.includes('Show result · Exhaustive draw'), 'its chip in its place');
+      return markup.includes('Show result');
+    } finally { delete globalThis.matchMedia; }
+  };
+  assert.deepEqual([await aside(true, {}), await aside(true, { finalHand: true }), await aside(true, { reviewed: true }), await aside(false, { reviewed: true })],
+    [false, true, true, false]);
+});
+
+test("the review of the game so far finds the result up as it comes back to it, though the hand's notes had it aside, and the whole game's finds the standings", async () => {
+  // The result's own effects that put the sheet aside or bring it back, from
+  // its source: a server render never runs them.
+  const source = await readFile(new URL('../src/lib/ScoreScreen.svelte', import.meta.url), 'utf8');
+  const effects = parse(source, { modern: true }).instance.content.body.map(({ start, end }) => source.slice(start, end))
+    .filter(statement => /^\$effect\([^]*\bminimized = /.test(statement));
+  assert.ok(effects.some(effect => effect.includes('gameReviewOpen')), 'the sheet follows the review');
+  const aside = (minimized, props) => {
+    const context = vm.createContext({ minimized, gameReviewOpen: false, finalHand: false, standingsFocused: false, standingsFailures: 0, ...props, $effect: run => run() });
+    for (const effect of effects) vm.runInContext(effect, context);
+    return context.minimized;
+  };
+  for (const was of [true, false]) {
+    assert.equal(aside(was, { gameReviewOpen: true }), false, 'up for the review of the game so far');
+    assert.equal(aside(was, { gameReviewOpen: true, finalHand: true }), true, "aside for the standings, which the whole game's review comes back to");
+    assert.equal(aside(was, { finalHand: true, standingsFocused: true }), true, 'aside for the standings as the game ends');
+    assert.equal(aside(was, {}), was, 'and else as the player left it');
+  }
+});
 
 test('the result says who paid, where the bets of a last draw go, and on a phone always has a way to the table', async () => {
   const line = (markup, name) => text(new RegExp(`<p class="${name}[^"]*">([^]*?)</p>`).exec(markup)?.[1] ?? 'no line');

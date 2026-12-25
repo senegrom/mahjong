@@ -32,7 +32,7 @@ const analysis = extra => ({ agent: 'full', kind: 'policy', choice: reachB, choi
 const seen = markup => text(markup.replace(/<span class="visually-hidden[^"]*">[^<]*<\/span>/g, ''), { joined: true });
 const heard = markup => text(markup.replace(/<span aria-hidden="true">(?:[^<]|<(span|strong)[^>]*>[^<]*<\/\1>)*<\/span>/g, ''), { joined: true });
 /** The last hand's lines, as the rules' titles and notes give them. */
-const DAMA_LINE = 'Last hand: every win keeps it first, so no riichi', DECLINE_LINE = 'Last hand: this win would leave it last';
+const DAMA_LINE = 'Last hand: every win leaves it first, so no riichi', DECLINE_LINE = 'Last hand: this win would leave it last';
 const SILENT_LINE = 'Last hand: no win could lift it off last, so no riichi';
 
 test('riichi is rendered once, with separate conditional meters and the actual selected tile', async () => {
@@ -176,7 +176,7 @@ test("a move one of the last hand's rules made says so after the next choice, th
   const body = await html('AgentWeights.svelte', { analysis: advised({ rules: [DAMA_RULE] }), onchoose() {} });
   assert.match(seen(line(body)), /Next choice: Discard 9p · by rule$/);
   assert.match(line(body), new RegExp(`<span class="rule[^"]*" title="${DAMA_LINE}">by rule</span>`));
-  assert.match(heard(line(body)), /Next choice: Discard 9p, by rule \(last hand: every win keeps it first, so no riichi\)$/);
+  assert.match(heard(line(body)), /Next choice: Discard 9p, by rule \(last hand: every win leaves it first, so no riichi\)$/);
   // The rows keep the network's weights: the riichi it wanted on top, and
   // the move played ringed with its own small weight.
   assert.match(body, /class="weight-row[^"]*\bbest\b[^"]*" data-choice="Discard 9p"/);
@@ -185,7 +185,7 @@ test("a move one of the last hand's rules made says so after the next choice, th
   // Both rules: decline's line, then dama's.
   const both = line(await html('AgentWeights.svelte', { analysis: advised({ rules: [DECLINE_RULE, DAMA_RULE] }) }));
   assert.match(both, new RegExp(`title="${DECLINE_LINE} · ${DAMA_LINE}">by rule<`));
-  assert.match(heard(both), /, by rule \(last hand: this win would leave it last; last hand: every win keeps it first, so no riichi\)$/);
+  assert.match(heard(both), /, by rule \(last hand: this win would leave it last; last hand: every win leaves it first, so no riichi\)$/);
   // No rule, and Club, which no rule plays: no tag.
   assert.doesNotMatch(await html('AgentWeights.svelte', { analysis: advised(null) }), /by rule|visually-hidden/);
   assert.doesNotMatch(await html('AgentWeights.svelte', { analysis: { agent: 'club', kind: 'selection', choice: plain,
@@ -230,7 +230,7 @@ test("the preference line says \"by rule\" in place of the weight of a move one 
     preferred_weight: .01, played_weight: .97, preferred_conditional_weight: null, played_conditional_weight: 1, ruled: { rules: [DAMA_RULE] } };
   const body = await html('ReviewPreference.svelte', { note });
   assert.equal(seen(body), 'Trained preference: by rule · Your move: 97.0% to declare riichi · Discard given riichi: 100.0%');
-  assert.equal(heard(body), 'Trained preference, by rule (last hand: every win keeps it first, so no riichi) · Your move: 97.0% to declare riichi '
+  assert.equal(heard(body), 'Trained preference, by rule (last hand: every win leaves it first, so no riichi) · Your move: 97.0% to declare riichi '
     + '· Discard given riichi: 100.0%');
   assert.match(body, new RegExp(`<strong class="rule[^"]*" title="${DAMA_LINE}">by rule</strong>`));
   assert.doesNotMatch(body, /1\.0%/, "the rule's move is not weighed");

@@ -414,10 +414,49 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
   }
   assert.deepEqual(p.errors,[]);
  });
- await check('in high contrast a tile keeps its own colours, and the mode in use is outlined',async()=>{
-  const p=await open(riichi,390,844);
-  const client=await p.createCDPSession();await client.send('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'},{name:'prefers-reduced-motion',value:'reduce'}]});
-  await p.waitForFunction(()=>matchMedia('(forced-colors: active)').matches);
+ await check('a look at another mode leaves the hand\'s notes as they were: nothing asked again, the filter and the shown answers kept, and on a phone the result still aside',async()=>{
+  for(const [width,height] of [[1200,900],[390,844]]){
+   const at=`at ${width}x${height}`,p=await open(result,width,height,async p=>{
+    await p.evaluateOnNewDocument(key=>{
+     localStorage.setItem(key,JSON.stringify({version:6,difficulty:'club',opponents:['club','club','club'],reviewAdviser:'strong',reviewHideMove:true}));
+     window.asked=0;const post=Worker.prototype.postMessage;Worker.prototype.postMessage=function(data,...rest){if(data?.details)window.asked++;return post.call(this,data,...rest);};
+    },SETTINGS_KEY);
+    await trainedReviews(p);
+   });
+   await p.waitForFunction(()=>!document.querySelector('.review')&&document.querySelector('.screen .buttons .quiet'));await p.$eval('.screen .buttons .quiet',el=>el.click());
+   await p.waitForSelector('.review:not([data-reviewing]) .tabs');
+   await p.$$eval('.review .tabs button',els=>els[1].click());await p.$eval('.review [data-show-answers]',el=>el.click());
+   const now=()=>p.evaluate(()=>({asked:window.asked,filter:document.querySelector('.review .tabs [aria-pressed=true]')?.textContent.trim().replace(/\s+/g,' '),answers:document.querySelector('.review [data-show-answers]')?.textContent,
+    weighed:document.querySelectorAll('.review .policy-preference').length,aside:Boolean(document.querySelector('.result-chip')&&document.querySelector('.screen').getClientRects().length===0)}));
+   const before=await now();
+   assert.ok(before.asked>1&&before.weighed>1&&/^Every decision/.test(before.filter)&&before.answers==='Hide answers',`${at}: ${JSON.stringify(before)}`);
+   assert.equal(before.aside,width<600,at);
+   const mode=place=>p.$eval(`.game-modes button:nth-child(${place})`,button=>{button.focus();button.click();});
+   await mode(2);await p.waitForSelector('.agent-watch');await mode(1);await p.waitForSelector('.review .tabs');
+   await p.evaluate(()=>new Promise(done=>setTimeout(done,300)));
+   assert.deepEqual(await now(),before,`the notes as they were left ${at}`);
+   if(width<600)assert.equal(await p.evaluate(()=>document.activeElement?.closest('.game-modes')!=null),true,'focus stays on the mode pressed');
+   assert.deepEqual(p.errors,[]);
+  }
+ });
+ await check('on a phone the way back from the review of the game so far finds the result up, with focus on its button, where the hand\'s notes had it aside: after a look at another mode, and with the phone turned upright meanwhile',async()=>{
+  for(const [at,width,height] of [['after a look at another mode',390,844],['turned upright',844,390]]){
+   const p=await open(result,width,height,trainedReviews),press=selector=>p.$eval(selector,el=>el.click());
+   await p.waitForSelector('.screen .buttons .quiet');await press('.screen .buttons .quiet');await p.waitForSelector('.review');
+   if(width<600)await press('.result-chip');
+   await press('.screen [data-review-game]');await p.waitForSelector('[data-game-review]');
+   if(width<600){await press('.game-modes button:nth-child(2)');await p.waitForSelector('.agent-watch');await press('.game-modes button:nth-child(1)');await p.waitForSelector('[data-game-review]');}
+   else await p.setViewport({width:height,height:width,isMobile:false,hasTouch:false});
+   await press('[data-close-review]');
+   assert.ok(await p.waitForFunction(()=>!document.querySelector('[data-game-review]')&&document.activeElement?.matches('.screen [data-review-game]'),{timeout:5000}).then(()=>true,()=>false),`focus is on the result's button ${at}`);
+   assert.deepEqual(await p.evaluate(()=>[getComputedStyle(document.querySelector('.screen')).position,document.querySelector('.result-chip')]),['fixed',null],`the result is a sheet, and up, ${at}`);
+   assert.deepEqual(p.errors,[]);
+  }
+ });
+ await check('in high contrast a tile keeps its own colours, and the mode in use is outlined, and in the game\'s review the decision on show',async()=>{
+  const forced=async p=>{const client=await p.createCDPSession();await client.send('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'},{name:'prefers-reduced-motion',value:'reduce'}]});
+   await p.waitForFunction(()=>matchMedia('(forced-colors: active)').matches);};
+  const p=await open(riichi,390,844);await forced(p);
   assert.equal(await p.$eval('.hand .tile',el=>getComputedStyle(el).forcedColorAdjust),'none');
   // Waited for: under reduced motion a change of style is in effect a frame late.
   const marked=on=>p.waitForFunction(on=>(getComputedStyle(document.querySelector('.game-modes [aria-pressed=true]')).outlineOffset==='-3px')===on,{timeout:5000},on).then(()=>true,()=>false);
@@ -427,5 +466,15 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
   await p.keyboard.press('Tab');await p.focus('.game-modes button');
   assert.ok(await marked(false),'focus shows on the mode in use');
   assert.deepEqual(p.errors,[]);
+  // The review's list of every decision, one of them on show.
+  const r=await open(result,1200,900,trainedReviews);await forced(r);
+  await r.$eval('.screen [data-review-game]',el=>el.click());await r.waitForSelector('[data-filter-option=every]');await r.$eval('[data-filter-option=every]',el=>el.click());
+  const outlined=keys=>r.waitForFunction(keys=>JSON.stringify([...document.querySelectorAll('[data-step-to]')].filter(el=>getComputedStyle(el).outlineOffset==='-3px').map(el=>el.dataset.stepTo))===keys,{timeout:5000},JSON.stringify(keys)).then(()=>true,()=>false);
+  const lines=await r.$$eval('[data-step-to]',els=>els.map(el=>[el.dataset.stepTo,el.getAttribute('aria-current')])),shown=lines.find(([,current])=>current==='step')[0];
+  assert.ok(lines.length>2,`${lines.length} decisions listed`);
+  assert.ok(await outlined([shown]),'the line of the decision on show is outlined, and no other');
+  await r.focus(`[data-step-to="${shown}"]`);await r.keyboard.press('Shift');
+  assert.ok(await outlined([]),'focus shows on the line of the decision on show');
+  assert.deepEqual(r.errors,[]);
  });
 }finally{await browser?.close();if(server.listening)await new Promise(done=>server.close(done));await report('UI-polish browser checks',resolve(output,'ui-polish-report.json'));}
