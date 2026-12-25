@@ -191,8 +191,10 @@
   .ledger { overflow-x: auto; } table { width: 100%; border-collapse: collapse; }
   th, td { padding: 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid #ffffff33; }
   th:first-child { text-align: left; }
-  button { min-height: 48px; border: 0; border-radius: 8px; padding: 10px 16px; font: inherit; cursor: pointer; justify-self: start; }
-  .primary { background: var(--button-accent); color: var(--button-text); font-weight: 600; }
+  /* What is not the main step is the guide's own plain button: without a
+     ground of its own it was the browser's, pale words on white. */
+  button { min-height: 48px; color: inherit; background: #0004; border: 1px solid #ffffff55; border-radius: 8px; padding: 10px 16px; font: inherit; cursor: pointer; justify-self: start; }
+  .primary { background: var(--button-accent); color: var(--button-text); border: 0; font-weight: 600; }
   [role=alert] { color: var(--warning-text); }
   summary { cursor: pointer; min-height: 44px; padding-block: 11px; }
 </style>
