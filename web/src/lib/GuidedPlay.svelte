@@ -4,11 +4,12 @@
   import { isTrained } from './agents.js';
   import { pressedMove } from './action-weights.js';
   import { TableAdviser } from './table-adviser.js';
+  import { holdStill } from './hold-still.js';
   import { analysisOf } from './physical-position.js';
   import { PhysicalStore } from './physical-store.js';
   import { borrowedRiichi, emptyGuided, endsGame, guidedEvent, editGuided, ownFuriten, undoGuided, GUIDED_FORMAT, parseGuided, visibleCounts, doraTiles, viewMelds } from './guided-game.js';
   import { TILE_TYPES, WINDS, sequenceWords, tileWords } from './tiles.js';
-  import { heldPress, land, points, repeatedClick, waitingNote, wheelMovesPage } from './ui.js';
+  import { heldPress, land, partedNote, points, repeatedClick, waitingNote, wheelMovesPage } from './ui.js';
   import TileEntry from './TileEntry.svelte';
   import Tile from './Tile.svelte';
   import HandTile from './HandTile.svelte';
@@ -93,6 +94,13 @@
     ? physical_standings(Int32Array.from(position.players, player => player.score), position.riichi_sticks, position.seat) : []);
   // Trained advice may be waiting for the network's first download.
   let download = $derived(isTrained(state.agent) ? waitingNote(workerNote, offline, { held }) : '');
+  // What a screen reader hears of what comes without focus going to it: that
+  // the adviser is thinking, without a download's percents, the move it then
+  // advises, and the question an Undo goes back to, whose button keeps focus.
+  // The line is there from the start, or its first words are often missed.
+  let undone = $state.raw(null);
+  let said = $derived([undone?.game === game ? undone.question : '', busy ? `Your adviser is thinking… ${partedNote(download).words}`.trim()
+    : analysis ? `Next choice: ${analysis.choice.label}.` : ''].filter(Boolean).join(' '));
 
   async function load() {
     adviser.cancel(); analysis = null; busy = false; loaded = false;
@@ -176,12 +184,21 @@
     if (taken) void arrive();
     return taken;
   }
+  // A correction takes the advice from far above the panel it is made in, and
+  // the answer brings it back. Trained's comes a moment later: the panel is
+  // held at both (holdStill), unless the guide went on to another question,
+  // and focus with it. Club's is there before the page is drawn again, and
+  // nothing has moved. It must not be measured in between: Safari would scroll
+  // the page back, which is shorter just then, for good.
+  function holdCorrected() {
+    if (isTrained(state.agent) && game.log.at(-1)?.startsWith('Corrected ') && document.activeElement !== promptHeading) void holdStill(document.querySelector('.guided-play .correct'));
+  }
   async function analyze(key = decisionKey()) {
     if (blocked || state.stage !== 'decision') return;
     busy = true; failure = ''; analysis = null;
     await adviser.ask(JSON.parse(JSON.stringify(position)), state.agent, {
       current: () => !closed && key === decisionKey(),
-      onanswer: result => { analysis = result; analyzedKey = key; },
+      onanswer: result => { holdCorrected(); analysis = result; analyzedKey = key; },
       onfailure: message => { if (!closed) failure = message; },
       ondone: () => { busy = false; },
     });
@@ -193,9 +210,13 @@
     if (closed || blocked || source !== analysis || key !== decisionKey()) return;
     step({ type: 'choice', choice, choices: JSON.parse(JSON.stringify([...source.choices, ...borrowed])) }, press, confirm);
   }
-  function undo() {
-    // A result undone to is drawn anew from what was typed for it.
-    if (!blocked) { game = undoGuided(snapshot()); loads += 1; failure = ''; }
+  async function undo() {
+    // A result undone to is drawn anew from what was typed for it. With
+    // nothing left to undo the button keeps a keyboard's focus.
+    if (blocked || !game.past.length) return;
+    game = undoGuided(snapshot()); loads += 1; failure = '';
+    await tick();
+    undone = { game, question: promptHeading?.textContent ?? '' };
   }
   // Another seat's discard chosen there: whether it stands as its riichi, or
   // could be one; null where neither.
@@ -278,11 +299,12 @@
 </script>
 
 <section class="guided-play" use:wheelMovesPage aria-label="Guided physical game">
-  <header class="guided-heading"><h2>Guided physical game</h2><div class="buttons"><button onclick={undo} disabled={blocked || !game.past.length}>Undo last step</button><button onclick={restart} disabled={!loaded || Boolean(conflict)}>New guided game</button></div></header>
+  <header class="guided-heading"><h2>Guided physical game</h2><div class="buttons"><button onclick={undo} disabled={blocked} aria-disabled={!game.past.length}>Undo last step</button><button onclick={restart} disabled={!loaded || Boolean(conflict)}>New guided game</button></div></header>
   {#if !loaded}<p role="status">Loading your guided game…</p>{/if}
   {#if conflict}<p role="alert">{conflict} <button onclick={press => { void load().then(() => arrive(press)); }}>Reload saved game</button></p>{/if}
   {#if unreadable}<p role="alert">The saved guided game could not be read: it is damaged, or was saved by an earlier version of this site. It has been preserved. Choose New guided game to replace it.</p>{/if}
   {#if warning}<p role="status">{warning}</p>{/if}
+  <p class="visually-hidden" role="status">{said}</p>
   <fieldset class="guided-controls" disabled={blocked}>
     <div class="guide-meta">
       <span>{WINDS[position.round]} {position.kyoku} · You: {WINDS[position.seat]} · {points(mine.score)} points</span>
@@ -339,7 +361,7 @@
         <p class="eyebrow">Agent advice</p><h3 tabindex="-1" bind:this={promptHeading}>{position.phase === 'call' ? `${WINDS[position.turn]} ${position.pending_kind === 'discard' ? 'discarded' : 'declared a kan of'} ${tileWords(position.pending)}` : 'What should you play?'}</h3>
         <!-- What records the move comes before the advice, which is longer than a phone's screen. -->
         {#if only}<button class="primary record-best" onclick={press => step({ type: 'choice', choice: only, choices: [only] }, press)}>Record: {only.label}</button>{/if}
-        {#if busy}<p role="status">Your adviser is thinking…{download ? ` ${download}` : ''}</p>{/if}
+        {#if busy}<p>Your adviser is thinking…{download ? ` ${download}` : ''}</p>{/if}
         {#if analysis}{#if !only}<button class="primary record-best" onclick={press => choose(analysis.choice, press, false)}>Record suggested move</button>{/if}
           <AgentWeights {analysis} {dora} onchoose={choose} verb="Record" seats={others} disabled={busy || blocked} />
           {#if borrowed.length}<details class="borrowed"><summary>Declare riichi on a borrowed bet</summary><div class="buttons">{#each borrowed as choice (choice.tile)}<button onclick={press => choose(choice, press)}>{choice.label}</button>{/each}</div></details>{/if}
@@ -406,13 +428,16 @@
             {#if fixRiichi !== null}<button onclick={correctRiichi} disabled={blocked}>{fixRiichi ? 'It was no riichi' : 'Riichi was declared with it'}</button>{/if}
             {#snippet refused(at)}{#if fixRefusal?.at === at}<p class="failure" role="alert" bind:this={fixLine}>{fixRefusal.words}</p>{/if}{/snippet}
             {@render refused('riichi')}
-            <TileEntry label={fixChii === null ? 'The tile it really is' : 'Its lowest tile'} onadd={correct} />
+            <TileEntry label={fixChii === null ? 'The tile it really is' : 'Its lowest tile'} still={isTrained(state.agent)} onadd={correct} />
             {@render refused('tile')}
           </details>
         {/if}
       </details>
     {/if}
-    {#if game.log.length}<details class="guided-log"><summary>Game history · {game.log.length} step{game.log.length === 1 ? '' : 's'}</summary><ol>{#each game.log as entry, i (i)}<li>{entry}</li>{/each}</ol></details>{/if}
+    {#if game.log.length}<details class="guided-log"><summary>Game history · {game.log.length} step{game.log.length === 1 ? '' : 's'}</summary>
+      <!-- The list scrolls and takes focus for it, as Play's history does. -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <ol tabindex="0" aria-label="Game history">{#each game.log as entry, i (i)}<li>{entry}</li>{/each}</ol></details>{/if}
   </fieldset>
 </section>
 
@@ -450,13 +475,16 @@
   /* The adviser's select is AgentSelect's, which these reach by its place. */
   select, .guide-meta :global(select), input:not([type=checkbox]), button { min-height: 44px; color: inherit; background: #0004; border: 1px solid #ffffff55; border-radius: 8px; padding: 8px 10px; font: inherit; box-sizing: border-box; min-width: 0; max-width: 100%; }
   select option, .guide-meta :global(select option) { background: #17241f; color: var(--ivory); }
-  button { cursor: pointer; font-size: .82rem; } button:disabled { opacity: .5; cursor: default; }
+  button { cursor: pointer; font-size: .82rem; }
+  :is(button, select, input:not([type=checkbox])):disabled, button[aria-disabled=true], .guide-meta :global(select:disabled) { opacity: .5; cursor: default; }
   .primary { background: var(--button-accent); color: var(--button-text); font-weight: 600; min-height: 48px; }
   .guide-prompt > .primary { justify-self: start; }
   /* What a finger presses is 44 px tall: a summary, its words in the middle,
      and a tick box's label (below). */
   summary { min-height: 44px; padding-block: 12px; cursor: pointer; font-size: .85rem; line-height: 1.5; }
   details > :not(summary) { margin-top: 10px; }
+  /* A palette is TileEntry's own, which the rule above does not reach. */
+  details > :global(.tile-entry) { margin-top: 10px; }
   .your-hand { display: grid; gap: 12px; padding: 14px; border: 1px solid #ffffff25; border-radius: 12px; background: #0002; }
   .hand-caption { font-size: .8rem; } .held-tiles, .indicators { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   /* The adviser's tile rises six pixels, and its ring three more: under the

@@ -35,6 +35,12 @@ const heard = markup => text(markup.replace(/<span aria-hidden="true">(?:[^<]|<(
 const DAMA_LINE = 'Last hand: every win leaves it first, so no riichi', DECLINE_LINE = 'Last hand: this win would leave it last';
 const SILENT_LINE = 'Last hand: no win could lift it off last, so no riichi';
 
+test('the list of weights can be scrolled by keyboard where no row of it is a button, as at the physical table', async () => {
+  const box = markup => markup.slice(markup.indexOf('<div class="weight-list'), markup.indexOf('>', markup.indexOf('<div class="weight-list')) + 1);
+  assert.match(box(await html('AgentWeights.svelte', { analysis: analysis() })), /tabindex="0" role="group" aria-label="Every move and its weight"/);
+  assert.doesNotMatch(box(await html('AgentWeights.svelte', { analysis: analysis(), onchoose() {} })), /tabindex|role|aria-label/);
+});
+
 test('riichi is rendered once, with separate conditional meters and the actual selected tile', async () => {
   const body = await html('AgentWeights.svelte', { analysis: analysis(), onchoose() {} });
   assert.equal((body.match(/Riichi declaration weight/g) ?? []).length, 1);

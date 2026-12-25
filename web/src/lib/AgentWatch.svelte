@@ -219,6 +219,9 @@
 </script>
 
 <section class="agent-watch" aria-label="Agent watch">
+  <!-- The move advised, for a screen reader, while the watch waits for its
+       watcher: Auto play would talk over every move. -->
+  <p class="visually-hidden" role="status">{analysis && !busy && !auto ? `Next choice: ${analysis.choice.label}.` : ''}</p>
   <div class="watch-heading"><h2>Agent watch</h2><span>Follow one seat through a full game.</span></div>
   <details bind:open={setupOpen} class="watch-setup">
     <summary>Agents at the table{#if watch}{' '}· following {agentName(watch.lineup[0])}{/if}</summary>

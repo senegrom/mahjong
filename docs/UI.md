@@ -142,8 +142,8 @@ in text on the ivory face instead, so it plainly waits for its picture and never
 borrows another set's. In the hand the number stands over its suit, or an
 honour's first word over its second, in the words the tile is announced with.
 On faces of 40px or less, as in discard rows, dora indicators and the physical
-editor's entered tiles where its entry is wide (in a narrow one, on a phone,
-they are 44px wide to be pressed), a number stands over its suit's letter as tile notation
+editor's entered tiles under a mouse where its entry is wide (in a narrow one,
+and wherever a finger presses, they are 44px wide), a number stands over its suit's letter as tile notation
 writes it (m characters, p circles, s bamboo), or beside it on a tile turned on
 its side, so a suit never rests on its colour alone; the colours (red
 characters, blue circles, green bamboo) only repeat it. On the same faces an
@@ -335,10 +335,10 @@ Enter held down presses once in play, on a tile, a call, the confirmation's
 buttons and anything else Enter presses (a button, a summary, a link): its
 repeats would press whatever took the pressed control's place or wherever focus
 went, New game and its confirmation among them. So it does in Agent watch,
-where it would play move after move. The physical table and
-the guided game keep a held Enter's repeats, on Undo and on a palette's tiles,
-where nothing takes a pressed button's place. Space presses as it is let go,
-once. A double click presses once too: its second press is let go where the
+where it would play move after move. Its repeats are kept where nothing takes a
+pressed button's place: in the guided game on Undo and on a palette's tiles, but
+not under Correct a tile, and at the physical table on Undo and on the tiles of
+a list. Space presses as it is let go, once. A double click presses once too: its second press is let go where the
 first has already acted, since the next decision is drawn where the last one
 was (on a tile only while Select before discarding is off; with it on, a second
 press on the selected tile is how it is thrown). So do a guided game's prompts,
@@ -1334,7 +1334,8 @@ before each batch while a hand's own notes or its own reasoning about a
 decision ask Trained AI, which counts neither in the estimate nor against the
 device, and stops at **Stop** or when the player leaves Play. A player who
 leaves the app and comes back finds it going on as it was: the time away
-counts in neither. A device that
+counts in neither. As the last hand is reviewed the progress goes, and the
+decision on show stays where it is on the screen. A device that
 takes over half a second a position holds after each hand
 ("Reviewed 1 of 3 hands; about 0.8 seconds a decision on this device.") and
 offers **Review next hand** or **Review the rest**; any hand can also be

@@ -6,9 +6,12 @@ import { setImmediate } from 'node:timers/promises';
 import { parse } from 'svelte/compiler';
 import { deadline } from '../src/lib/awake.js';
 import { watchModelAvailability } from '../src/lib/model-availability.js';
-import { addPastDiscard, countedWall, emptyPosition as newTable, parseTiles, recordDiscard, recordDraw, withCount, withoutStaleDraw } from '../src/lib/physical-position.js';
+import * as tables from '../src/lib/physical-position.js';
+import { WINDS } from '../src/lib/tiles.js';
+import { repeatedClick } from '../src/lib/ui.js';
 import { loadModule } from './fixtures/load-module.js';
 
+const { countedWall, emptyPosition: newTable, parseTiles, recordDiscard, recordDraw } = tables;
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const deferred = () => {
   let resolve, reject;
@@ -199,24 +202,28 @@ test('newer availability results win and unmount removes listeners and ignores l
 
 const physicalSource = read('../src/lib/PhysicalPlay.svelte');
 const physicalScript = parse(physicalSource, { modern: true }).instance.content;
-function editor(table = null) {
+function editor(table = null, landed = [], held = []) {
   // Execute the real component functions, with runes/lifecycle and the rules
   // engine replaced only at the boundary. This is not a browser-render test.
   const emptyPosition = table ?? (() => ({ wall: 69, kyoku: 1, counters: 0, riichi_sticks: 0, round: 0,
     seat: 0, turn: 0, phase: 'act', first_turns: true, after_quad: false, indicators: [],
     players: Array.from({ length: 4 }, () => ({ score: 31000, hand: [], melds: [], discards: [], riichi: 'none', ippatsu: false, furiten: false })) }));
   const context = vm.createContext({
-    structuredClone, emptyPosition, addPastDiscard, withCount, withoutStaleDraw, $state: value => value, $effect() {}, $props: () => ({}),
+    structuredClone, ...tables, emptyPosition, $state: Object.assign(value => value, { raw: value => value }), $effect() {}, $props: () => ({}),
     // What the component derives is read once here: the note of a download, of which there is none.
-    $derived: value => value, isTrained: agent => agent === 'full', waitingNote: () => '',
-    onMount() {}, onDestroy() {}, TableAdviser: class { cancel() {} },
+    $derived: value => value, isTrained: agent => agent === 'full', waitingNote: () => '', partedNote: () => ({ words: '', figure: '' }), repeatedClick,
+    analysisOf: () => ({ agent_choices: () => [], free() {} }), PhysicalAnalysis: null,
+    onMount() {}, onDestroy() {}, TableAdviser: class { cancel() {} }, WINDS, tick: async () => {}, land: (...where) => landed.push(where),
+    holdStill: node => { if (node) held.push([node, api.state().players[0].score]); },
   });
   const script = physicalSource.slice(physicalScript.start, physicalScript.end).replace(/^\s*import .*;$/gm, '');
   vm.runInContext(script + `\nloaded = true;
-    globalThis.api = { edit, editNumber, endNumberEdit, undo, setDecision, appendPastDiscard,
+    globalThis.api = { edit, editNumber, endNumberEdit, undo, setDecision, appendPastDiscard, addSet, changeKind, recordEvent, move: kind => { eventKind = kind; },
       state: () => snapshot(), depth: () => history.length,
       block: kind => { saveConflict = kind === 'conflict' ? 'newer table' : ''; unreadable = kind === 'unreadable'; closed = kind === 'closed'; },
       setAgent: value => { agent = value; }, agent: () => agent,
+      advised: choices => { analysis = { choices }; analyzedKey = JSON.stringify(position) + agent; }, record, folded: () => { eventOpen = false; },
+      said: () => recorded?.key === JSON.stringify(position) ? recorded.message : null, open: () => eventOpen, failure: () => failure, notePresses, pressedOnce,
     };`, context);
   const api = context.api;
   return { ...api, state: () => JSON.parse(JSON.stringify(api.state())) };
@@ -254,6 +261,86 @@ test('the physical table counts its live wall from what is entered, in whatever 
   const saved = editor(() => { const p = newTable(); delete p.wall_counted; return { ...p, wall: 50, phase: 'call' }; });
   assert.equal(saved.edit(p => { p.players[0].score = 25000; }), true);
   assert.equal(saved.state().wall, 50); assert.notEqual(countedWall(saved.state()), 50);
+});
+
+test('an edit holds what was pressed for it, before anything has moved: a palette, or else its panel', () => {
+  const held = [], e = editor(null, [], held), heard = {};
+  e.notePresses({ addEventListener(type, note, onItsWayDown) { assert.equal(onItsWayDown, true); heard[type] = note; } });
+  // Each press by the places it lies in, from the innermost.
+  const inside = (...places) => ({ closest: selector => places.find(place => selector.split(', ').includes(place)) ?? null });
+  const edit = score => assert.equal(e.edit(p => { p.players[0].score = score; }), true);
+  heard.click({ target: inside('.tile-entry > details', '.physical-seat') }); edit(31100);
+  heard.click({ target: inside('.physical-seat') }); edit(31200);
+  heard.change({ target: inside('.table-fields') }); edit(31300);
+  heard.input({ target: inside('.physical-seat') }); edit(31400);
+  assert.deepEqual(held, [['.tile-entry > details', 31000], ['.physical-seat', 31100], ['.table-fields', 31200], ['.physical-seat', 31300]]);
+  // A press on the advice, the toolbar or the heading holds nothing.
+  heard.click({ target: inside() }); edit(31500);
+  assert.equal(held.length, 4);
+});
+
+test('a double click on the palette of the next move records one move', () => {
+  const e = editor(newTable), river = () => e.state().players[0].discards.map(entry => entry.tile);
+  e.move('discard');
+  e.recordEvent('9p', { detail: 1, timeStamp: 9000 }); e.recordEvent('9p', { detail: 2, timeStamp: 9160 });
+  assert.deepEqual(river(), ['9p']);
+  // Safari counts each tap of a finger as a first press.
+  e.recordEvent('9p', { detail: 1, timeStamp: 9160 });
+  assert.deepEqual(river(), ['9p'], 'the second of a double tap');
+  e.recordEvent('9p', { detail: 0, timeStamp: 9200 });
+  assert.deepEqual(river(), ['9p', '9p'], 'a key pressed again is meant');
+  e.recordEvent('9p', { detail: 1, timeStamp: 9900 }); e.recordEvent('8p', { detail: 1, timeStamp: 9950 });
+  assert.deepEqual(river(), ['9p', '9p', '9p', '8p'], 'so are a later press, and another tile');
+});
+
+test('the second press of a double click or a double tap on a choice does nothing to what the page brings under it', async () => {
+  const e = editor(newTable), heard = {}, west = { kind: 'discard', tile: '3z', label: 'discards the west wind' };
+  e.pressedOnce({ addEventListener(type, act, onItsWayDown = false) { heard[type] = [act, onItsWayDown]; } });
+  assert.equal(heard.click[1], true, 'before anything under it hears it');
+  // What of a press is kept back: its default, a box ticked, and its listeners.
+  const kept = (timeStamp, detail = 1) => { const back = []; heard.click[0]({ timeStamp, detail, preventDefault: () => back.push('default'), stopPropagation: () => back.push('listeners') }); return back; };
+  e.edit(p => { p.players[0].hand = parseTiles('123m456p789s11234z'); p.drawn = '4z'; });
+  assert.deepEqual(kept(100), []);
+  // One that could not be recorded has moved nothing.
+  e.advised([]); await e.record(west, { detail: 1, timeStamp: 9000 });
+  assert.deepEqual(kept(9130), []);
+  e.advised([west]); await e.record(west, { detail: 1, timeStamp: 9000 });
+  assert.equal(e.state().players[0].discards.length, 1);
+  // Safari counts each tap of a finger as a first press, others count on.
+  for (const detail of [1, 2]) assert.deepEqual(kept(9130, detail), ['default', 'listeners']);
+  assert.deepEqual([kept(9130, 0), kept(9600)], [[], []], 'a key acts, and a later press');
+});
+
+test('answering a discard lets go of the replacement\'s tick, and answering a kan keeps it', () => {
+  for (const [decision, kept] of [['discard', false], ['concealed-kan', true], ['extended-kan', true], ['act', true]]) {
+    const e = editor(newTable); e.edit(p => { p.after_quad = true; });
+    e.setDecision({ currentTarget: { value: decision } });
+    assert.equal(e.state().after_quad, kept, decision);
+  }
+});
+
+test('a set entered in a panel ends every ippatsu, and an added kan only once its player throws', () => {
+  // West has declared riichi; South's sets are entered in its panel.
+  const e = editor(newTable), ticked = () => e.state().players.map(player => player.ippatsu);
+  const declare = seat => assert.equal(e.edit(p => { p.players[seat].riichi = 'riichi'; p.players[seat].ippatsu = true; }), true);
+  const throws = (seat, tile) => assert.equal(e.edit(p => recordDiscard(p, seat, tile)), true);
+  throws(0, '1z'); throws(1, '2z'); throws(2, '6z'); declare(2);
+  e.addSet(1);
+  assert.deepEqual(ticked(), [false, false, false, false]);
+  // The pon is the older set it was: the box is ticked again, and stays while
+  // the kan made of it can be robbed (EMA 4.2.1).
+  declare(2); throws(3, '7z'); throws(0, '9p');
+  e.changeKind(1, 0, 'extended-kan');
+  assert.deepEqual(ticked(), [false, false, true, false]);
+  throws(1, '4s');
+  assert.deepEqual(ticked(), [false, false, false, false]);
+  // That turn is over: a riichi after it keeps its ippatsu over South's next
+  // discard, and so it does where the kan was taken back in time.
+  declare(3); throws(2, '1p'); throws(1, '3s');
+  assert.deepEqual(ticked(), [false, false, false, true]);
+  e.changeKind(1, 0, 'extended-kan'); e.changeKind(1, 0, 'pon'); throws(1, '2s');
+  assert.deepEqual(ticked(), [false, false, false, true]);
+  assert.ok(tables.parsePhysical(JSON.stringify({ version: 1, position: e.state() })), 'and the draft is one an older page reads');
 });
 
 test('a numeric edit alone enables Undo and restores the pre-edit value', () => {
@@ -295,6 +382,32 @@ test('failed/no-op edits do not damage history and blocked editors cannot edit o
     e.block(kind); assert.equal(e.editNumber(0, 'wall', wall), false); e.undo();
     assert.deepEqual(e.state(), before); assert.equal(e.depth(), 1);
   }
+});
+
+test('a recorded choice is said at the panel for the next move, which opens and takes the page and focus; a win ends the hand', async () => {
+  const landed = [], e = editor(newTable, landed), choice = (kind, tile, label) => ({ kind, tile, label });
+  e.edit(p => { p.players[0].hand = parseTiles('123m456p789s11234z'); p.drawn = '4z'; });
+  const west = choice('discard', '3z', 'discards the west wind'), won = choice('tsumo', null, 'wins by self-draw');
+  e.advised([west, won]); e.folded();
+  await e.record(west);
+  assert.equal(e.said(), 'East: discards the west wind. Enter the next physical move or choose another seat to analyse.');
+  assert.deepEqual([e.open(), landed.length, landed[0][1]], [true, 1, true]);
+  e.undo(); assert.equal(e.said(), null, 'it goes with the table it was said of');
+  e.advised([west, won]); await e.record(won);
+  assert.equal(e.said(), 'East: wins by self-draw. Hand finished.');
+  // One that was not recorded says nothing and moves nobody.
+  e.undo(); e.advised([west]); await e.record(won);
+  assert.deepEqual([e.said(), landed.length], [null, 2]);
+  assert.match(e.failure(), /Analyse this position again/);
+});
+
+test('the physical table and its Undo are kept raw, and no edit changes a table that is kept', () => {
+  assert.match(physicalSource, /let position = \$state\.raw\(emptyPosition\(\)\);/);
+  assert.match(physicalSource, /let history = \$state\.raw\(\[\]\);/);
+  const e = editor(newTable), kept = [];
+  for (const tile of ['1m', '2m', '3m']) { e.edit(p => { p.players[0].hand.push(tile); p.indicators = [tile]; }); kept.push(e.state()); }
+  e.undo(); assert.deepEqual(e.state(), kept[1]);
+  e.undo(); assert.deepEqual(e.state(), kept[0]);
 });
 
 test('history is bounded and adviser preferences are outside position Undo', () => {

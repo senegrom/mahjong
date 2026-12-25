@@ -87,7 +87,7 @@ test('trained advice refuses a typed-in set whose claimed discard is not marked'
   unmarked.players[2].melds.push({ kind: 'pon', tile: '7z', from: 1 });
   await asking(unmarked, async engine => {
     await assert.rejects(trained(engine, 'full'),
-      /^West's pon of 7z needs the discard it took marked Claimed in North's river$/);
+      /^West's pon of red dragon needs the discard it took marked Claimed in North's river$/);
     // Club and Beginner read the sets themselves, so they still advise.
     assert.equal((await evaluateAgent(engine, 'club')).kind, 'selection');
   });
@@ -105,12 +105,12 @@ test('trained advice refuses a typed-in set whose claimed discard is not marked'
   quad.players[2].melds.push({ kind: 'kan', tile: '7z', from: 1 });
   quad.indicators.push('9p'); quad.wall = 60;
   await asking(quad, engine => assert.rejects(trained(engine, 'full'),
-    /^West's open kan of 7z needs the discard it took marked Claimed in North's river$/));
+    /^West's open kan of red dragon needs the discard it took marked Claimed in North's river$/));
   // A chii is named by all three of its tiles.
   const chii = twoRounds();
   chii.players[1].melds.push({ kind: 'chii', tile: '1m', from: 3 });
   await asking(chii, engine => assert.rejects(trained(engine, 'full'),
-    /^South's chii of 123m needs the discard it took marked Claimed in East's river$/));
+    /^South's chii of 1–2–3 characters needs the discard it took marked Claimed in East's river$/));
 });
 
 test('trained advice answers an opponent discard the player cannot claim', async () => {

@@ -8,7 +8,7 @@ mod review_position;
 mod settlement;
 
 use super::mortal_log::{self, History};
-use super::{describe_action, describe_call, seat_title};
+use super::{describe_action, describe_call, seat_title, tile_words};
 use riichi::mjai::Event as MortalEvent;
 use riichi_core::bot::{Bot, Style};
 use riichi_core::encoding::{self, ACTIONS};
@@ -207,10 +207,51 @@ fn tile(value: &str) -> Result<Tile, String> {
 
 fn count_visible(seen: &mut TileSet, tile: Tile) -> Result<(), String> {
     if seen.count(tile) >= 4 {
-        return Err(format!("More than four copies of {tile} are visible"));
+        return Err(format!(
+            "More than four copies of {} are visible",
+            tile_words(tile)
+        ));
     }
     seen.add(tile);
     Ok(())
+}
+
+/// A set as it was entered, as the engine keeps one.
+fn meld(set: &Set) -> Result<Meld, String> {
+    let t = tile(&set.tile)?;
+    let from = match set.from {
+        0 => ClaimedFrom::SelfDrawn,
+        1 => ClaimedFrom::Right,
+        2 => ClaimedFrom::Across,
+        3 => ClaimedFrom::Left,
+        _ => return Err("Invalid call direction".into()),
+    };
+    let kind = match set.kind.as_str() {
+        "chii" if t.rank() <= 7 && !t.is_honour() && set.from == 3 => MeldKind::Chii,
+        "pon" => MeldKind::Pon,
+        "kan" => MeldKind::ClaimedKan,
+        "extended-kan" => MeldKind::ExtendedKan,
+        "concealed-kan" => MeldKind::ConcealedKan,
+        _ => return Err("Invalid meld: chii must be a suited sequence from the left".into()),
+    };
+    if (kind == MeldKind::ConcealedKan) != (set.from == 0) {
+        return Err("Choose who supplied the call, or Self for a concealed kan".into());
+    }
+    Ok(Meld {
+        kind,
+        tile: t,
+        from,
+    })
+}
+
+/// The refusal of a called set whose discard is not marked as claimed.
+fn unmarked(claimer: Wind, set: &Meld, target: Wind) -> String {
+    format!(
+        "{}'s {} needs the discard it took marked Claimed in {}'s river",
+        seat_title(claimer),
+        set_named(set),
+        seat_title(target)
+    )
 }
 
 fn wind(value: usize) -> Result<Wind, String> {
@@ -236,6 +277,30 @@ impl Position {
             })
     }
 
+    /// What a fifth copy of `copy` is refused with: where a called set took it
+    /// and that discard is not marked, the two count it twice, and the set is
+    /// named. A discard marked there already may be that set's, and the copies
+    /// then lie on the table.
+    fn fifth_copy(&self, copy: Tile, said: String) -> String {
+        for (index, player) in self.players.iter().enumerate() {
+            for input in player.melds.iter().filter(|set| set.from != 0) {
+                let Ok(set) = meld(input) else { continue };
+                let took = set.tiles();
+                let target = (index + input.from) % 4;
+                let lies = |claimed: bool, tiles: &[Tile]| {
+                    self.players[target].discards.iter().any(|thrown| {
+                        thrown.claimed == claimed
+                            && tile(&thrown.tile).is_ok_and(|tile| tiles.contains(&tile))
+                    })
+                };
+                if took.contains(&copy) && lies(false, &[copy]) && !lies(true, &took) {
+                    return unmarked(Wind::ALL[index], &set, Wind::ALL[target]);
+                }
+            }
+        }
+        said
+    }
+
     // Settlement may select an unknown seat to validate the final discard.
     // Every supplied hand is still checked; winning/tenpai hands are required
     // separately by the settlement adapter. Advice always requires its hand.
@@ -244,11 +309,16 @@ impl Position {
         let turn = wind(self.turn)?;
         let round = wind(self.round)?;
         if !(1..=4).contains(&self.kyoku) || self.counters > 100 || self.riichi_sticks > 100 {
-            return Err("Invalid round, honba or riichi sticks".into());
+            return Err("Invalid round, honba or riichi bets".into());
         }
+        let robbing = matches!(self.pending_kind.as_str(), "extended-kan" | "concealed-kan");
         let phase = match self.phase.as_str() {
             "act" if seat == turn => Phase::Act,
             "call" if seat != turn => Phase::CallWindow,
+            "over" => return Err("This hand is finished".into()),
+            // The seat's own kan, whether or not it can still be robbed.
+            "draw" => return Err("Record the replacement draw first".into()),
+            "call" if robbing => return Err("Record the replacement draw first".into()),
             _ => return Err("Select the acting seat, or another seat answering a discard".into()),
         };
         let scores = std::array::from_fn(|index| self.players[index].score);
@@ -275,7 +345,6 @@ impl Position {
             .map(tile)
             .transpose()?
             .map(|t| (turn, t));
-        let robbing = matches!(self.pending_kind.as_str(), "extended-kan" | "concealed-kan");
         hand.robbable_quad = if robbing {
             hand.pending_discard.map(|(_, t)| t)
         } else {
@@ -289,14 +358,18 @@ impl Position {
         ) {
             return Err("Invalid pending call type".into());
         }
-        if (phase == Phase::CallWindow) != hand.pending_discard.is_some()
-            || (phase == Phase::CallWindow && (hand.drawn.is_some() || hand.just_claimed.is_some()))
+        if phase == Phase::CallWindow && hand.pending_discard.is_none() {
+            return Err("Choose the pending tile".into());
+        }
+        if hand.pending_discard.is_some()
+            && (phase == Phase::Act || hand.drawn.is_some() || hand.just_claimed.is_some())
         {
-            return Err(
-                "A call needs a pending tile; clear the drawn and just-claimed tiles".into(),
-            );
+            return Err("A pending tile is answered without a drawn or just-claimed tile".into());
         }
         let mut visible = TileSet::new();
+        let mut count = |copy: Tile| {
+            count_visible(&mut visible, copy).map_err(|said| self.fifth_copy(copy, said))
+        };
         let mut orders = std::collections::HashSet::new();
         let mut quads = 0usize;
         for (index, input) in self.players.iter().enumerate() {
@@ -315,42 +388,15 @@ impl Position {
             for value in &input.hand {
                 let t = tile(value)?;
                 player.hand.add(t);
-                count_visible(&mut visible, t)?;
+                count(t)?;
             }
             player.melds.clear();
             for set in &input.melds {
-                let t = tile(&set.tile)?;
-                let from = match set.from {
-                    0 => ClaimedFrom::SelfDrawn,
-                    1 => ClaimedFrom::Right,
-                    2 => ClaimedFrom::Across,
-                    3 => ClaimedFrom::Left,
-                    _ => return Err("Invalid call direction".into()),
-                };
-                let kind = match set.kind.as_str() {
-                    "chii" if t.rank() <= 7 && !t.is_honour() && set.from == 3 => MeldKind::Chii,
-                    "pon" => MeldKind::Pon,
-                    "kan" => MeldKind::ClaimedKan,
-                    "extended-kan" => MeldKind::ExtendedKan,
-                    "concealed-kan" => MeldKind::ConcealedKan,
-                    _ => {
-                        return Err(
-                            "Invalid meld: chii must be a suited sequence from the left".into()
-                        )
-                    }
-                };
-                if (kind == MeldKind::ConcealedKan) != (set.from == 0) {
-                    return Err("Choose who supplied the call, or Self for a concealed kan".into());
-                }
-                let meld = Meld {
-                    kind,
-                    tile: t,
-                    from,
-                };
+                let meld = meld(set)?;
                 for t in meld.tiles() {
-                    count_visible(&mut visible, t)?;
+                    count(t)?;
                 }
-                quads += usize::from(kind.is_kan());
+                quads += usize::from(meld.kind.is_kan());
                 player.melds.push(meld);
             }
             if input.riichi != "none"
@@ -380,7 +426,7 @@ impl Position {
                 }
                 let t = tile(&entry.tile)?;
                 if !entry.claimed {
-                    count_visible(&mut visible, t)?;
+                    count(t)?;
                 }
                 hand.discards_made = hand.discards_made.max(entry.order + 1);
                 player.discards.push(Discard {
@@ -399,13 +445,13 @@ impl Position {
                 _ => return Err("Invalid riichi declaration".into()),
             };
             let declarations: Vec<_> = player.discards.iter().filter(|d| d.riichi).collect();
-            if declarations.len() != usize::from(player.has_riichi())
-                || (player.has_riichi() && !player.is_concealed())
-            {
-                return Err(
-                    "Riichi requires a closed hand and exactly one marked declaration discard"
-                        .into(),
-                );
+            if declarations.len() != usize::from(player.has_riichi()) {
+                let who = seat_title(Wind::ALL[index]);
+                return Err(if player.has_riichi() {
+                    format!("Mark one discard as the one {who} declared riichi with")
+                } else {
+                    format!("{who}'s discard is marked Riichi, but its Declaration says No riichi")
+                });
             }
             player.riichi_order = declarations.first().map(|d| d.order);
             if input.ippatsu && !player.has_riichi() {
@@ -472,8 +518,8 @@ impl Position {
         let taken = claims(&hand).map_err(|(seat, tile)| {
             format!(
                 "{0}'s claimed {1} needs a called set that took it from {0}",
-                ["East", "South", "West", "North"][seat.index()],
-                tile
+                seat_title(seat),
+                tile_words(tile)
             )
         })?;
         // An added kan extends a triplet its seat claimed, so the turn it
@@ -489,7 +535,7 @@ impl Position {
                     return Err(format!(
                         "{}'s added kan of {} records a turn before its pon was called",
                         ["East", "South", "West", "North"][index],
-                        set.tile
+                        tile_words(tile(&set.tile)?)
                     ));
                 }
             }
@@ -498,7 +544,7 @@ impl Position {
         // replacement that follows is known to be one; only a plain discard
         // window cannot be waiting for a replacement.
         if hand.after_quad && phase != Phase::Act && !robbing {
-            return Err("A replacement draw belongs to the seat that declared the kan".into());
+            return Err("Untick Replacement draw after kan: a discard is being answered".into());
         }
         if phase == Phase::Act {
             if hand.after_quad
@@ -559,12 +605,17 @@ impl Position {
                 {
                     return Err("The pending kan must match its tile and kind in the declaring seat's called sets".into());
                 }
-            } else if !hand.players[self.turn]
-                .discards
-                .last()
-                .is_some_and(|d| d.tile == t && !d.claimed && d.order + 1 == hand.discards_made)
-            {
-                return Err("The pending tile must be the most recent unclaimed discard".into());
+            } else {
+                let last = hand.players[self.turn].discards.last();
+                if !last.is_some_and(|d| d.tile == t) {
+                    let (who, what) = (seat_title(turn), tile_words(t));
+                    return Err(format!(
+                        "{who}'s last discard here is not the {what}: check Offered by, or add it to {who}'s discards"
+                    ));
+                }
+                if !last.is_some_and(|d| !d.claimed && d.order + 1 == hand.discards_made) {
+                    return Err("The pending tile must be the most recent unclaimed discard".into());
+                }
             }
         }
         let indicators = self
@@ -587,11 +638,10 @@ impl Position {
         }
         hand.wall =
             Wall::for_analysis(self.wall, &indicators, completed_quads).ok_or_else(|| {
-                "Enter 0–69 wall tiles and one dora indicator plus one per completed kan"
-                    .to_string()
+                "Enter one dora indicator, and one more for each completed kan".to_string()
             })?;
         for t in indicators {
-            count_visible(&mut visible, t)?;
+            count(t)?;
         }
         Ok((hand, seat))
     }
@@ -788,34 +838,36 @@ fn replay_refusal(hand: &Hand, seat: Wind) -> String {
     let taken = claims(hand).ok();
     let Some((claimer, set, target)) = taken.as_ref().and_then(|taken| unclaimed_set(hand, taken))
     else {
-        if let Some(set) = taken.and_then(|taken| mortal_log::unfollowed_set(hand, &taken, seat)) {
-            return format!(
-                "{0}'s {1} needs the tile {0} threw after it in {0}'s discards, numbered after the one it took",
-                seat_title(seat),
-                set_named(&set)
-            );
+        if let Some((set, order)) =
+            taken.and_then(|taken| mortal_log::unfollowed_set(hand, &taken, seat))
+        {
+            let (who, named) = (seat_title(seat), set_named(&set));
+            // The set took the last discard at the table, and a drawn tile was
+            // chosen: either the call was just made, or the table was joined in
+            // mid-hand and what was thrown since is not entered.
+            if hand.phase == Phase::Act && hand.turn == seat && order + 1 == hand.discards_made {
+                return format!("{who}'s {named}: enter the tile {who} threw after it, or choose it as Tile just claimed");
+            }
+            return format!("{who}'s {named} needs the tile {who} threw after it in {who}'s discards, numbered after the one it took");
         }
         return "This position cannot be replayed as a hand: check the discard order numbers, the called sets and the wall count".into();
     };
-    let named = set_named(&set);
-    format!(
-        "{}'s {named} needs the discard it took marked Claimed in {}'s river",
-        seat_title(claimer),
-        seat_title(target)
-    )
+    unmarked(claimer, &set, target)
 }
 
-/// A called set as the refusals name it.
+/// A called set as the refusals name it, its tiles as the page's menus do.
 fn set_named(set: &Meld) -> String {
+    let tile = tile_words(set.tile);
     match set.kind {
         MeldKind::Chii => {
             let run = set.tiles();
-            format!("chii of {}{}{}", run[0].rank(), run[1].rank(), run[2])
+            let last = tile_words(run[2]);
+            format!("chii of {}–{}–{last}", run[0].rank(), run[1].rank())
         }
-        MeldKind::Pon => format!("pon of {}", set.tile),
-        MeldKind::ClaimedKan => format!("open kan of {}", set.tile),
-        MeldKind::ExtendedKan => format!("added kan of {}", set.tile),
-        MeldKind::ConcealedKan => format!("concealed kan of {}", set.tile),
+        MeldKind::Pon => format!("pon of {tile}"),
+        MeldKind::ClaimedKan => format!("open kan of {tile}"),
+        MeldKind::ExtendedKan => format!("added kan of {tile}"),
+        MeldKind::ConcealedKan => format!("concealed kan of {tile}"),
     }
 }
 
@@ -1304,8 +1356,10 @@ mod tests {
         // Four in hand and a fifth on the table, hidden behind "claimed".
         position.players[0] = seat("1m 1m 1m 1m 4p 5p 6p 7s 8s 9s 1z 2z 3z 5z");
         position.players[1].discards.push(thrown("1m", 0, true));
-        let error = position.build().unwrap_err();
-        assert!(error.contains("claimed 1m"), "{error}");
+        assert_eq!(
+            position.build().map(|_| ()).unwrap_err(),
+            "South's claimed 1 characters needs a called set that took it from South"
+        );
 
         // A pon that took it from South explains the claimed discard.
         let mut position = acting();
@@ -1346,7 +1400,7 @@ mod tests {
         assert!(mortal_log::state_for(&hand, seat, &History::of_kyoku(hand.kyoku)).is_none());
         assert_eq!(
             replay_refusal(&hand, seat),
-            "West's pon of 7z needs the discard it took marked Claimed in North's river"
+            "West's pon of red dragon needs the discard it took marked Claimed in North's river"
         );
 
         // Ticked: North's second discard was the dragon West called, and West
@@ -1367,7 +1421,11 @@ mod tests {
         assert!(mortal_log::state_for(&hand, seat, &History::of_kyoku(hand.kyoku)).is_none());
         assert_eq!(
             replay_refusal(&hand, seat),
-            "West's open kan of 7z needs the discard it took marked Claimed in North's river"
+            "West's open kan of red dragon needs the discard it took marked Claimed in North's river"
+        );
+        assert_eq!(
+            set_named(&meld(&set("chii", "2m", 3)).unwrap()),
+            "chii of 2–3–4 characters"
         );
 
         // Ticked, but without the tile West threw after its pon: West's hand
@@ -1380,9 +1438,145 @@ mod tests {
         let (hand, _) = position.build().expect("validation lets it stand");
         assert_eq!(
             replay_refusal(&hand, Wind::West),
-            "West's pon of 7z needs the tile West threw after it in West's discards, numbered after the one it took"
+            "West's pon of red dragon needs the tile West threw after it in West's discards, numbered after the one it took"
         );
         assert!(!replay_refusal(&hand, Wind::East).contains("West threw"));
+    }
+
+    fn refused(position: &Position) -> String {
+        position.build().map(|_| ()).expect_err("a refusal")
+    }
+
+    /// An open kan holds all four copies of its tile, so the discard it took,
+    /// not marked yet, is a fifth: the page takes the set and the mark as two
+    /// edits, and what is missing is the mark. A tile really typed too often
+    /// is still said to be, whatever sets lie beside it.
+    #[test]
+    fn a_set_whose_discard_is_not_marked_is_named_before_a_fifth_copy() {
+        let mut position = unticked_pon();
+        position.players[2].melds[0] = set("kan", "7z", 1);
+        position.players[3].discards[1] = thrown("7z", 7, false);
+        position.indicators.push("9p".into());
+        let missing = "West's open kan of red dragon needs the discard it took marked Claimed in North's river";
+        assert_eq!(refused(&position), missing);
+        // The same where the copies meet in another order: a pon, its discard
+        // and one in the hand.
+        let mut position = unticked_pon();
+        position.players[3].discards[1] = thrown("7z", 7, false);
+        position.players[0].hand[13] = "7z".into();
+        position.drawn = Some("7z".into());
+        assert_eq!(refused(&position), missing.replace("open kan", "pon"));
+        // Marked, a second one there is a tile typed twice; so is one the set
+        // did not take, and one in another river.
+        let fifth = "More than four copies of red dragon are visible";
+        position.players[3].discards[1].claimed = true;
+        position.players[3].discards.push(thrown("7z", 11, false));
+        assert_eq!(refused(&position), fifth);
+        position.players[3].discards.truncate(1);
+        position.players[1].discards[1] = thrown("7z", 5, false);
+        assert_eq!(refused(&position), fifth);
+    }
+
+    /// What a decision lacks is named by the field that has to be put right.
+    #[test]
+    fn a_refused_table_names_the_next_step() {
+        let phase = |phase: &str, kind: &str| {
+            let mut position = pass_only_response();
+            position.turn = 0;
+            position.phase = phase.into();
+            position.pending_kind = kind.into();
+            refused(&position)
+        };
+        // After the seat's own kan, a win, and a discard of its own.
+        assert_eq!(
+            phase("draw", "discard"),
+            "Record the replacement draw first"
+        );
+        assert_eq!(
+            phase("call", "concealed-kan"),
+            "Record the replacement draw first"
+        );
+        assert_eq!(phase("over", "discard"), "This hand is finished");
+        assert_eq!(
+            phase("call", "discard"),
+            "Select the acting seat, or another seat answering a discard"
+        );
+        // A response with no tile chosen, offered by the wrong seat, or not
+        // typed into that seat's river; and to a tile already taken.
+        let mut position = pass_only_response();
+        position.pending = None;
+        assert_eq!(refused(&position), "Choose the pending tile");
+        position.pending = Some("8s".into());
+        assert_eq!(
+            refused(&position),
+            "South's last discard here is not the 8 bamboo: check Offered by, or add it to South's discards"
+        );
+        let mut position = pass_only_response();
+        position.players[2].melds.push(set("pon", "9m", 3));
+        position.players[1].discards[0].claimed = true;
+        assert_eq!(
+            refused(&position),
+            "The pending tile must be the most recent unclaimed discard"
+        );
+        // The tick of an earlier replacement, and the indicators.
+        let mut position = pass_only_response();
+        position.after_quad = true;
+        assert_eq!(
+            refused(&position),
+            "Untick Replacement draw after kan: a discard is being answered"
+        );
+        let mut position = acting();
+        position.indicators.clear();
+        assert_eq!(
+            refused(&position),
+            "Enter one dora indicator, and one more for each completed kan"
+        );
+    }
+
+    /// A riichi is entered in two places, at the head of the seat's panel and
+    /// at the discard it was declared with, and either can be forgotten.
+    #[test]
+    fn a_riichi_entered_in_one_place_alone_says_which_is_missing() {
+        let declared = |riichi: &str, marks: &[bool]| {
+            let mut position = acting();
+            for (at, mark) in marks.iter().enumerate() {
+                let mut entry = thrown(["9m", "8m"][at], at as u32, false);
+                entry.riichi = *mark;
+                position.players[2].discards.push(entry);
+            }
+            position.players[2].riichi = riichi.into();
+            position.build().map(|_| ()).err()
+        };
+        let mark = "Mark one discard as the one West declared riichi with";
+        assert_eq!(declared("riichi", &[false, true]), None);
+        assert_eq!(
+            declared("none", &[true, false]).as_deref(),
+            Some("West's discard is marked Riichi, but its Declaration says No riichi")
+        );
+        assert_eq!(declared("riichi", &[false, false]).as_deref(), Some(mark));
+        assert_eq!(declared("riichi", &[true, true]).as_deref(), Some(mark));
+    }
+
+    /// Trained advice after a call, with a tile chosen as drawn: the call was
+    /// just made, or the table was joined in mid-hand with what was thrown
+    /// since left out. One sentence names both ways on.
+    #[test]
+    fn a_drawn_tile_after_the_last_call_says_both_ways_on() {
+        let mut position = unticked_pon();
+        position.players[0].melds.push(set("pon", "7z", 3));
+        position.players[0].hand.truncate(10);
+        position.players[0].hand.push("5z".into());
+        position.players[2].melds.clear();
+        position.players[3].discards[1] = thrown("7z", 7, true);
+        let (hand, seat) = position.build().expect("validation lets it stand");
+        assert_eq!(
+            replay_refusal(&hand, seat),
+            "East's pon of red dragon: enter the tile East threw after it, or choose it as Tile just claimed"
+        );
+        position.drawn = None;
+        position.just_claimed = Some("7z".into());
+        let (hand, seat) = position.build().expect("the call as it was made");
+        assert!(mortal_log::state_for(&hand, seat, &History::of_kyoku(hand.kyoku)).is_some());
     }
 
     /// Which set a call has just made is read from the order the sets were
@@ -1484,6 +1678,52 @@ mod tests {
         second.players[0].discards.insert(0, thrown("9m", 0, false));
         second.players[0].discards[1].order = 1;
         assert!(!offers_ron(&second));
+    }
+
+    /// The network's own look ahead gives a riichi a han more while the seat
+    /// may still declare a double one. Mortal's state holds it so until the
+    /// seat has thrown a tile or somebody has called, which a table joined in
+    /// mid-hand with its own discards left out never tells it. A double riichi
+    /// the seat did declare stays one.
+    #[test]
+    fn a_table_past_the_first_turns_offers_the_network_no_double_riichi() {
+        let told = |position: &Position| {
+            let (hand, seat) = position.build().expect("a valid position");
+            mortal_log::state_for(&hand, seat, &position.history()).expect("the replay builds")
+        };
+        let mut position = ready_to_declare(1);
+        assert!(told(&position).can_w_riichi(), "the first turn of the hand");
+        position.first_turns = false;
+        assert!(!told(&position).can_w_riichi(), "joined in mid-hand");
+        position.players[3].discards.push(thrown("4z", 0, false));
+        assert!(
+            !told(&position).can_w_riichi(),
+            "another seat's discard entered"
+        );
+        // The network is shown the difference, in the look ahead's planes.
+        position.players[3].discards.clear();
+        let joined = trained_planes(&position);
+        position.first_turns = true;
+        assert!(trained_planes(&position) != joined);
+        // East declared on its first turn, the 3 circles, and South throws the
+        // 4 circles it waits on at once: with ippatsu three han of 40
+        // minipoints, which are two where the riichi is no double one.
+        position.first_turns = false;
+        position.phase = "call".into();
+        position.turn = 1;
+        position.drawn = None;
+        position.pending = Some("4p".into());
+        position.wall = 68;
+        position.players[0].hand.remove(6);
+        position.players[0].riichi = "double".into();
+        position.players[0].discards = vec![Thrown {
+            riichi: true,
+            ..thrown("3p", 0, false)
+        }];
+        position.players[1].discards = vec![thrown("4p", 1, false)];
+        let state = told(&position);
+        assert!(!state.can_w_riichi());
+        assert_eq!(state.agari_points(true, &[]).expect("a win").ron, 7700);
     }
 
     #[test]
@@ -1805,7 +2045,7 @@ mod tests {
             if !stands {
                 assert_eq!(
                     built.err().as_deref(),
-                    Some("South's added kan of 9m records a turn before its pon was called")
+                    Some("South's added kan of 9 characters records a turn before its pon was called")
                 );
             }
         }

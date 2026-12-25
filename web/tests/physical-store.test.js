@@ -2,16 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import { PhysicalStore } from '../src/lib/physical-store.js';
-import { emptyPosition, PHYSICAL_KEY } from '../src/lib/physical-position.js';
+import { emptyPosition, parsePhysical, PHYSICAL_KEY } from '../src/lib/physical-position.js';
 
 const encoded = position => JSON.stringify({ version: 1, position });
 function environment(initial = null) {
   const values = new Map(initial === null ? [] : [[PHYSICAL_KEY, initial]]);
-  let writing = false;
-  return { values,
+  let writing = false, writes = 0;
+  return { values, writes: () => writes,
     storage: { getItem: key => values.get(key) ?? null, setItem(key, value) {
       assert.equal(writing, true, 'every draft write must hold the browser lock');
-      values.set(key, value);
+      values.set(key, value); writes++;
     } },
     locks: { async request(name, options, callback) {
       assert.equal(name, 'riichi.physical-table.writer');
@@ -41,6 +41,62 @@ test('opening drafts never rewrites them and unreadable records require an expli
     }
     store.close();
   }
+});
+
+test('the agent picked is kept beside the table, a pick alone too, where an older version reads the same table', async () => {
+  const env = environment(encoded(emptyPosition())), store = make(env), record = () => JSON.parse(env.storage.getItem(PHYSICAL_KEY));
+  const position = await store.read();
+  assert.equal(store.agent, null, 'a table saved before says nothing of one');
+  assert.equal(await store.save(position, { agent: 'club' }), true);
+  assert.deepEqual(record(), { version: 1, position, agent: 'club' });
+  assert.deepEqual(parsePhysical(env.storage.getItem(PHYSICAL_KEY)), position);
+  // The same table and pick are not written again; another table keeps the pick.
+  assert.equal(await store.save(position, { agent: 'club' }), true);
+  assert.equal(env.writes(), 1);
+  await store.save({ ...position, wall: 40 }, { agent: 'club' });
+  store.close();
+  const again = make(env);
+  assert.equal((await again.read()).wall, 40);
+  assert.equal(again.agent, 'club');
+  assert.equal(await again.save({ ...position, wall: 40 }), true, 'a pick let go is written as well');
+  assert.ok(!('agent' in record()));
+  again.close();
+  // One this version does not have is no pick, and an unreadable table has none.
+  for (const kept of [{ version: 1, position, agent: 'quick' }, { version: 1, position, agent: ['club'] }, { version: 2, position, agent: 'club' }]) {
+    const odd = make(environment(JSON.stringify(kept)));
+    await odd.read(); assert.equal(odd.agent, null); odd.close();
+  }
+});
+
+test('an agent picked in another window stops nobody here, and a table changed there still does', async () => {
+  // Told of it as storage changes, or finding it as an edit is saved; on a
+  // table saved before, or the first one of a browser.
+  for (const record of [encoded(emptyPosition()), null]) for (const told of [true, false]) {
+    const env = environment(record), conflicts = [], here = make(env, { onConflict: message => conflicts.push(message) }), there = make(env);
+    const position = await here.read(), change = { key: PHYSICAL_KEY, storageArea: env.storage };
+    await there.read();
+    assert.equal(await there.save(position, { agent: 'club' }), true);
+    if (told) here.changed(change);
+    assert.equal(await here.save({ ...position, wall: 40 }, { agent: 'beginner' }), true);
+    assert.deepEqual(JSON.parse(env.storage.getItem(PHYSICAL_KEY)), { version: 1, position: { ...position, wall: 40 }, agent: 'beginner' });
+    // The window that picked is behind now, and says so.
+    there.changed(change);
+    assert.equal(there.conflicted, true);
+    // A record gone, or one nobody can read, is no pick.
+    for (const other of [null, '{broken', JSON.stringify({ version: 2, position: { ...position, wall: 40 } })]) {
+      if (other === null) env.values.delete(PHYSICAL_KEY); else env.values.set(PHYSICAL_KEY, other);
+      here.conflicted = false; here.changed(change);
+      assert.equal(here.conflicted, true, String(other));
+    }
+    assert.equal(conflicts.length, 3);
+    here.close(); there.close();
+  }
+  // Two records this version cannot read are not the same table either.
+  const newer = wall => JSON.stringify({ version: 2, position: { wall } }), env = environment(newer(60)), store = make(env);
+  await store.read();
+  env.values.set(PHYSICAL_KEY, newer(59)); store.changed({ key: PHYSICAL_KEY, storageArea: env.storage });
+  assert.equal(store.conflicted, true);
+  store.close();
 });
 
 test('a stale physical editor cannot overwrite another window, and reloading resumes editing', async () => {

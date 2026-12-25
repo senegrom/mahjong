@@ -1855,6 +1855,28 @@ try {
     }
   });
 
+  await cases.check('on a phone the decision being read stays where it is as the last hand is reviewed and the progress goes', async () => {
+    // Without the browser's scroll anchoring, as in Safari before 27: it went
+    // up by the progress's 121 pixels.
+    const page = await openPage(390, 664, { touch: true, positionDelay: 20 });
+    await page.addStyleTag({ content: 'html, body { overflow-anchor: none !important; }' });
+    await reviewWholeGame(page);
+    const moved = await page.evaluate(async () => {
+      const frame = () => new Promise(done => requestAnimationFrame(done));
+      const top = () => document.querySelector('[data-stage]').getBoundingClientRect().top;
+      const finished = () => document.querySelector('[data-game-review] .progress').classList.contains('finished');
+      if (finished()) throw new Error('the review was over before it was watched');
+      scrollBy(0, top() - 90);
+      let last = top();
+      while (!finished()) { last = top(); await frame(); }
+      await frame(); await frame();
+      return top() - last;
+    });
+    assert.ok(Math.abs(moved) < 2, `the decision moved by ${moved} pixels`);
+    assert.deepEqual(page.errors, []);
+    await closePage(page);
+  });
+
   await cases.check("the review's two settings are offered in Options and, from tablet width, in the review's header, the same settings in both, kept across a reload, and on a phone in the settings alone", async () => {
     // Only the settings are looked at here, so Trained AI is out of reach.
     let page = await openPage(1100, 900, { network: false });

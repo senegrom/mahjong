@@ -1,4 +1,4 @@
-import { PHYSICAL_KEY, emptyPosition, parsePhysical } from './physical-position.js';
+import { PHYSICAL_KEY, emptyPosition, parsePhysical, pickedAgent } from './physical-position.js';
 
 // Finish this window's pending saves before reopening the editor. Each write
 // also holds a cross-window lock and compares the exact record it started from.
@@ -14,9 +14,11 @@ const STALLED = 'A previous save is still waiting for the browser lock. Edits ma
 // A save normally finishes in milliseconds. One stuck behind a lock another
 // window never gives back must not leave the editor loading for ever.
 const PATIENCE = 5000;
+// The agent picked for the physical table is kept beside its position, under a
+// key that an older version passes over (`agent`; the guided game's is its own).
 const FORMAT = {
-  key: PHYSICAL_KEY, lock: LOCK, noun: NOUN, empty: emptyPosition, parse: parsePhysical,
-  encode: position => JSON.stringify({ version: 1, position }),
+  key: PHYSICAL_KEY, lock: LOCK, noun: NOUN, empty: emptyPosition, parse: parsePhysical, agent: pickedAgent,
+  encode: (position, agent) => JSON.stringify({ version: 1, position, agent: agent ?? undefined }),
 };
 
 export class PhysicalStore {
@@ -30,6 +32,8 @@ export class PhysicalStore {
     this.onConflict = onConflict;
     this.onWarning = onWarning;
     this.expected = null;
+    /** The agent the record read last holds, or null. */
+    this.agent = null;
     this.queuedKey = null;
     this.lastSave = Promise.resolve(true);
     this.opened = false;
@@ -48,7 +52,8 @@ export class PhysicalStore {
       this.expected = this.storage?.getItem(this.format.key) ?? null;
       const position = this.format.parse(this.expected);
       this.unreadable = this.expected !== null && !position;
-      this.queuedKey = JSON.stringify(position ?? this.format.empty());
+      this.agent = (position && this.format.agent?.(this.expected)) ?? null;
+      this.queuedKey = this.format.encode(position ?? this.format.empty(), this.agent);
       this.lastSave = Promise.resolve(true);
       this.opened = true;
       this.onWarning(this.disabled ? this.warning : stalled ? STALLED : '');
@@ -71,18 +76,26 @@ export class PhysicalStore {
   }
 
   assertCurrent() {
-    if (this.storage.getItem(this.format.key) === this.expected) return true;
+    const record = this.storage.getItem(this.format.key);
+    if (record === this.expected || this.pickedElsewhere(record)) return true;
     this.conflicted = true;
     if (!this.closing) this.onConflict(this.conflict);
     return false;
   }
 
-  save(position, { clearUnreadable = false } = {}) {
+  /** Whether another window's `record` holds the very table this window's
+   * does: only an agent was picked there, beside it. */
+  pickedElsewhere(record) {
+    const { parse, empty } = this.format, theirs = parse(record);
+    return Boolean(theirs) && JSON.stringify(theirs) === JSON.stringify(this.expected === null ? empty() : parse(this.expected));
+  }
+
+  save(position, { clearUnreadable = false, agent = null } = {}) {
     if (!this.opened || this.closing || this.conflicted || (this.unreadable && !clearUnreadable)) return Promise.resolve(false);
-    const positionKey = JSON.stringify(position);
-    if (!clearUnreadable && positionKey === this.queuedKey) return this.lastSave;
-    this.queuedKey = positionKey;
-    return this.submit(positionKey, this.format.encode(position));
+    const text = this.format.encode(position, agent);
+    if (!clearUnreadable && text === this.queuedKey) return this.lastSave;
+    this.queuedKey = text;
+    return this.submit(text);
   }
 
   /** Queues one write of a snapshot. A write that does not land never answers
@@ -91,13 +104,13 @@ export class PhysicalStore {
    * changes, so without this a final edit that stalled was never written. Any
    * other failure turns saving off until the record is read again, and a later
    * save is refused afresh, with its warning. */
-  submit(key, text, retry = false) {
+  submit(text, retry = false) {
     let stalled = false;
     const write = async () => {
       if (retry) {
         // A moment for the window holding the lock; a newer draft replaces this one.
         await new Promise(resolve => setTimeout(resolve, Math.min(this.patience, 1000)));
-        if (this.queuedKey !== key || this.closing) return false;
+        if (this.queuedKey !== text || this.closing) return false;
       }
       if (this.conflicted) return false;
       if (this.disabled) { if (!this.closing) this.onWarning(this.warning); return false; }
@@ -135,8 +148,8 @@ export class PhysicalStore {
     this.lastSave = attempt;
     void attempt.then(saved => {
       // A newer draft, or a reread record, owns the queue from here on.
-      if (saved || this.queuedKey !== key || this.lastSave !== attempt) return;
-      if (stalled && !this.closing && !this.conflicted && !this.disabled) this.submit(key, text, true);
+      if (saved || this.queuedKey !== text || this.lastSave !== attempt) return;
+      if (stalled && !this.closing && !this.conflicted && !this.disabled) this.submit(text, true);
       else this.queuedKey = null;
     });
     return attempt;

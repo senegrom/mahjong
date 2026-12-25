@@ -72,7 +72,7 @@ export function doraTiles(position) {
 /** The table's numbers, each asked for by name and range (missingNumber),
  * and the player's seat, which that does not ask. */
 function numbers(p) {
-  const missing = missingNumber(p);
+  const missing = missingNumber(p, 70);
   if (missing) throw new Error(missing);
   if (!(Number.isInteger(p.seat) && p.seat >= 0 && p.seat < 4)) throw new Error('Choose your seat');
 }
