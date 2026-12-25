@@ -58,12 +58,26 @@ test('an opened hand is kept for a wait it can win on', () => {
   assert.equal(club(south('1123456789s', { set: '4z', drawn: '9m' })), 'discard 9m');
 });
 
+test('a hand not yet ready goes the way of All Simples, by the tiles that lead there', () => {
+  // The 4 characters are as near by the count, but need a 1 characters.
+  assert.deepEqual(answers(table('123m12255p24s', { sets: ['chii 5s'], drawn: '4m' })), ['discard 1m']);
+  // After the 3 or 6 circles a 3 characters would help, in a set with a 1.
+  assert.deepEqual(answers(table('12678m3456p7s', { seat: 0, sets: ['chii 2m'], drawn: '8s' })), ['discard 1m']);
+});
+
 test('the triplet of dragons or winds that is its yaku stays in the hand', () => {
   // Two circles and two dragons left would wait on more tiles, and win on none.
   assert.deepEqual(answers(table('555z456678s3p', { sets: ['chii 2m'], drawn: '4p' })), ['discard 3p', 'discard 4p']);
   assert.deepEqual(answers(table('222z78p56777s', { round: 1, sets: ['chii 6m'], drawn: '7s' })), ['discard 7s']);
   // Not yet ready, All Simples ruled out by a called set, and a dora to throw.
   assert.deepEqual(answers(table('56m23p555z', { seat: 0, sets: ['chii 2s', 'chii 1m'], drawn: '8s', indicator: '7s' })), ['discard 8s']);
+});
+
+test('a wait that cannot win is left for a hand that may, but not late in the hand', () => {
+  // Ready for the 8 characters, no yaku; without the 9 it is on to All Simples.
+  const west = wall => table('37m234p456p88s', { seat: 2, sets: ['chii 5m'], drawn: '9m', wall });
+  assert.deepEqual(answers(west(24)), ['discard 9m']);
+  assert.deepEqual(answers(west(23)), ['discard 3m'], 'a waiting hand is paid at a draw');
 });
 
 test('with its yaku on the table, or held as a triplet, a hand calls what brings it closer', () => {

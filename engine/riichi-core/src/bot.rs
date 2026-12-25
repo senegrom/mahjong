@@ -39,8 +39,8 @@ pub struct Style {
     /// hands worth nothing. The hand is only worth playing if it scores.
     pub dora_worth: i64,
     /// Whether an opened hand is played for a yaku it can win with: which
-    /// tile goes, and which sets are worth calling. Without it a hand may end
-    /// up waiting for tiles that complete it and are no win.
+    /// tile goes, and which sets are worth calling. Without it a hand often
+    /// ends up waiting for tiles that complete it and are no win.
     pub minds_yaku: bool,
 }
 
@@ -246,7 +246,8 @@ impl Bot {
         after > before
     }
 
-    /// Picks the discard: closest to a win, then widest, then safest.
+    /// Picks the discard: closest to a win, then nearest to a yaku where an
+    /// opened hand has none, then widest, then safest.
     fn best_discard(
         &mut self,
         hand: &Hand,
@@ -274,9 +275,12 @@ impl Bot {
             .map(|(_, value)| *value)
             .min()
             .unwrap_or(shanten::TENPAI);
+        // A wait the hand may not win on is weighed beside the throws that
+        // leave it a tile further.
+        let reach = closest + i32::from(turn.goes_on && closest == shanten::TENPAI);
         let shortlist: Vec<Tile> = scored
             .iter()
-            .filter(|(_, value)| turn.folding || *value == closest)
+            .filter(|(_, value)| turn.folding || *value <= reach)
             .map(|(tile, _)| *tile)
             .collect();
 
@@ -290,7 +294,7 @@ impl Bot {
         }
 
         let mut best = candidates[0];
-        let mut best_key = ([i64::MIN; 4], 0u64);
+        let mut best_key = ([i64::MIN; 5], 0u64);
         for tile in shortlist {
             let Some(rank) = self.rank(hand, player, &turn, tile) else {
                 continue;
@@ -307,6 +311,7 @@ impl Bot {
     /// The turn as this player sees it before it weighs a tile.
     fn read(&self, hand: &Hand, player: &Player, threats: &[Wind]) -> Turn {
         let current = shanten::shanten(&player.hand, player.melds.len());
+        let needs_yaku = self.style.minds_yaku && !player.is_concealed();
         Turn {
             unseen: hand.unseen_by(player.seat),
             dora: hand
@@ -317,19 +322,22 @@ impl Bot {
                 .collect(),
             threats: threats.to_vec(),
             folding: !threats.is_empty() && current > self.style.fold_beyond_shanten,
-            needs_yaku: self.style.minds_yaku && !player.is_concealed(),
+            needs_yaku,
+            goes_on: needs_yaku
+                && threats.is_empty()
+                && hand.wall.remaining() >= TILES_TO_GO_ON
+                && !bars_all_simples(player),
         }
     }
 
     /// What a discard is worth to this player, the greater the better, and
     /// all that tells two of them apart but the lot it draws between equals.
-    fn rank(&self, hand: &Hand, player: &Player, turn: &Turn, tile: Tile) -> Option<[i64; 4]> {
+    fn rank(&self, hand: &Hand, player: &Player, turn: &Turn, tile: Tile) -> Option<[i64; 5]> {
         let mut left = player.hand;
         if !left.remove(tile) {
             return None;
         }
-        let called = player.melds.len();
-        let mut after = shanten::shanten(&left, called);
+        let after = shanten::shanten(&left, player.melds.len());
         let safety = turn
             .threats
             .iter()
@@ -340,32 +348,42 @@ impl Bot {
         // hand, the expensive part of this. Otherwise speed leads and safety
         // only breaks ties.
         if turn.folding {
-            return Some([safety, -(after as i64), 0, 0]);
+            return Some([safety, -(after as i64), 0, 0, 0]);
         }
         // An opened hand that keeps no triplet that scores wins by All
-        // Simples, or by whatever yaku the scorer finds in it once it waits.
+        // Simples, unless a called set rules that out, or by whatever yaku
+        // the scorer finds in it once it waits.
         let yaku_missing = turn.needs_yaku && !has_value_set(hand, player, &left);
+        let to_simples = yaku_missing && !bars_all_simples(player);
         let waiting = after == shanten::TENPAI;
         let width = if waiting && yaku_missing {
             winning_width(hand, player, &left, &turn.unseen)
         } else {
             acceptance_width(&left, player, &turn.unseen)
         };
-        // Waiting for nothing it could win on, the hand is a tile further
-        // away than it looks.
-        if waiting && width == 0 && self.style.minds_yaku {
-            after += 1;
-        }
+        // On the way to All Simples the tiles that lead there count before
+        // all that improve the hand: a 1 that completes a set does not.
+        let leading = if to_simples && !waiting {
+            acceptance_width(&simples_of(&left), player, &simples_of(&turn.unseen))
+        } else {
+            width
+        };
+        // Waiting for nothing it could win on, the hand is further away than
+        // it looks: as far as one a tile from waiting where it would go on to
+        // a yaku, and otherwise halfway there. So the count is in halves.
+        let in_vain = waiting && width == 0 && self.style.minds_yaku;
+        let distance =
+            2 * after + i32::from(in_vain) + i32::from(in_vain && yaku_missing && turn.goes_on);
         // Of the throws that leave an opened hand as near, the one nearest to
         // a yaku goes before the widest, since there is no win without it: one
         // that keeps a triplet that scores, or whose wait wins as it is, then
-        // by the distance to All Simples, which a called set may rule out.
-        let yaku = if !yaku_missing || after == shanten::TENPAI {
+        // by the distance to All Simples, a tile at least from such a wait.
+        let yaku = if !yaku_missing || (waiting && !in_vain) {
             0
-        } else if bars_all_simples(player) {
-            OUT_OF_REACH
+        } else if to_simples {
+            shanten::shanten(&simples_of(&left), player.melds.len()).max(1)
         } else {
-            distance_to_all_simples(&left, called)
+            OUT_OF_REACH
         };
         // Throwing a dora costs a han. Counted here in tiles of acceptance,
         // so a hand only gives one up when what it gets back is worth more
@@ -374,8 +392,9 @@ impl Bot {
         let value = self.style.dora_worth
             * turn.dora.iter().filter(|marked| **marked == tile).count() as i64;
         Some([
-            -(after as i64),
+            -(distance as i64),
             -(yaku as i64),
+            leading as i64 - value,
             width as i64 - value,
             safety,
         ])
@@ -393,6 +412,13 @@ impl Bot {
     }
 }
 
+/// How many tiles the wall must still hold for an opened hand to leave a wait
+/// it cannot win on and go on to a yaku. With fewer it keeps the wait, since a
+/// waiting hand is paid at a draw. The same deals played twice: going on was
+/// worth 368 points a hand, give or take 92, with 24 or more, and cost 595,
+/// give or take 187, with fewer.
+const TILES_TO_GO_ON: usize = 24;
+
 /// How far off a yaku is where no discard leads to one: further than any that
 /// can be counted.
 const OUT_OF_REACH: i32 = 99;
@@ -409,6 +435,9 @@ struct Turn {
     /// Whether the hand is open, so that it needs a yaku of its tiles, and
     /// this player minds.
     needs_yaku: bool,
+    /// Whether it would leave a wait it cannot win on for a hand a tile
+    /// further that may win ([`TILES_TO_GO_ON`]).
+    goes_on: bool,
 }
 
 /// Whether a triplet of `tile` is a yaku for `seat`: a dragon, or the wind of
@@ -439,14 +468,10 @@ fn bars_all_simples(player: &Player) -> bool {
     })
 }
 
-/// How far a hand is from All Simples: its distance without the tiles that
-/// All Simples has no room for.
-fn distance_to_all_simples(hand: &TileSet, called: usize) -> i32 {
-    let mut simples = *hand;
-    for tile in hand.tiles().filter(|tile| tile.is_terminal_or_honour()) {
-        simples.remove(tile);
-    }
-    shanten::shanten(&simples, called)
+/// The tiles All Simples has room for. What a hand lacks without the others
+/// is how far it is from All Simples.
+fn simples_of(tiles: &TileSet) -> TileSet {
+    TileSet::from_tiles(tiles.tiles().filter(|tile| !tile.is_terminal_or_honour()))
 }
 
 /// How many tiles are left that the waiting hand `left` can win on, by the
