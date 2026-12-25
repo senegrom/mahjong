@@ -19,7 +19,9 @@ Presentation components cannot write a match or choose a fallback opponent.
 | `ReviewInsight` (`src/lib`, in the review's `DecisionReplay`) | Render what App's `MatchInsight` has for the decision on show, the Why line and "What would change its mind?" with its progress, Cancel and what it found, only once Trained AI's answer is shown; ask it to explain, search, cancel or leave a decision, never the worker itself. |
 
 `types.ts` declares the view, choice, offline, preference and callback contracts.
-The components use type-checked Svelte scripts; this is not a second state store.
+The six in this folder use type-checked Svelte scripts; this is not a second state store.
+The app's other components are plain JavaScript, which no type check reads: a test
+holds that none uses a name it does not have (`tests/component-names.test.js`).
 `controls.css` is imported once by App and opts in via `.app-control`. Tile buttons
 never receive it. Component-specific rules remain scoped.
 

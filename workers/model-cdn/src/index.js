@@ -10,8 +10,10 @@
  * Keys are content-addressed - `models/g<generation>/<sha256>`, as
  * web/scripts/publish-model-r2.mjs writes them - so a response can be
  * immutable and a new export is a new key. Nothing is overwritten, which also
- * means a bad network is rolled back by changing one field of the site's
- * manifest.
+ * means a bad network is rolled back by moving an older one to the top of the
+ * site's manifest (web/src/lib/model-manifest.js) and of the list in
+ * web/tests/trained-network.test.js, which pins the order and holds the
+ * publish back otherwise.
  *
  * An object is stored one of two ways, and served as it is stored:
  *  - gzipped and labelled so (Content-Encoding: gzip), as every network was

@@ -13,6 +13,13 @@ test('the licence the site hands out names whose work is in the game, and leaves
   assert.doesNotMatch(file, /awaited/, 'the copyright line and the networks\' licence are the owner\'s word');
 });
 
+test('the note beside the tiles says whose are whose: the painted sets are not given away by it', () => {
+  const note = read('../public/tiles/LICENSE.md');
+  assert.match(note, /^The Classic tiles, the pictures directly in this folder, are \[FluffyStuff's riichi-mahjong-tiles\]/);
+  assert.match(note, /publicdomain\/zero\/1\.0\/\.\n/);
+  assert.match(note, /`matisse\/` and `van-gogh\/`.*not covered by this note/s);
+});
+
 test('every package that ships in the page script and the runtime has its notice', () => {
   const { dependencies = {}, devDependencies = {} } = JSON.parse(read('../package.json'));
   for (const name of Object.keys({ ...dependencies, svelte: devDependencies.svelte ?? dependencies.svelte })) {

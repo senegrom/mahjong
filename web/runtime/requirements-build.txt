@@ -1,5 +1,11 @@
-# Direct build-tool pins; transitive dependencies are resolved by pip.
+# The runtime rebuild's tools and every package they need, each at an exact
+# release: installed with --no-deps, so that nothing comes that is not named
+# here, and `pip check` fails where one is missing. The last four are onnx's.
 # Install with Python 3.12. These tools do not run model inference.
 onnx==1.23.2
 ninja==1.13.2
 flatbuffers==25.12.19
+ml_dtypes==0.7.0
+numpy==2.5.5
+protobuf==7.36.2
+typing_extensions==4.16.0

@@ -20,7 +20,7 @@ async function cached(cache, entry) {
     && Number(response.headers.get('Content-Length')) === entry.bytes ? response : null;
 }
 // No fixed cap on a file: four files at a time share the link, and on a
-// slow one the rules engine's 1.8 MB or the runtime's 4 MB take minutes. A
+// slow one the rules engine's 1.4 MB or the runtime's 4 MB take minutes. A
 // file cut off at a fixed time is lost whole, on every attempt. A file that
 // keeps arriving goes on; one silent for a minute has stalled.
 const IDLE_MS = 60000;

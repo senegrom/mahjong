@@ -3,5 +3,7 @@
 
 pub mod agari;
 pub mod point;
+#[cfg(any(not(feature = "tables"), test))]
+mod rows;
 pub mod shanten;
 pub mod sp;

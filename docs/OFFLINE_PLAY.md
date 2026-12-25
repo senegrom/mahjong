@@ -50,6 +50,12 @@ beside the page's own start it shared a slow link with it, and a first table
 waited half as long again. It takes each file from the browser's own cache,
 where the page has just left a good part of them, and from the server, past
 that cache, where it is not there or its digest does not fit.
+For the same reason the engine is sent without two things the first table does
+not need: Mortal's shanten tables, whose rows are worked out as they are asked
+for (`engine/libriichi/src/algo/rows.rs`), and the names of its functions,
+which are cut out after the build (`scripts/drop-engine-names.mjs`). Sent, it
+is about 460 KB, where it was 670. Mortal's table of winning shapes, 43 KB of
+that, is not needed there either and is still in it.
 
 Changing tile faces decodes the new set before displaying or saving that choice.
 Failure keeps the previous tiles and match; select the desired face again to
@@ -202,7 +208,7 @@ others, and every file an attempt finishes stays saved, so an install the
 browser abandons after its few minutes (five in Chrome) resumes with only what
 is still missing: by itself while the page stays open, and on the next visit
 or reconnect. Only a link too slow to bring the largest file, the rules
-engine's 1.8 MB, within those minutes, a few tens of kilobits a second,
+engine's 1.4 MB, within those minutes, a few tens of kilobits a second,
 never completes it; play still works online. Storage is scoped to this app;
 other projects on the same GitHub Pages origin are untouched.
 The service worker responds cache-first and caches neither unknown URLs nor

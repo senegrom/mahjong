@@ -3,27 +3,33 @@
 //! Source: <https://github.com/tomohxx/shanten-number-calculator/>
 
 use crate::tuz;
-use std::io::prelude::*;
-use std::sync::LazyLock;
+#[cfg(any(feature = "tables", test))]
+use std::{io::prelude::*, sync::LazyLock};
 
+#[cfg(any(feature = "tables", test))]
 use flate2::read::GzDecoder;
 
+#[cfg(any(feature = "tables", test))]
 const JIHAI_TABLE_SIZE: usize = 78_032;
+#[cfg(any(feature = "tables", test))]
 const SUHAI_TABLE_SIZE: usize = 1_940_777;
 
-static JIHAI_TABLE: LazyLock<Vec<[u8; 10]>> = LazyLock::new(|| {
+#[cfg(any(feature = "tables", test))]
+pub(super) static JIHAI_TABLE: LazyLock<Vec<[u8; 10]>> = LazyLock::new(|| {
     read_table(
         include_bytes!("data/shanten_jihai.bin.gz"),
         JIHAI_TABLE_SIZE,
     )
 });
-static SUHAI_TABLE: LazyLock<Vec<[u8; 10]>> = LazyLock::new(|| {
+#[cfg(any(feature = "tables", test))]
+pub(super) static SUHAI_TABLE: LazyLock<Vec<[u8; 10]>> = LazyLock::new(|| {
     read_table(
         include_bytes!("data/shanten_suhai.bin.gz"),
         SUHAI_TABLE_SIZE,
     )
 });
 
+#[cfg(any(feature = "tables", test))]
 fn read_table(gzipped: &[u8], length: usize) -> Vec<[u8; 10]> {
     let mut gz = GzDecoder::new(gzipped);
     let mut raw = vec![];
@@ -43,13 +49,29 @@ fn read_table(gzipped: &[u8], length: usize) -> Vec<[u8; 10]> {
     ret
 }
 
+#[cfg(feature = "tables")]
 pub fn ensure_init() {
     assert_eq!(JIHAI_TABLE.len(), JIHAI_TABLE_SIZE);
     assert_eq!(SUHAI_TABLE.len(), SUHAI_TABLE_SIZE);
 }
 
+// The rows of a suit's and of the honours' counts, read as `sum_tiles` reads
+// them: from the tables, or in a build without them worked out, the same.
+#[cfg(not(feature = "tables"))]
+use super::rows::{jihai, suhai};
+
+#[cfg(feature = "tables")]
+fn suhai(index: usize) -> [u8; 10] {
+    SUHAI_TABLE.get(index).copied().unwrap_or_default()
+}
+
+#[cfg(feature = "tables")]
+fn jihai(index: usize) -> [u8; 10] {
+    JIHAI_TABLE.get(index).copied().unwrap_or_default()
+}
+
 fn add_suhai(lhs: &mut [u8; 10], index: usize, m: usize) {
-    let tab = SUHAI_TABLE.get(index).copied().unwrap_or_default();
+    let tab = suhai(index);
 
     for j in (5..=(5 + m)).rev() {
         let mut sht = (lhs[j] + tab[0]).min(lhs[0] + tab[j]);
@@ -69,7 +91,7 @@ fn add_suhai(lhs: &mut [u8; 10], index: usize, m: usize) {
 }
 
 fn add_jihai(lhs: &mut [u8; 10], index: usize, m: usize) {
-    let tab = JIHAI_TABLE.get(index).copied().unwrap_or_default();
+    let tab = jihai(index);
 
     let j = m + 5;
     let mut sht = (lhs[j] + tab[0]).min(lhs[0] + tab[j]);
@@ -88,10 +110,7 @@ fn sum_tiles(tiles: &[u8]) -> usize {
 pub fn calc_normal(tiles: &[u8; 34], len_div3: u8) -> i8 {
     let len_div3 = len_div3 as usize;
 
-    let mut ret = SUHAI_TABLE
-        .get(sum_tiles(&tiles[..9]))
-        .copied()
-        .unwrap_or_default();
+    let mut ret = suhai(sum_tiles(&tiles[..9]));
     add_suhai(&mut ret, sum_tiles(&tiles[9..2 * 9]), len_div3);
     add_suhai(&mut ret, sum_tiles(&tiles[2 * 9..3 * 9]), len_div3);
     add_jihai(&mut ret, sum_tiles(&tiles[3 * 9..]), len_div3);
@@ -276,10 +295,10 @@ impl Near {
             sum_tiles(&tiles[2 * 9..3 * 9]),
             sum_tiles(&tiles[3 * 9..]),
         ];
-        let man = SUHAI_TABLE.get(index[0]).copied().unwrap_or_default();
-        let pin = SUHAI_TABLE.get(index[1]).copied().unwrap_or_default();
-        let sou = SUHAI_TABLE.get(index[2]).copied().unwrap_or_default();
-        let honours = JIHAI_TABLE.get(index[3]).copied().unwrap_or_default();
+        let man = suhai(index[0]);
+        let pin = suhai(index[1]);
+        let sou = suhai(index[2]);
+        let honours = jihai(index[3]);
         // Each group's three others, from two shared pairs of groups: six
         // products where combining every hand from scratch takes three for
         // each of some twenty hands.
@@ -343,9 +362,9 @@ impl Near {
     fn changed(&self, tid: usize, index: usize, before: u8, after: u8) -> i8 {
         let group = Self::group(tid);
         let row = if group < 3 {
-            SUHAI_TABLE.get(index).copied().unwrap_or_default()
+            suhai(index)
         } else {
-            JIHAI_TABLE.get(index).copied().unwrap_or_default()
+            jihai(index)
         };
         let normal = (last(&self.others[group], &row, self.len_div3) as i8) - 1;
         if normal <= 0 || self.len_div3 < 4 {

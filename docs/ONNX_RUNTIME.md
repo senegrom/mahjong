@@ -46,6 +46,11 @@ network listed before it stays listed; its version is `0.1.<generation>`
 unless `--version` names another. It expects an export `neural.export` has
 already checked; uploading proves nothing about parity or playing strength.
 
+At a start, and whenever the player comes back to it, a page whose device has
+not saved the network asks that worker, at Cloudflare, whether it is there,
+whoever the opponents are: without the answer the menu cannot offer Trained.
+The worker logs its own errors and no visits.
+
 ## Half precision on the wire
 
 `--packing half` publishes a float32 network packed (`src/lib/network-pack.js`):
@@ -418,13 +423,16 @@ rebuilt: that pull request is the signal to dispatch the reduced ONNX runtime
 workflow with the new release, merge the branch it pushes (which moves the pin
 with the rebuilt WASM), and close Dependabot's. The build tools in
 `web/runtime/requirements-build.txt` get Dependabot pull requests too, checked
-by an install and `pip check`; the next rebuild runs them for real.
+by an install and `pip check`; the next rebuild runs them for real. The file
+pins every package, onnx's own needs too, and nothing else is installed: an
+update that needs one more fails the check until that one is pinned as well.
 
 The manual reduced-runtime workflow builds the pinned release from source with
 the reviewed `reduced-ops.config`; dispatched with another release, it builds
 that one and moves the pin in the same commit. It restores the loader's memory
-hooks and runs the web suites against the default network, then pushes the
-tested tree to an `automation/reduced-runtime-*` branch and links a compare
+hooks and runs the web suites against the default network. A second job, the
+only one whose token can write, then pushes the tested files to an
+`automation/reduced-runtime-*` branch and links a compare
 page from the job summary: GitHub Actions may not open pull requests in this
 repository, and one opened with the workflow token would start no checks. Open
 the pull request from that link and merge only after its checks pass. The

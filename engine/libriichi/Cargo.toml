@@ -81,10 +81,15 @@ pyo3-build-config = { version = "0.30.1", optional = true }
 [features]
 default = ["pymod", "mimalloc"]
 mimalloc = ["dep:mimalloc"]
+# The shanten tables whole, the quickest where they are read all day, as in
+# training. Without it their rows are worked out as they are asked for
+# (`src/algo/rows.rs`), for the browser, which has them to download.
+tables = []
 # The full crate as the `libriichi` Python extension module. Without it the
 # crate is a plain Rust library holding the state machine, the mahjong
 # algorithms and the observation encoder -- the half that builds for wasm.
 pymod = [
+    "tables",
     "dep:pyo3",
     "dep:pyo3-log",
     "dep:pyo3-build-config",
