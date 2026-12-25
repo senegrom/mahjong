@@ -568,7 +568,7 @@ try {
     await page.waitForSelector('.physical-editor:not(:disabled)');
     const fields = await wide();
     for (const name of ['Decision', 'Drawn tile · already in hand', 'Move']) assert.equal(fields[name], true, name);
-    for (const name of ['Round wind', 'Hand', 'Honba', 'Riichi sticks', 'Tile just claimed', 'Seat', 'Points', 'Declaration']) assert.equal(fields[name], false, name);
+    for (const name of ['Round wind', 'Hand', 'Honba', 'Riichi bets', 'Tile just claimed', 'Seat', 'Points', 'Declaration']) assert.equal(fields[name], false, name);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no horizontal overflow');
     assert.deepEqual(page.problems, []);
   });
@@ -633,7 +633,7 @@ try {
     await button(page, 'Calculate hand settlement');
     await page.waitForSelector('[aria-label="North scored hand"]');
     assert.ok((await middle()).length === 2 && (await middle()).every(off => off < 5), `and under the scored hand ${await middle()}`);
-    assert.match(await page.$eval('[aria-label="North scored hand"]', el => el.textContent), /1 han · 40 fu/);
+    assert.match(await page.$eval('[aria-label="North scored hand"]', el => el.textContent), /1 han · 40 minipoints/);
     assert.match(await page.$eval('[aria-label="North scored hand"]', el => el.textContent), /Round Wind Triplet/);
     assert.deepEqual((await saved(page)).state.position.players.map(p => p.score), [30000,30000,30000,30000], 'preview does not pay');
     await button(page, 'Apply settlement');
@@ -700,7 +700,7 @@ try {
     await button(page, 'Calculate hand settlement'); await button(page, 'Apply settlement');
     await page.waitForFunction(key => Boolean(JSON.parse(localStorage.getItem(key)).game.state.settlement), {}, GUIDED_KEY);
     const settled = (await saved(page)).state;
-    assert.match(await page.$eval('.guided-result', el => el.textContent), /Riichi sticks: 2 → 2\. The game ends\./);
+    assert.match(await page.$eval('.guided-result', el => el.textContent), /Riichi bets: 2 → 2\. The game ends\./);
     await button(page, 'Final standings'); await stage(page, 'finished');
     const final = [['1st', 'You', '40,000', '+17,000', '+27,000'], ['2nd', 'South', '30,000', '+5,000', '+5,000'],
       ['3rd', 'West', '28,000', '−5,000', '−7,000'], ['4th', 'East', '20,000', '−15,000', '−25,000']];

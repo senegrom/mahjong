@@ -4,13 +4,13 @@
   import { analyzePolicy } from './policy.js';
   import { AGENTS, agentName, evaluateAgent, isTrained } from './agents.js';
   import { pressedMove } from './action-weights.js';
-  import { SEAT_NAMES } from './tiles.js';
+  import { SEAT_NAMES, tileWords } from './tiles.js';
   import { WatchSession } from './watch-session.js';
   import AgentWeights from './AgentWeights.svelte';
   import AgentSelect from './AgentSelect.svelte';
   import Tile from './Tile.svelte';
   import HandTile from './HandTile.svelte';
-  import { analyzeDiscards, endsGame, heldSafeCount, land, points, pressedByKeyboard, shapeWords, unseenTileCounts, waitingNote, waitsLeft } from './ui.js';
+  import { RESULT_SHEET, analyzeDiscards, endsGame, heldSafeCount, land, partedNote, points, pressedByKeyboard, quadOnOffer, shapeWords, unseenTileCounts, waitingNote, waitsLeft } from './ui.js';
   import Discards from './Discards.svelte';
   import Melds from './Melds.svelte';
   import ScoreScreen from './ScoreScreen.svelte';
@@ -38,10 +38,8 @@
   let tenpaiHands = $state.raw([]);
   // Who paid each win of the hand just ended, for the result to say.
   let winPayers = $state.raw([]);
-  // The final standings' heading, which takes focus as the game ends, and
-  // whether the keyboard sent it there, for the result to step aside for it.
+  // The final standings' heading, which takes focus as the game ends.
   let standingsHeading = $state(null);
-  let standingsFocused = $state(false);
   let log = $state([]);
   // How many hands the game's log holds: the finished ones only.
   let loggedHands = $state(0);
@@ -66,6 +64,13 @@
   let hintShanten = $derived(recommendedHint?.shanten ?? view?.shanten);
   // A Trained seat may be waiting for the network's first download.
   let download = $derived(watch?.lineup.some(isTrained) ? waitingNote(workerNote, offline, { held }) : '');
+  // What the watch is doing, said under its controls, where a phone shows it
+  // too. Auto play says nothing between two moves, which its ticked box does.
+  // How far a download has got is drawn beside the words, not in them: a
+  // status line is read out at every change (partedNote).
+  let waitingFor = $derived(partedNote(busy ? download : ''));
+  let said = $derived(busy ? `The agents are thinking…${waitingFor.words ? ` ${waitingFor.words}` : ''}`
+    : waiting ? 'The hand is over. Auto play is waiting.' : analysis && !auto ? 'Paused before the followed agent’s next choice.' : '');
   $effect(() => {
     if (!configured) {
       // Availability may arrive after selected-set startup. Keep an untouched
@@ -85,6 +90,21 @@
     await tick();
     controlsRow?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
+  // As the game ends, the standings come in between the table and the last
+  // hand's result, a sheet over them on a phone, which steps aside
+  // (ScoreScreen). Whoever watches is shown them: focus goes to their
+  // heading, as in Play, and the page with it, however the game ended: by
+  // the result's Next hand, by the controls' or by Auto play with no press at
+  // all. The heading goes to the top of the screen, for the places to be on
+  // it; only a press on the result itself, where that is no sheet and they
+  // come in just above it, moves the page by no more than shows it. A watcher
+  // who is choosing the next game's agents is left to it.
+  let ended = false, onResult = false;
+  async function showPlaces(block) {
+    await tick();
+    if (setupOpen && document.activeElement?.closest('.watch-setup')) return;
+    land(standingsHeading, true, block);
+  }
   function update(owner) {
     if (watch !== owner) return;
     if (view?.phase === 'over' && owner.match.view.phase !== 'over') dealt = true;
@@ -95,11 +115,29 @@
     auto = owner.autoplay;
     waiting = owner.waitingOnHandEnd;
     log = owner.match.events;
+    if (owner.match.over && !standings) ended = true;
     standings = owner.match.over ? owner.match.engine.standings() : null;
     tenpaiHands = view.phase === 'over' ? owner.match.tenpaiHands : [];
     winPayers = view.phase === 'over' ? owner.match.winPayers : [];
     loggedHands = owner.match.engine.game_log_hands();
     if (dealt && !busy) { dealt = false; void showTable(); }
+    if (ended && !busy) { ended = false; void showPlaces(onResult && !matchMedia(RESULT_SHEET).matches ? 'nearest' : 'start'); }
+  }
+  // The controls' button plays the next choice, move after move, so a
+  // keyboard's press leaves focus on it: it can be focused while the agents
+  // think, and its presses are let go meanwhile (play). A press on a button
+  // that goes or is disabled as it acts, Start watching, a move chosen by
+  // hand, Retry agent, the result's Next hand and Play again, hands focus on
+  // to it, rather than dropping it to the page. The page goes along (`show`),
+  // since the button is far above the list of weights and the standings; not
+  // from its own press, over which the watcher may be reading the weights,
+  // nor from the result's, which brings the page to the next hand or to the
+  // standings itself (showTable, showPlaces).
+  let nextButton = $state(null);
+  async function toNextButton(event, show = true) {
+    if (!pressedByKeyboard(event)) return;
+    await tick();
+    land(nextButton, show);
   }
   // The whole game from East 1, as Play saves it. The engine leaves out a
   // hand still being played, whose deal would show every seat's tiles.
@@ -112,11 +150,15 @@
       fileNote = '';
     } catch { fileNote = 'The game could not be saved to a file. The watched game is unchanged.'; }
   }
-  function start() {
+  // Whether the game on the table may end, for another mode (App) or a new
+  // one. Nothing keeps it, so once something has been played it is asked.
+  export function mayEnd() { return !watch?.match.progressed || confirm('End this watched game?'); }
+  function start(event, agents = lineup) {
+    if (!mayEnd()) return;
+    lineup = agents;
     configured = true;
     setupOpen = false;
     fileNote = '';
-    standingsFocused = false;
     watch?.dispose();
     // A Trained seat plays as Play's opponents do, asked again of the renamed
     // game where it hesitates (MatchSession.trainedMove).
@@ -127,42 +169,34 @@
     watch.autoplay = auto;
     watch.pauseAtHandEnd = holdAtHandEnd;
     void watch.prepare();
+    void toNextButton(event);
   }
   // When the network cannot be loaded (offline before its download, too
   // little memory, a failed download), watch the same table with Club in
   // every Trained seat. A watched game cannot change agents midway, so this
   // deals a new one.
-  function watchWithClub() {
-    lineup = (watch?.lineup ?? lineup).map(agent => isTrained(agent) ? 'club' : agent);
-    start();
+  function watchWithClub(event) {
+    start(event, (watch?.lineup ?? lineup).map(agent => isTrained(agent) ? 'club' : agent));
   }
   // The controls' button plays the followed agent's choice or, at a hand's
   // end, deals the next hand, as the result's Next hand does. On the last
-  // hand Next hand brings the standings in place of another deal: the
-  // result's button goes for the Final hand caption and the controls' can no
-  // longer be pressed, so focus goes on to the standings' heading, which
-  // says where the followed agent finished, rather than to the page (land),
-  // as in Play. Only a keyboard's press moves the page to show the heading:
-  // that player follows focus, and is shown a ring there. A mouse's or a
-  // finger's press is shown no ring, and the page is left as the browser
-  // leaves it when the standings come in (pressedByKeyboard). On a phone the
-  // result is a sheet over the standings, which steps aside for a keyboard's
-  // press, so that focus is not hidden under it; a tap leaves it up.
+  // hand Next hand brings the standings in place of another deal (showPlaces).
   async function play(event) {
-    const owner = watch, byKeyboard = pressedByKeyboard(event);
-    if (!owner || !await owner.step() || watch !== owner || !owner.match.over) return;
-    standingsFocused = byKeyboard;
-    await tick();
-    land(standingsHeading, byKeyboard);
+    const owner = watch;
+    if (!owner || owner.busy) return;
+    onResult = Boolean(event.target.closest('.screen'));
+    void toNextButton(event, false);
+    await owner.step();
+    onResult = false;
   }
-  function chooseAlternative(choice) {
+  function chooseAlternative(choice, event) {
     const owner = watch, expected = analysis;
     if (!choice || !owner || busy || !expected || owner.analysis !== expected) return;
     const resume = owner.autoplay;
     owner.setAutoplay(false);
     const accepted = confirm(`Play "${choice.label}" for the followed agent?`);
     if (watch !== owner || owner.closed || owner.analysis !== expected) return;
-    if (accepted) void owner.choose(choice, expected);
+    if (accepted) { void owner.choose(choice, expected); void toNextButton(event); }
     owner.setAutoplay(resume);
   }
   onDestroy(() => watch?.dispose());
@@ -184,15 +218,16 @@
     <label><input type="checkbox" checked={holdAtHandEnd} onchange={event => { holdAtHandEnd = event.currentTarget.checked; watch?.setPauseAtHandEnd(holdAtHandEnd); }} /> Wait at the end of a hand</label>
     <label><input type="checkbox" bind:checked={showWeights} /> Show choice weights</label>
     <label>Pace<select value={speed} onchange={event => { speed = Number(event.currentTarget.value); if (watch) { watch.delay = speed; watch.schedule(); } }} aria-label="Watch pace"><option value={700}>Fast</option><option value={1400}>Normal</option><option value={3000}>Slow</option></select></label>
-    {#if view}<button onclick={play} disabled={busy || Boolean(standings)}>{view.phase === 'over' ? 'Next hand' : 'Play this choice'}</button>{/if}
+    {#if view}<button bind:this={nextButton} onclick={play} disabled={Boolean(standings)} aria-disabled={busy}>{view.phase === 'over' ? 'Next hand' : 'Play this choice'}</button>{/if}
     {#if view}<button data-save-game onclick={saveGame} disabled={!loggedHands}
-      title="Every finished hand of this game from East 1 as one mjai log. The hand being played is left out until it ends.">{standings ? 'Save whole game' : loggedHands ? `Save game so far (${finishedHands(loggedHands)})` : 'No hand has finished yet'}</button>{/if}
+      title="Every finished hand of this game from East 1 as one mjai log. The hand being played is left out until it ends.">{standings ? 'Save whole game' : `Save game so far${loggedHands ? ` (${finishedHands(loggedHands)})` : ''}`}</button>{/if}
   </div>
-  {#if failure}<div role="alert">{failure} <button disabled={busy} onclick={() => watch.prepare()}>Retry agent</button>
+  {#if view}<p class="watch-said"><span role="status">{said}</span>{#if waitingFor.figure}{' '}<span data-figure>{waitingFor.figure}</span>{/if}</p>{/if}
+  {#if failure}<div role="alert">{failure} <button disabled={busy} onclick={event => { void watch.prepare(); void toNextButton(event); }}>Retry agent</button>
     {#if watch?.lineup.some(isTrained)}<button data-watch-club disabled={busy} onclick={watchWithClub}>Watch with Club instead</button>{/if}</div>{/if}
   {#if fileNote}<p role="status">{fileNote}</p>{/if}
   {#if view}
-    <div class="watch-round"><strong>{view.round} {view.kyoku}</strong><span>{view.wall} tiles left · {view.counters} honba · {view.riichi_sticks} riichi sticks</span><span class="tiles" role="group" aria-label="dora indicators" title="Dora indicators">{#each view.dora_indicators as tile, index (index)}<Tile {tile} size="tiny" />{/each}</span></div>
+    <div class="watch-round"><strong>{SEAT_NAMES[view.round]} {view.kyoku}</strong><span>{view.wall} tiles left · {view.counters} honba · {view.riichi_sticks} riichi bet{view.riichi_sticks === 1 ? '' : 's'}</span><span class="tiles">Dora indicators <span class="tiles" role="group" aria-label="dora indicators">{#each view.dora_indicators as tile, index (index)}<Tile {tile} size="tiny" />{/each}</span></span></div>
     <div class="watch-table">
       {#each view.seats as seat, index (index)}
         <section class:followed={index === 0} class:turn={seat.turn}>
@@ -201,7 +236,7 @@
             <div class="tiles hand" role="group" aria-label="Followed agent hand">
               {#each [...seat.hand, ...(seat.drawn ? [seat.drawn] : [])] as tile, slot (slot)}
                 <HandTile {tile} size="small" handIndex={slot} drawn={Boolean(seat.drawn) && slot === seat.hand.length}
-                  onclick={() => chooseAlternative(pressedMove(analysis, tile))} disabled={busy || !discardChoices.has(tile)} muted={view.phase === 'over'}
+                  onclick={(_, press) => chooseAlternative(pressedMove(analysis, tile), press)} disabled={busy || !discardChoices.has(tile)} muted={view.phase === 'over'}
                   selected={Boolean(recommendedTile && tile === recommendedTile && (seat.drawn === recommendedTile ? slot === seat.hand.length : slot === seat.hand.indexOf(recommendedTile)))}
                   discardShanten={discardHints.get(tile)?.shanten ?? null} remaining={remainingByTile.get(tile) ?? null} showRemaining={hints}
                   safe={hints && view.phase !== 'over' && view.safe.includes(tile)} dora={shownDora.includes(tile)} />
@@ -210,10 +245,10 @@
             {#if hints}
               <div class="hand-hints">
                 <span>{#if recommendedHint}After the recommended discard:{' '}{/if}{shapeWords(hintShanten)}</span>
-                {#if displayWaits.length}<span class="waits">Waiting on {#each displayWaits as tile, slot (slot)}<span class="wait"><Tile {tile} size="tiny" dora={shownDora.includes(tile)} /><span role="img" aria-label={`${displayLeft[slot]} unseen`}>{displayLeft[slot]}</span></span>{/each}</span>{/if}
+                {#if displayWaits.length}<span class="waits">Waiting on {#each displayWaits as tile, slot (slot)}<span class="wait"><Tile {tile} size="tiny" dora={shownDora.includes(tile)} /><span class:none={displayLeft[slot] === 0} role="img" aria-label={`${displayLeft[slot]} unseen`}>{displayLeft[slot]}</span></span>{/each}</span>{/if}
                 {#if view.dora.length}<span>{view.dora.length} dora han in hand</span>{/if}
                 {#if safeCount}<span>{safeCount} held tile{safeCount === 1 ? '' : 's'} safe against declared riichi</span>{/if}
-                {#if view.furiten}<span>Furiten — self-draw wins only</span>{/if}
+                {#if view.furiten && view.phase !== 'over'}<span>Furiten · no ron</span>{/if}
               </div>
             {/if}
           {/if}
@@ -222,15 +257,17 @@
         </section>
       {/each}
     </div>
-    {#if busy}<p role="status">The agents are thinking…{download ? ` ${download}` : ''}</p>
-    {:else if waiting}<p role="status">The hand is over. Auto play is waiting; deal the next hand when you have read it.</p>
-    {:else if analysis && !showWeights}<p role="status">{auto ? 'Auto play is running.' : 'Paused before the followed agent’s next choice.'}</p>{/if}
+    <!-- The tile the followed agent answers, as Play says it with a call. -->
+    {#if analysis && view.phase === 'call' && view.pending_discard}
+      <p class="offered"><Tile tile={view.pending_discard} size="tiny" dora={shownDora.includes(view.pending_discard)} /> {SEAT_NAMES[view.pending_from]} {quadOnOffer(view) ? 'declared a kan of' : 'discarded'} the {tileWords(view.pending_discard)}</p>
+    {/if}
     {#if showWeights}<AgentWeights {analysis} onchoose={chooseAlternative} disabled={busy || Boolean(standings)} dora={shownDora} />{/if}
     <!-- The first seat is the followed agent, not the person watching. -->
     {#if standings}<Standings {standings} onagain={start} onsave={saveGame} playerLabel={positions[0]} bind:heading={standingsHeading} />{/if}
     {#if view.phase === 'over' && view.outcome}
       <ScoreScreen outcome={view.outcome} seats={view.seats} {tenpaiHands} {winPayers} lastHand={endsGame(view)} finalHand={Boolean(standings)} {busy} {hints} dora={shownDora}
-        bets={view.riichi_sticks ?? 0} playerLabel={positions[0]} onnext={play} ongame={saveGame} {standingsFocused} {onchip} />
+        bets={view.riichi_sticks ?? 0} playerLabel={positions[0]} onnext={play} ongame={saveGame}
+        onstandings={() => land(standingsHeading, true, 'start')} choosing={setupOpen} passing={auto && !holdAtHandEnd} {onchip} />
     {/if}
     <details><summary>Hand history · {log.length} events</summary>{#each log as line, index (index)}<p class="log-line">{line}</p>{/each}</details>
   {/if}
@@ -239,9 +276,11 @@
 <style>
   .agent-watch { display: grid; gap: 14px; grid-column: 1 / -1; }
   .watch-heading, .watch-controls, .watch-round { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; }
+  /* The button that focus is handed on to comes in with its ring. */
+  .watch-controls > button { scroll-margin-top: 8px; }
   /* Where the game's bar stays at the top of the screen (AppSettings). */
   @media (max-width: 760.98px), (min-width: 640px) and (max-height: 500.98px) and (orientation: landscape) {
-    .watch-controls { scroll-margin-top: 72px; }
+    .watch-controls, .watch-controls > button { scroll-margin-top: 72px; }
   }
   h2 { font-size: 1.15rem; margin: 0; }
   /* On the bare felt: at .7 it was 3.75 to 1 in the light theme, .9 is 4.7
@@ -260,10 +299,20 @@
   select, .agent-fields :global(select) { max-width: 100%; }
   option, .agent-fields :global(option) { background: #17241f; color: var(--ivory); }
   button { cursor: pointer; }
-  button:disabled { opacity: .5; cursor: default; }
+  button:disabled, button[aria-disabled=true] { opacity: .5; cursor: default; }
   .primary { background: var(--button-accent); color: var(--button-text); }
-  .watch-round { font-size: .82rem; text-transform: capitalize; }
+  /* Always there from a game's start, so that nothing below it moves as its
+     words come and go. */
+  .watch-said { margin: 0; min-height: 1.5em; font-size: .85rem; }
+  .offered { display: flex; align-items: center; gap: 8px; margin: 0; font-size: .9rem; }
+  .watch-round { font-size: .82rem; }
+  .watch-round .tiles { align-items: center; }
   .watch-table { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }
+  /* The seats come in the order of play after the followed one, Right,
+     Opposite and Left, and each stands on its own side, as at Play's table. */
+  .watch-table section:nth-child(2) { grid-area: 2 / 3; }
+  .watch-table section:nth-child(3) { grid-area: 2 / 2; }
+  .watch-table section:nth-child(4) { grid-area: 2 / 1; }
   .watch-table section { min-width: 0; padding: 10px; border-radius: 10px; border: 1px solid #ffffff22; background: #0003; }
   .watch-table .followed { grid-column: 1 / -1; border-color: #d8a12a88; }
   .watch-table .turn { box-shadow: inset 0 2px var(--gold); }
@@ -275,6 +324,7 @@
   .hand :global(.hand-tile[data-hand-drawn=true]) { margin-left: 10px; }
   .hand-hints { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font-size: .78rem; margin: 8px 0 14px; }
   .waits, .wait { display: inline-flex; align-items: center; gap: 5px; }
+  .none { color: var(--warning-text); font-weight: 650; }
   .log-line { margin: 4px 0; font-size: .8rem; }
-  @media (max-width: 640px) { .watch-table { grid-template-columns: 1fr; } .watch-table section { grid-column: 1; } .hand { --tile-width: 42px; } }
+  @media (max-width: 640px) { .watch-table { grid-template-columns: 1fr; } .watch-table section:nth-child(n) { grid-area: auto; } .hand { --tile-width: 42px; } }
 </style>

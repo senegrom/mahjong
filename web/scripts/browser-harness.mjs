@@ -65,6 +65,15 @@ export async function openPanel(page, summary) {
   await page.evaluate(() => window.__panelSettled);
 }
 
+/** Waits until a page whose screen has just turned is at rest: four frames in
+ * a row with nothing easing, two more than the result waits for before it
+ * moves the page (ScoreScreen). Counted in the page, for a slow machine to
+ * come to the same moment as a fast one. */
+export const atRest = page => page.evaluate(async () => {
+  const easing = () => document.getAnimations().some(motion => motion instanceof CSSTransition);
+  for (let still = 0; still < 4; still = easing() ? 0 : still + 1) await new Promise(requestAnimationFrame);
+});
+
 /** How well the words of the elements matching `selector` can be read: their
  * colour as drawn, with their own opacity and every ancestor's, against each
  * pixel behind each piece of text's box, in one screenshot of the screen with

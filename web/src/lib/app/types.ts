@@ -116,6 +116,8 @@ export interface SettingsProps extends OfflineStatusProps {
    * (OfflineState.updateReady): App asks first, and `updating` says that the
    * version is taking over, until the page loads again. */
   onupdate?: () => void; updating?: boolean;
+  /** Asked before the player leaves the mode on the screen: false keeps it. */
+  mayLeave?: () => boolean;
 }
 export interface OpponentDialogProps {
   customDialog?: HTMLDialogElement | null; draftOpponents: Opponent[];

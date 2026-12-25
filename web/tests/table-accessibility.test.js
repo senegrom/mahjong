@@ -54,6 +54,34 @@ test('tile entry names tiles in words and its buttons are plain buttons', async 
   assert.match(body, /class="palette[^"]*" role="group" aria-label="Your starting hand"/);
 });
 
+test('one thing has one name in every mode: minipoints, riichi bets, and each mode what its button says', async () => {
+  const root = new URL('../src/lib/', import.meta.url), words = {};
+  // What a component's markup and its strings say, without comments, styles
+  // or the names its code gives things, its classes among them. A single word
+  // counts as well: "40 fu" is written as a number and one.
+  for (const name of ['ScoreScreen', 'AgentWatch', 'GuidedPlay', 'GuidedResult', 'PhysicalPlay', 'app/MatchTable', 'app/AppSettings']) {
+    const source = await readFile(new URL(`${name}.svelte`, root), 'utf8'), said = [];
+    const visit = node => {
+      if (!node || typeof node !== 'object' || (node.type === 'Attribute' && node.name === 'class')) return;
+      if (node.type === 'Text') said.push(node.data);
+      else if (node.type === 'Literal' && typeof node.value === 'string') said.push(node.value);
+      else if (node.type === 'TemplateElement') said.push(node.value.cooked);
+      else if (node.type !== 'Comment' && node.type !== 'StyleSheet') for (const [key, value] of Object.entries(node)) if (!['parent', 'leadingComments', 'trailingComments', 'css'].includes(key)) visit(value);
+    };
+    visit(parse(source, { modern: true }));
+    words[name] = said.join('\n');
+  }
+  for (const [name, said] of Object.entries(words)) {
+    assert.doesNotMatch(said, /\bfu\b/i, `${name} says minipoints`);
+    assert.doesNotMatch(said, /\b(?:sticks?|riichi pot)\b/i, `${name} says riichi bets`);
+  }
+  const settings = words['app/AppSettings'];
+  for (const [mode, heading] of [['AgentWatch', 'Agent watch'], ['GuidedPlay', 'Guided physical game'], ['PhysicalPlay', 'Physical agent play']]) {
+    assert.match(await readFile(new URL(`${mode}.svelte`, root), 'utf8'), new RegExp(`<h2>${heading}</h2>`));
+    assert.ok(settings.includes(heading), `and the menu of modes says ${heading}`);
+  }
+});
+
 test('labelled containers carry a role, so screen readers read their names', async () => {
   assert.match(await html('Discards.svelte', { discards: [{ tile: '3p', riichi: false, claimed: false, drawn: false }] }),
     /role="group" aria-label="discards"/);
@@ -382,11 +410,11 @@ test('the tile guide says, after the percentages, what "by rule" stands for: the
   assert.match(await tileGuide(), /<dd[^>]*>How strongly it prefers each move[^<]*<\/dd>\s*<dt[^>]*>by rule<\/dt>\s*<dd[^>]*>In South 4, the last hand, Trained AI skips riichi where every win leaves it first or none could lift it off last, and declines a win that would leave it last\.<\/dd>/);
 });
 
-test("the tile guide says the blue ring is Trained AI's choice in a review, as it is the agent's in Agent watch and Guided play, and gives the review's keys and where each kind works", async () => {
+test("the tile guide says the blue ring is Trained AI's choice in a review, as it is the agent's in Agent watch and the guided game, and gives the review's keys and where each kind works", async () => {
   const guide = await tileGuide();
   /** What the guide says of a term, its swatch passed over. */
   const entry = term => text(new RegExp(`<dt[^>]*>(?:<span class="swatch[^"]*"[^>]*></span>)?\\s*${term}</dt>\\s*<dd[^>]*>([^]*?)</dd>`).exec(guide)?.[1] ?? '');
-  assert.equal(entry('a blue ring'), "The tile under the keyboard marker. In Agent watch and Guided play, the agent's choice; in a review, Trained AI's.");
+  assert.equal(entry('a blue ring'), "The tile under the keyboard marker. In Agent watch and the Guided physical game, the agent's choice; in a review, Trained AI's.");
   // Play's keys work in the hand alone, and the review's from any control
   // but a field (reviewKey), so each says where it works; the setting turns
   // both off.
@@ -517,6 +545,38 @@ test('the result headline says what the hand is worth, to the eye and by name', 
   }
 });
 
+test('a yakuman is called one, and no number of han, and a limit stands a space from the minipoints', async () => {
+  const total = markup => text(/<p class="total[^"]*">([^]*?)<\/p>/.exec(markup)[1], { joined: true });
+  // The scorer gives a yakuman, and each of several, 13 for want of a number.
+  const yaku = ['Big Three Dragons', 'All Honours'].map(name => ({ name, han: 13 }));
+  const yakuman = await sheet(ended([won('south', 'discard', { total: 32000 }, { han: 13, fu: 0, limit: 'yakuman', yaku })], 'South wins'));
+  assert.equal(hero(yakuman).label, 'South Ron, yakuman, 32,000');
+  assert.equal(total(yakuman), 'yakuman');
+  assert.deepEqual([...yakuman.matchAll(/<button[^>]*class="yaku-name[^"]*"[^>]*>([^]*?)<\/button>/g)].map(([, inner]) => text(inner)), ['Big Three Dragons yakuman', 'All Honours yakuman']);
+  assert.doesNotMatch(text(yakuman), /\b13\b/);
+  // Thirteen han that are no yakuman are a sanbaiman, and counted.
+  const counted = { han: 13, fu: 30, limit: 'sanbaiman', yaku: [{ name: 'Full Flush', han: 6 }] };
+  const flush = await sheet(ended([won('south', 'discard', { total: 24000 }, counted)], 'South wins'));
+  assert.equal(total(flush), '13 han, 30 minipoints sanbaiman');
+  assert.match(text(flush), /Full Flush 6/);
+  assert.equal(total(await sheet(ended([won('south', 'discard', { total: 1000 }, { han: 1, limit: null })], 'South wins'))), '1 han, 30 minipoints');
+});
+
+test("two wins on one discard are headlined by the first seat's own, or by the first of them where it has none", async () => {
+  // West is asked before North, whoever they are. The first seat is the
+  // player, and in Watch the followed agent.
+  const wins = [won('west', 'discard', { total: 2600 }, { han: 2, limit: null }), won('north', 'discard', { total: 5200 }, { han: 3, limit: null })];
+  const from = first => ['east', 'south', 'west', 'north'].map((_, step, winds) => seat(winds[(winds.indexOf(first) + step) % 4], step));
+  for (const [first, headline] of [['north', ['North Ron, 3 han, 5,200', '5,200']], ['west', ['West Ron, 2 han, 2,600', '2,600']], ['east', ['West Ron, 2 han, 2,600', '2,600']]]) {
+    const { label, value } = hero(await sheet(ended(wins, 'West and North win on South\'s discard'), { seats: from(first) }));
+    assert.deepEqual([label, value], headline, first);
+  }
+  // Who paid it is read of the same win: a liable player pays a self-draw whole.
+  const drawn = won('north', 'self-draw', { total: 32000, from_dealer: 16000, from_each_other: 8000 }), other = won('west', 'self-draw', { total: 8000, from_each_other: 2000, from_dealer: 4000 });
+  const paid = [{ payers: [{ seat: 'east', points: 4000 }], liable: null }, { payers: [{ seat: 'south', points: 32000 }], liable: 'south' }];
+  assert.equal(hero(await sheet(ended([other, drawn], 'Two wins'), { seats: from('north'), winPayers: paid })).value, '32,000');
+});
+
 test('Watch calls its first seat the followed agent, and its draw keeps the riichi bets note', async () => {
   // AgentWatch hands both result screens these: the first seat is the agent
   // being followed, and the bets are the table's.
@@ -580,7 +640,11 @@ test('the result says who paid, where the bets of a last draw go, and on a phone
   const result = await sheet(ended([win], 'South wins'), { winPayers: paid });
   assert.equal(line(result, 'payment'), '8,000 from you, and 1,000 in bets from the table');
   assert.equal(line(await sheet(ended([win], 'South wins'), { winPayers: paid, playerLabel: 'Followed agent' }), 'payment'), '8,000 from East, and 1,000 in bets from the table');
-  assert.match(text(result), /5 han · 30 minipoints/, 'a space on either side of the dot');
+  // One win is headlined, and gives its minipoints once, under the yaku. Two
+  // are told apart over their tiles.
+  assert.doesNotMatch(result, /<h3/); assert.equal(text(result).split('30 minipoints').length, 2);
+  const two = await sheet(ended([win, won('west', 'discard', { total: 32000 }, { han: 13, fu: 0, limit: 'yakuman' })], 'South and West win'));
+  assert.deepEqual([...two.matchAll(/<div class="win-heading[^"]*">([^]*?)<\/div>/g)].map(([, inner]) => text(inner)), ['South — Ron 5 han · 30 minipoints', 'West — Ron yakuman']);
   const draw = ended([], 'Exhaustive draw');
   assert.equal(line(await sheet(draw, { bets: 2 }), 'bets'), '2 riichi bets stay on the table for the next winner.');
   for (const props of [{ lastHand: true }, { finalHand: true }]) {
@@ -637,10 +701,15 @@ test("once another window has taken the match on, the result's and the standings
   const result = await sheet(draw, offered);
   assert.deepEqual(disabled(result), [false, false, false, false, false], 'Next hand, the two reviews and the two files');
   assert.equal(line(result, 'data-result-failure'), '');
-  // Taken on elsewhere, App hands both the same words.
+  // Taken on elsewhere, App hands both the same words. On a phone the page's
+  // alert, whose button reloads, lies under the result: it can still be put
+  // aside, at the end of the game too.
   const left = await sheet(draw, { ...offered, blocked: true, failure: RELOAD_TO_CONTINUE });
-  assert.deepEqual(disabled(left), [true, true, true, true, true]);
+  assert.deepEqual(disabled(left), [true, false, true, true, true]);
+  assert.match(left, /<button class="quiet aside[^"]*">View table<\/button>/, 'and the one that can be pressed only puts it aside');
   assert.equal(line(left, 'data-result-failure'), 'Reload the latest match to continue here.');
+  const ending = await sheet(draw, { ...offered, finalHand: true, blocked: true, failure: RELOAD_TO_CONTINUE });
+  assert.match(ending, /<button class="quiet aside[^"]*">View table<\/button>/);
   const table = props => html('Standings.svelte', { onagain() {}, onsave() {}, onreview() {}, failure: '', standings: [
     { player: 0, tied: false, place: 1, seat: 'east', score: 40000, uma: 15000, total: 25000, you: true }], ...props });
   assert.deepEqual(disabled(await table({})), [false, false, false]);

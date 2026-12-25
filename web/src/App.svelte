@@ -92,6 +92,7 @@
   let failure = $state('');
   let storageWarning = $state('');
   let saveConflict = $state('');
+  let reloadButton = $state(null);
   // The same beside whatever cannot be pressed for it.
   let conflictLine = $derived(!saveConflict ? '' : saveConflict === PLAYING_ELSEWHERE ? HELD_ELSEWHERE : RELOAD_TO_CONTINUE);
   let notice = $state('');
@@ -131,10 +132,8 @@
   // How many presses on the standings' own buttons have failed, for the
   // result to step aside on a phone, where it is a sheet over them.
   let standingsFailures = $state(0);
-  // The final standings' heading, which takes focus as the game ends, and
-  // whether the keyboard sent it there, for the result to step aside for it.
+  // The final standings' heading, which takes focus as the game ends.
   let standingsHeading = $state(null);
-  let standingsFocused = $state(false);
   // Whether the result's chip shows (ScoreScreen says): the page then ends
   // lower, so that its last line can be scrolled clear of the chip.
   let resultChip = $state(false);
@@ -143,6 +142,7 @@
   let handElement = $state(null);
   let callElement = $state(null);
   let settingsOpen = $state(false);
+  let watchScreen = $state(null);
   // Trained AI's review of the match, kept while that match is: of the game
   // so far from any hand's result, taken on to each later one, and of the
   // whole game once it is over. And whether its screen is open. It reviews
@@ -367,7 +367,10 @@
     customDialog?.close();
     selected = null;
     picked = null;
-    dropGameReview();
+    // One that is open stays until the player closes it: it is made from a
+    // copy of the match, and a finished game's cannot be had again once
+    // another window has dealt the next one over it.
+    if (!reviewingGame) dropGameReview();
   }
 
   const matchStore = new MatchStore(storage, navigator.locks, {
@@ -411,10 +414,8 @@
           update(session);
           if (session.opponents.includes('neural') || returnTable) downloadAi();
           void session.run();
-          // A finished match opens on its standings where the result is a
-          // sheet over them, on a phone: the sheet starts stepped aside there,
-          // and the standings take focus and the top of the screen, as when
-          // the game ended under a finger (ScoreScreen's onstandings).
+          // A finished match opens on its standings, which take focus and the
+          // top of the screen (ScoreScreen's onstandings).
         } catch (error) {
           // Preserve the only saved copy until the user chooses New game.
           failure = `The saved match could not be restored: ${error.message}. Choose New game to start again.`;
@@ -566,8 +567,8 @@
 
   // A new version is taken at the player's word alone, asked for as another
   // network is: the page loads again with it once it has taken over. Why it
-  // could not is said over whatever is on the screen, as the question was: on
-  // a phone a result's sheet covers the page's notice line, not the bar.
+  // could not is said over whatever is on the screen, as the question was:
+  // the page's notice line may have been scrolled away.
   let updating = $state(false);
   async function takeNewVersion() {
     if (updating || !confirm(updateQuestion(mode, { unsaved: Boolean(storageWarning || (modeWarning?.mode === mode && modeWarning.message)),
@@ -615,7 +616,6 @@
     notes = null;
     failures = { result: '', standings: '', export: '' };
     standingsFailures = 0;
-    standingsFocused = false;
     notice = '';
     loadNote = '';
     session = new MatchSession(Game, Date.now() % 2 ** 31, table, callbacks);
@@ -750,15 +750,16 @@
   }
 
   async function onKey(event) {
-    if (mode !== 'play') return;
+    if (mode !== 'play' && mode !== 'watch') return;
     // Enter held down presses nothing twice in play: its repeats would press
     // whatever took the pressed control's place, a tile or a call of the
     // next decision, or wherever focus went as it did, such as New game and
-    // its confirmation (heldPress). Watch, the physical table and the guided
+    // its confirmation (heldPress). Nor in Watch, whose button keeps focus
+    // and would play move after move. The physical table and the guided
     // game keep a held Enter's repeats, on Undo and a palette's tiles: there
     // nothing takes a pressed button's place that a repeat could harm.
     if (heldPress(event)) { event.preventDefault(); return; }
-    if (!shortcuts || !myTurn || busy || failure || !acceptsHandKey(event, handElement)) return;
+    if (mode !== 'play' || !shortcuts || !myTurn || busy || failure || !acceptsHandKey(event, handElement)) return;
     if (event.key === 'Escape') { picked = null; selected = null; return; }
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault();
@@ -847,20 +848,14 @@
   // Next hand on the last hand brings the standings in place of another
   // deal, and its button goes for the Final hand caption, so focus goes on
   // to the standings' heading, which says where the player finished, rather
-  // than to the page (land). Where the result is not a sheet, only a
-  // keyboard's press moves the page to show the heading: that player follows
-  // focus, and is shown a ring there. A mouse's or a finger's press is shown
-  // no ring, and the page is left as the browser leaves it when the
-  // standings come in above the result, as it was before focus moved: where
-  // the player had scrolled down to the result's buttons, at the foot of the
-  // page, a scroll to the heading would take the Final hand caption, where
-  // they pressed, off a short screen (pressedByKeyboard). On a phone the
-  // result is a sheet over the standings, and left up it showed nothing of
-  // them: the game had ended with no place on the screen and no Play again.
-  // So there the sheet steps aside for them however the button was pressed,
-  // leaving its chip, and the page moves to them: for a tap to the heading
-  // at the top of the screen, the places and the buttons under it, and for a
-  // keyboard by as little as shows the heading and its ring, as before.
+  // than to the page, and the page goes with it however the button was
+  // pressed (land). Where the result is not a sheet they come in just above
+  // it, often above the screen, on which nothing then said that the game was
+  // over: the page moves up to them by as little as shows the heading, with
+  // the places and Play again under it, and not at all where it shows. On a
+  // phone the result is a sheet over them, which steps aside, leaving its
+  // chip (ScoreScreen), and the heading goes to the top of the screen, for
+  // the places and the buttons to be on it.
   async function nextHand(event) {
     if (busy || !session) return;
     const owner = session, byKeyboard = pressedByKeyboard(event);
@@ -894,10 +889,8 @@
     // be never. Should the review not be taken on to the finished match, the
     // standings' Review whole game tries again, and says why.
     try { takeReviewOn(owner.snapshot()); } catch { /* Said by the standings' button when pressed. */ }
-    const sheet = matchMedia(RESULT_SHEET).matches;
-    standingsFocused = byKeyboard || sheet;
     await tick();
-    land(standingsHeading, byKeyboard || sheet, sheet && !byKeyboard ? 'start' : 'nearest');
+    land(standingsHeading, true, matchMedia(RESULT_SHEET).matches ? 'start' : 'nearest');
   }
 
   // What is said beside a set of buttons when a press on one could not be
@@ -1057,15 +1050,19 @@
   // wherever the review was opened from: on a phone the result sheet that
   // offered it has stepped aside for them. It is brought to the middle of
   // the screen, clear of the bar at the top and the result's chip at the
-  // bottom.
+  // bottom. Where another window has taken the match on meanwhile, the button
+  // cannot be pressed, and the line beside it that says so has focus; the
+  // review, which nothing can open again, goes.
   async function closeGameReview() {
-    const over = Boolean(session?.over);
+    const over = Boolean(standings);
     reviewingGame = false;
     leaveReviewEntry();
+    if (!session) dropGameReview();
     await tick();
-    const button = document.querySelector(over ? '.standings [data-review-game]' : '.screen [data-review-game]');
-    button?.focus({ preventScroll: true });
-    if (over || !matchMedia(RESULT_SHEET).matches) button?.scrollIntoView({ block: 'center' });
+    const from = document.querySelector(over ? `.standings ${saveConflict ? '[data-standings-failure]' : '[data-review-game]'}`
+      : `.screen ${saveConflict ? '[data-result-failure]' : '[data-review-game]'}`);
+    from?.focus({ preventScroll: true });
+    if (over || !matchMedia(RESULT_SHEET).matches) from?.scrollIntoView({ block: 'center' });
   }
 
   function dropGameReview() {
@@ -1104,7 +1101,7 @@
     network={network.version} runtime={trainedRuntime} onnetworkchange={changeNetwork}
     {difficulty} opponents={returnTable ?? opponents} {ready} {saveConflict} {trainedAvailable} {offline} standIn={Boolean(returnTable)}
     {changeOpponents} {startFresh} {configureTable} downloadAi={downloadAiForPlayer} {loggedHands} onsavegame={() => saveGame('export')} exportFailure={failures.export}
-    {updating} onupdate={takeNewVersion}
+    {updating} onupdate={takeNewVersion} mayLeave={() => watchScreen?.mayEnd() ?? true}
     onconfirmationchange={() => selected = null} onshortcutschange={() => picked = null} />
   <!-- On a phone the Tile face select is in the settings' dialog, and while
        that is open this alert would lie behind it, unheard and dimmed: the
@@ -1119,10 +1116,12 @@
   <OpponentDialog bind:customDialog bind:draftOpponents opponents={returnTable ?? opponents} {trainedAvailable}
     {ready} {saveConflict} {startCustomTable} />
 
-  {#if saveConflict}
+  <!-- Another mode goes on without Play's match, and is not told to reload,
+       which would end a watched game: Play says it once it is opened. -->
+  {#if saveConflict && mode === 'play'}
     <section class="save-conflict" role="alert">
       <p>{saveConflict}</p>
-      <button class="app-control" onclick={() => location.reload()}>Reload latest match</button>
+      <button class="app-control" bind:this={reloadButton} onclick={() => location.reload()}>Reload latest match</button>
     </section>
   {/if}
 
@@ -1154,7 +1153,7 @@
   {#if !ready && !failure}
     <p class="loading" role="status">{startupNote}</p>
   {:else if ready && mode === 'watch'}
-    <AgentWatch {trainedAvailable} {hints} {offline} {workerNote} held={workerHolds} onchip={shown => { resultChip = shown; }} />
+    <AgentWatch bind:this={watchScreen} {trainedAvailable} {hints} {offline} {workerNote} held={workerHolds} onchip={shown => { resultChip = shown; }} />
   {:else if ready && mode === 'guided'}
     <GuidedPlay {trainedAvailable} {storage} {hints} {offline} {workerNote} held={workerHolds} onwarning={message => { modeWarning = { mode, message }; }} />
   {:else if ready && mode === 'physical'}
@@ -1184,9 +1183,10 @@
       {#snippet controls()}
         <section class="controls" aria-label="your choices" bind:this={callElement}>
           <!-- Once another window has taken the match on, no button of the
-               standings or of the result can do anything here: they cannot
-               be pressed, and each set's own line says to reload, as the
-               turn's prompt does while a hand is played. -->
+               standings or of the result can do anything here but put the
+               result aside: they cannot be pressed, and each set's own line
+               says to reload, as the turn's prompt does while a hand is
+               played. -->
           {#if standings}
             <Standings {standings} onagain={dealOn} onsave={() => saveGame('standings')} onreview={() => reviewGame('standings')}
               failure={conflictLine || failures.standings} blocked={Boolean(saveConflict)} bind:heading={standingsHeading} />
@@ -1195,8 +1195,9 @@
             <ScoreScreen outcome={view.outcome} seats={view.seats} {tenpaiHands} {winPayers} lastHand={endsGame(view)} dora={shownDora} {hints} {busy}
               bets={view.riichi_sticks ?? 0} onnext={nextHand} blocked={Boolean(saveConflict)}
               onreview={showReview} reviewed={notes !== null} failure={conflictLine || failures.result} onlog={saveLog} ongame={() => saveGame('result')}
-              ongamereview={() => reviewGame('result')} gameReviewOpen={reviewingGame} {standingsFocused} {standingsFailures} finalHand={Boolean(standings)}
+              ongamereview={() => reviewGame('result')} gameReviewOpen={reviewingGame} {standingsFailures} finalHand={Boolean(standings)}
               onstandings={() => land(standingsHeading, true, 'start')}
+              onaside={saveConflict ? () => land(reloadButton, true, 'center') : null}
               onchip={shown => { resultChip = shown; }} />
             {#if notes !== null}<Review {notes} {hints} engine={session?.engine} {trainedAvailable} {offline} {workerNote} held={workerHolds} bind:adviser={reviewAdviser} bind:heading={reviewHeading}
               onask={() => notesAsking.begin()} hideAnswers={reviewHideMove} />{/if}
@@ -1272,19 +1273,19 @@
   @media (min-width: 640px) and (max-height: 500.98px) and (orientation: landscape) {
     main { max-width: none; grid-template-columns: minmax(270px, .85fr) minmax(340px, 1.15fr); align-items: start; }
     .notice, .failure, .save-conflict, .loading, .history, main > :global(.game-review) { grid-column: 1 / -1; }
-    .play-area { grid-column: 2; grid-row: auto; position: sticky; top: 8px; bottom: auto; }
+    .play-area { grid-column: 2; grid-row: auto; }
     .controls { font-size: .8rem; }
   }
   /* Held sideways, a phone's screen leaves the play area less room than it
      takes under the game's bar, which stays at the top (AppSettings): the
-     hand's two rows alone are 157 pixels of the 264 to 374 left. Stuck to
-     the top of the screen, the play area hid its own foot, and the bar hid
-     the hand, so while a hand is played it scrolls with the page instead,
-     its choices drawn right under the hand, in the seat (choicesInSeat),
-     and a call brings the hand and its buttons into view together (above).
-     A finished hand's area, with its result, stays as it was. */
+     hand's two rows alone are 157 pixels of the 264 to 374 left. It used to
+     stick to the top of the screen, where it hid its own foot and the bar hid
+     the hand; a finished hand's lay over the hand's history, and kept the
+     result's sheet under the bar. So it scrolls with the page. While a hand
+     is played its choices are drawn right under the hand, in the seat
+     (choicesInSeat), and a call brings the hand and its buttons into view
+     together (above). */
   @media (max-height: 500.98px) and (orientation: landscape) {
-    .play-area:not(.ended) { position: static; }
     .play-area:not(.ended) .controls { padding: 0; }
   }
 

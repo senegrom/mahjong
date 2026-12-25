@@ -131,7 +131,7 @@ export function applySettlement(state, input, score) {
   }
   state.settlement = result;
   delete state.draft;
-  return `Settlement · ${result.deltas.map(n => `${n >= 0 ? '+' : ''}${n}`).join(' / ')} · riichi pot ${result.sticks_after}`;
+  return `Settlement · ${result.deltas.map(n => `${n >= 0 ? '+' : ''}${n}`).join(' / ')} · riichi bets ${result.sticks_after}`;
 }
 
 /** Recompute saved results on read, without applying them. A balanced but

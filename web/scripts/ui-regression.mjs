@@ -51,6 +51,7 @@ const initialMatch=make(11); const initial=initialMatch.snapshot(); initialMatch
 const callSave=findFixture(m=>m.view.phase==='call'&&m.choices.some(c=>c.kind==='pon'||c.kind==='chii'));
 const safeSave=findFixture(m=>heldSafeCount(m.view)>0 && m.view.safe.length!==heldSafeCount(m.view));
 const endSave=findFixture(m=>m.view.phase==='over');
+const wonSave=findFixture(m=>m.view.phase==='over'&&m.view.outcome.kind!=='draw');
 // An exhaustive draw where two opponents or more were waiting, and the last
 // turn before it.
 const atDraw=m=>m.view.phase==='over'&&m.view.outcome.kind==='draw'&&m.view.outcome.tenpai.filter(seat=>seat!==m.view.seats[0].seat).length>=2;
@@ -711,11 +712,28 @@ try {
     await a.bringToFront();await a.click('.screen .primary');
     await b.bringToFront();await b.waitForSelector('.save-conflict');
     assert.equal(await b.$eval('[data-result-failure]',n=>n.textContent.trim()),'Reload the latest match to continue here.');
-    assert.deepEqual(await b.$$eval('.screen .buttons button',ns=>ns.map(n=>n.disabled)),[true,true,true,true,true]);
+    // All but View table, which on a phone puts the sheet aside.
+    assert.deepEqual(await b.$$eval('.screen .buttons button',ns=>ns.map(n=>n.disabled)),[true,false,true,true,true]);
     // Disabled under it, the button hands focus on to the line that says to
     // reload, rather than letting it fall to the page.
     await b.waitForFunction(()=>document.activeElement?.matches('[data-result-failure]'),{timeout:5000}).catch(()=>{});
     assert.equal(await b.evaluate(()=>document.activeElement?.matches('[data-result-failure]')?'the line':document.activeElement===document.body?'the page':document.activeElement?.outerHTML.slice(0,80)),'the line');
+    noErrors(a);noErrors(b);
+  });
+  // On a phone the alert that reloads lies under the result's sheet, a win's
+  // at least: put aside, the sheet goes on to it.
+  await check('on a phone a result left behind by another window\'s move can be put aside for the button that reloads the match',async()=>{
+    const a=await open(wonSave,{width:390,height:664});const b=await open(wonSave,{width:390,height:664,sharedContext:a.browserContext()});
+    const reload=()=>b.$eval('.save-conflict button',n=>{const r=n.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+      return {inSight:hit===n,focused:document.activeElement===n};});
+    await a.bringToFront();await a.$eval('.screen .primary',n=>n.click());
+    await b.bringToFront();await b.waitForSelector('.save-conflict');
+    assert.equal((await reload()).inSight,false,'the sheet lies over the alert');
+    await b.tap('.screen .aside');await b.waitForSelector('.result-chip');
+    await b.waitForFunction(()=>document.activeElement?.matches('.save-conflict button'),{timeout:5000}).catch(()=>{});
+    assert.deepEqual(await reload(),{inSight:true,focused:true});
+    await Promise.all([b.waitForNavigation({waitUntil:'networkidle0'}),b.tap('.save-conflict button')]);
+    assert.deepEqual([await b.$('.save-conflict'),await b.$('.screen')],[null,null],'the next hand is on the table');
     noErrors(a);noErrors(b);
   });
   await check('final standings left behind by another window\'s new game hand focus from their pressed button to the line that says to reload',async()=>{
@@ -728,6 +746,20 @@ try {
     assert.ok(await b.$$eval('.standings .buttons button',ns=>ns.every(n=>n.disabled)),'the standings\' buttons cannot be pressed');
     await b.waitForFunction(()=>document.activeElement?.matches('[data-standings-failure]'),{timeout:5000}).catch(()=>{});
     assert.equal(await b.evaluate(()=>document.activeElement?.matches('[data-standings-failure]')?'the line':document.activeElement===document.body?'the page':document.activeElement?.outerHTML.slice(0,80)),'the line');
+    noErrors(a);noErrors(b);
+  });
+  // The next game takes the finished one's place in storage, so its review,
+  // open here, could not be had again.
+  await check('a whole game\'s review stays open when another window deals the next game, and steps on until it is closed',async()=>{
+    const a=await open(finalSave);const b=await open(finalSave,{sharedContext:a.browserContext()});
+    await b.click('.standings [data-review-game]');await b.waitForSelector('[data-game-review]');
+    await a.bringToFront();await a.click('.standings .primary');
+    await b.bringToFront();await b.waitForSelector('.save-conflict');
+    const step=()=>b.$eval('[data-steps]',n=>n.textContent.replace(/\s+/g,' ').trim()),before=await step();
+    await b.click('[data-steps] [data-next]');await b.waitForFunction(before=>document.querySelector('[data-steps]').textContent.replace(/\s+/g,' ').trim()!==before,{timeout:5000},before);
+    await b.click('[data-close-review]');await b.waitForFunction(()=>!document.querySelector('[data-game-review]'));
+    await b.waitForFunction(()=>document.activeElement?.matches('[data-standings-failure]'),{timeout:5000}).catch(async()=>assert.fail(`closing it leaves focus on ${await focusedAt(b)}`));
+    assert.equal(await b.$eval('.standings [data-review-game]',n=>n.disabled),true);
     noErrors(a);noErrors(b);
   });
   await check('two real tabs cannot roll back progress on pagehide; reload resumes latest',async()=>{

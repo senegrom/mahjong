@@ -7,7 +7,7 @@ import { mkdir } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { browserChecks, launchChrome, openPanel } from './browser-harness.mjs';
+import { atRest, browserChecks, launchChrome, openPanel } from './browser-harness.mjs';
 import { createFixtureHandler } from './static-fixture-server.mjs';
 import init, { Game } from '../src/wasm/riichi.js';
 import { MatchSession, SAVE_KEY, SETTINGS_KEY } from '../src/lib/session.js';
@@ -85,12 +85,11 @@ const saved=page=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),SAVE_
  * numbering each failure in its error, and `failSave` the browser fail to
  * make any file until the page sets window.failSave false; `statusLines` records
  * when each status line comes into the page and when its words arrive
- * (waited); `scrolls` notes every scroll the page asks for (scrollsAsked);
- * `locks` false takes away the Web Locks API, as some private windows do, so
+ * (waited); `locks` false takes away the Web Locks API, as some private windows do, so
  * the page cannot safely keep the match; `hideMove` stores the setting that
  * has reviews keep Trained AI's move back (reviewHideMove). */
 async function open(snapshot,{width=1100,height=900,confirm=false,hints=true,files=false,touch=false,reduced=false,adviser='club',trained=false,failReview=false,
- failReplay=false,failSave=false,statusLines=false,scrolls=false,locks=true,hideMove=false}={}){
+ failReplay=false,failSave=false,statusLines=false,locks=true,hideMove=false}={}){
  const page=await (await openContext(browser)).newPage();page.reviewErrors=[];
  page.on('pageerror',error=>page.reviewErrors.push(error.message));await page.setViewport({width,height,isMobile:touch,hasTouch:touch});
  if(reduced)await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
@@ -155,23 +154,6 @@ async function open(snapshot,{width=1100,height=900,confirm=false,hints=true,fil
   const real=URL.createObjectURL.bind(URL);window.failSave=true;
   URL.createObjectURL=(...args)=>{if(window.failSave)throw new Error('A planted save failure');return real(...args);};
  });
- // Every way the page can ask to scroll, noted once the check asks
- // (scrollsAsked): to an element, by the window or an element, and by a
- // focus that is let scroll.
- if(scrolls)await page.evaluateOnNewDocument(()=>{
-  const asked=window.scrollsAsked=[];let noting=false;
-  window.noteScrolls=()=>{noting=true;asked.length=0;};
-  const spy=(owner,name,scrolling=()=>true)=>{
-   const real=owner[name];
-   owner[name]=function(...args){
-    if(noting&&scrolling(args))asked.push(`${name} on ${this===window?'the window':this.outerHTML?.slice(0,60)}`);
-    return real.apply(this,args);
-   };
-  };
-  for(const name of ['scrollIntoView','scrollTo','scrollBy','scroll'])spy(Element.prototype,name);
-  for(const name of ['scrollTo','scrollBy','scroll'])spy(window,name);
-  spy(HTMLElement.prototype,'focus',([options])=>!options?.preventScroll);
- });
  // A saved file is kept in the page, name and text, rather than downloaded.
  if(files)await page.evaluateOnNewDocument(()=>{
   const blobs=new Map(),create=URL.createObjectURL.bind(URL);
@@ -204,9 +186,6 @@ const waited=(page,words)=>page.evaluate(source=>{
  for(const [el,line] of window.statusLines)if(el.isConnected&&pattern.test(el.textContent.trim()))return line.spoke-line.added;
  return null;
 },words.source);
-/** The scrolls the page has asked for since noteScrolls, in a page opened
- * with `scrolls`. */
-const scrollsAsked=page=>page.evaluate(()=>[...window.scrollsAsked]);
 const shot=(page,name)=>page.screenshot({path:resolve(output,name+'.png'),fullPage:true});
 async function saveFrom(page,selector){
  const before=await page.evaluate(()=>window.savedFiles.length);
@@ -329,10 +308,11 @@ try{
   await shot(p,'final-standings-with-review');noErrors(p);
  });
  // The result's buttons, and the headings they hand focus to as they go. A
- // press by keyboard and one by a mouse or a finger both move focus. The
- // keyboard's moves the page to show where focus went; a mouse's or a
- // finger's does so only where the result is not a sheet, since on a phone
- // the sheet steps aside to show what the press asked for.
+ // press by keyboard and one by a mouse or a finger both move focus. To the
+ // hand's review, the keyboard's moves the page to show where focus went; a
+ // mouse's or a finger's does so only where the result is not a sheet, since
+ // on a phone the sheet steps aside to show what the press asked for. To the
+ // standings, every press does.
  const SIZES=[[1100,900],[390,844],[320,568],[844,390],[568,320]];
  const resultButton=(p,text)=>p.evaluateHandle(text=>[...document.querySelectorAll('.screen .buttons button')].find(el=>el.textContent.trim()===text),text);
  const focusOn=p=>p.evaluate(()=>{const a=document.activeElement;return a?.matches('.review h2')?'the review':a?.matches('.standings h2')?'the standings'
@@ -341,23 +321,27 @@ try{
  const sheetShown=p=>p.$eval('.screen',el=>getComputedStyle(el).display!=='none');
  const settle=p=>p.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
  // The result with focus, as it has it when it appears. A finished match
- // loaded where the result is a sheet opens on its standings instead, the
- // sheet stepped aside for them and focus on their heading at the top of the
- // screen: there the sheet's chip brings the result up, with focus, for a
- // check that presses the result's own buttons or goes beneath the sheet.
- // Answers whether the page opened on the standings.
+ // opens on its standings instead, at every size: the places and Play again
+ // on the screen, focus on their heading, and on a phone the result's sheet
+ // stepped aside for them. There the sheet's chip brings the result up, with
+ // focus, for a check that presses the result's own buttons or goes beneath
+ // the sheet. Answers whether the page opened on the standings.
  async function resultUp(p,where=''){
   await p.waitForFunction(()=>document.activeElement?.matches('.screen, .standings h2'));
   if(!await p.evaluate(()=>document.activeElement.matches('.standings h2')))return false;
-  assert.equal(await sheetShown(p),false,`a finished match opens with the sheet stepped aside ${where}`);
   await settle(p);
-  const heading=await p.$('.standings h2');
-  assert.ok(await uncovered(heading),`and its standings' heading in view, uncovered, ${where}`);
-  // Play again is there to be pressed, scrolled to if the screen is short.
-  await inReach(await p.$('.standings .buttons .primary'));
+  await placesInView(p,`a finished match opens on its standings ${where}`);
+  if(await p.$eval('.screen',el=>getComputedStyle(el).position!=='fixed'))return true;
+  assert.equal(await sheetShown(p),false,`and with the sheet stepped aside ${where}`);
   await p.click('.result-chip');
   await p.waitForFunction(()=>document.activeElement?.matches('.screen'));
   return true;
+ }
+ // The final standings on the screen, uncovered: where the player finished,
+ // every place, and Play again.
+ async function placesInView(p,where){
+  for(const part of ['h2','tbody tr:first-child td:last-child','tbody tr:last-child td:last-child','.buttons .primary'])
+   assert.ok(await uncovered(await p.$(`.standings ${part}`)),`${where}: ${part} is in view`);
  }
  // In view, and not under the result's chip or the game's bar.
  const uncovered=handle=>handle.evaluate(el=>{const box=el.getBoundingClientRect(),hit=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
@@ -399,7 +383,7 @@ try{
    // The finished match's sheet is brought up first, by its chip.
    const opened=await resultUp(p,where);
    const sheet=await p.$eval('.screen',el=>getComputedStyle(el).position==='fixed');
-   assert.equal(opened,sheet&&snapshot===final.after,`only a finished match's sheet starts stepped aside ${where}`);
+   assert.equal(opened,snapshot===final.after,`only a finished match opens on its standings ${where}`);
    assert.equal(sheet,width<=760,`the result is a sheet up to 760 pixels wide, and only there, ${where}`);
    const button=await resultButton(p,pressed);
    assert.ok(await button.evaluate(el=>el instanceof HTMLButtonElement),`the result offers ${pressed} ${where}`);
@@ -520,8 +504,7 @@ try{
    assert.deepEqual([node?.role,node?.level],['heading',2]);assert.match(node?.name??'',/^You finished /);
    assert.equal(await heading.evaluate(el=>el.closest('section').getAttribute('aria-label')),'final standings');
    if(sheet)assert.equal(await sheetShown(p),false,`the sheet steps aside for the standings ${where}`);
-   await settle(p);
-   assert.ok(await uncovered(heading),`the standings' heading is in view and uncovered ${where}`);
+   await settle(p);await placesInView(p,where);
    assert.ok(await ringInView(heading),`the heading's focus ring is drawn, and in view ${where}`);
    await shot(p,`standings-focus-${width}x${height}`);
    if(sheet){
@@ -535,67 +518,126 @@ try{
   }
  });
  // Pressed by a mouse or a finger, the standings' heading takes focus as
- // well, with no ring drawn. Where the result is not a sheet the page asks
- // for no scroll: it is left as the browser leaves it when the standings
- // come in just above the result, as before focus moved, and a player who
- // had scrolled to its buttons at the foot of the page keeps them in view: a
- // scroll to the heading at 844x390 would take the Final hand caption, where
- // they pressed, off the screen. On a phone the result is a sheet over the
- // standings, and left up it showed nothing of them, no place and no Play
- // again: there it steps aside for them as for a keyboard's press, leaving
- // its chip, and the page moves to them: their heading below the game's
- // bar, as near the top of the screen as the page scrolls, with the places
- // and Play again on the screen under it.
- await check('Next hand on the last hand, pressed by mouse or touch, hands focus to the standings: without moving the page where the result is not a sheet, and with the sheet stepping aside for them on a phone',async()=>{
-  // Every press after which the page asked for a scroll, with where the page
-  // went, so that a failure names each size and place it happens at.
-  const scrolled=[];
+ // well, with no ring drawn, and the page goes to it. Where the result is not
+ // a sheet the standings come in just above it, and above the screen for a
+ // player who had scrolled down to its buttons: left there, nothing on the
+ // screen said that the game was over. On a phone the result is a sheet over
+ // them, which steps aside as for a keyboard's press, leaving its chip, and
+ // the heading goes below the game's bar, as near the top of the screen as
+ // the page scrolls. Either way the places and Play again are on the screen
+ // under it.
+ await check('Next hand on the last hand, pressed by mouse or touch, hands focus to the standings and brings the places and Play again into view',async()=>{
   for(const [width,height,touch,foot] of [[1100,900,false,false],[1100,900,false,true],[1280,600,false,true],[1366,768,false,true],
-   [844,390,true,false],[844,390,true,true],[844,390,false,true],[390,844,true,false],[320,568,true,false],[568,320,true,false]]){
-   const p=await open(final.before,{width,height,touch,reduced:true,scrolls:true}),where=`at ${width}x${height} by ${touch?'touch':'mouse'}${foot?' from the foot of the page':''}`;
+   [844,390,true,false],[844,390,true,true],[844,390,false,true],[390,844,true,false],[667,375,true,false],[320,568,true,false],[568,320,true,false]]){
+   const p=await open(final.before,{width,height,touch,reduced:true}),where=`at ${width}x${height} by ${touch?'touch':'mouse'}${foot?' from the foot of the page':''}`;
    await p.waitForFunction(()=>document.activeElement?.matches('.screen'));
    const sheet=await p.$eval('.screen',el=>getComputedStyle(el).position==='fixed');
    if(foot){await p.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));await settle(p);}
    const button=await inReach(await resultButton(p,'Next hand')),before=await p.evaluate(()=>scrollY);
-   await p.evaluate(()=>window.noteScrolls());
    await pointerPress(p,button,touch);await p.waitForSelector('.standings');
    await p.waitForFunction(()=>document.activeElement?.matches('.standings h2'),{timeout:5000}).catch(()=>{});
    assert.equal(await focusOn(p),'the standings',`focus goes on to the standings ${where}`);
    assert.equal(await ringed(p),false,`no focus ring is drawn for a pointer ${where}`);
    await settle(p);
-   const moved=await p.evaluate(before=>scrollY-before,before),asked=await scrollsAsked(p);
-   if(!sheet){
-    if(asked.length)scrolled.push(`${where}, the page scrolled from ${before} to ${before+moved}: ${asked.join('; ')}`);
-   }else{
+   console.log(`  Next hand ${where}: the page moved ${await p.evaluate(before=>scrollY-before,before)} pixels`);
+   await placesInView(p,where);
+   if(sheet){
     assert.equal(await sheetShown(p),false,`the sheet steps aside for the standings ${where}`);
-    const heading=await p.$('.standings h2'),bar=await p.$eval('.bar',el=>el.getBoundingClientRect().bottom);
-    assert.ok(await uncovered(heading),`the standings' heading is in view and uncovered ${where}`);
-    const top=await heading.evaluate(el=>el.getBoundingClientRect().top);
-    assert.ok(top>=bar,`the heading is below the game's bar ${where}: ${top} under ${bar}`);
-    // What the press brought is on the screen with it: the places, and Play
-    // again, clear of the result's chip. The heading is as near the top of
-    // the screen as the page scrolls, which on a tall phone is not far: the
-    // standings are the last of the page.
-    assert.ok(await uncovered(await p.$('.standings tbody tr:last-child td')),`every place is in view ${where}`);
-    assert.ok(await uncovered(await p.$('.standings .buttons .primary')),`Play again is in view, uncovered, ${where}`);
     assert.match(await p.$eval('.result-chip',el=>el.textContent),/^Show result/,`the chip is left to bring the result back ${where}`);
-    console.log(`  Next hand at ${width}x${height} by touch: the page moved ${moved} pixels`);
-    await shot(p,`standings-tap-${width}x${height}`);
    }
+   await shot(p,`standings-press-${width}x${height}${foot?'-foot':''}`);
    noErrors(p);
   }
-  assert.deepEqual(scrolled,[],'the page asks for no scroll after a press by mouse or touch where the result is not a sheet');
  });
- // A match finished on a phone, and Play left for Agent watch and come back
- // to: Play is drawn anew over the finished match, with no restore, and its
- // result starts as a sheet stepped aside for the standings, out of sight.
- // Focus must go to the standings' heading, in view with Play again, and not
- // drop to the page from the hidden sheet.
- await check('on a phone, a finished match that Play comes back to from Agent watch hands focus to its standings, in view',async()=>{
-  for(const [width,height] of [[390,844],[568,320]]){
-   const p=await open(final.before,{width,height,touch:true,reduced:true}),where=`at ${width}x${height}`;
+ // The last hand's result is drawn as a sheet or in the page by the screen's
+ // width, and a phone or a small tablet changes that as it turns, a finished
+ // match loaded or the game just ended: either way round the places and Play
+ // again come back onto the screen, and not under the sheet or far from it,
+ // and a button of theirs that has focus keeps it. Not from the last hand's
+ // notes while the player reads them; open since before the game ended, they
+ // are not what the screen showed. A small phone's is a sheet both ways, and
+ // the page under it is laid out anew. A hand's result that was up as a sheet
+ // is brought onto the screen too, where it is a part of the page below the
+ // table.
+ await check('a screen that turns keeps showing where the game ended, or the hand',async()=>{
+  const turned=async(p,[width,height])=>{
+   await p.setViewport({width,height,isMobile:true,hasTouch:true,isLandscape:width>height});
+   await p.waitForFunction(width=>innerWidth===width,{},width);await atRest(p);
+  };
+  for(const [upright,sideways] of [[[390,844],[844,390]],[[744,1059],[1133,670]],[[375,667],[667,375]]])for(const [from,to] of [[upright,sideways],[sideways,upright]]){
+   const where=`from ${from.join('x')} to ${to.join('x')}`;
+   for(const snapshot of [final.before,final.after]){
+    const p=await open(snapshot,{width:from[0],height:from[1],touch:true,reduced:true});
+    await p.waitForFunction(()=>document.activeElement?.matches('.screen, .standings h2'));
+    if(snapshot===final.before){await pointerPress(p,await inReach(await resultButton(p,'Next hand')),true);await p.waitForFunction(()=>document.activeElement?.matches('.standings h2'));}
+    await turned(p,to);await placesInView(p,`the game ${snapshot===final.before?'just ended':'loaded'}, turned ${where}`);
+    if(snapshot===final.after){
+     await p.focus('.standings [data-save-game]');await turned(p,from);await placesInView(p,`with focus on their button, turned back ${where}`);
+     assert.equal(await p.evaluate(()=>document.activeElement.matches('.standings [data-save-game]')),true,`which keeps it, turned back ${where}`);
+    }
+    noErrors(p);
+   }
+   if(from===upright){
+    const p=await open(final.before,{width:from[0],height:from[1],touch:true,reduced:true});await p.waitForFunction(()=>document.activeElement?.matches('.screen'));
+    await pointerPress(p,await inReach(await resultButton(p,'View table / my hand')),true);await p.waitForSelector('.review');
+    await p.tap('.result-chip');await p.waitForFunction(()=>document.activeElement?.matches('.screen'));
+    await pointerPress(p,await inReach(await resultButton(p,'Next hand')),true);await p.waitForFunction(()=>document.activeElement?.matches('.standings h2'));
+    await turned(p,to);await placesInView(p,`the hand's notes open since before the end, turned ${where}`);noErrors(p);
+   }
+   const notes=await open(final.after,{width:from[0],height:from[1],touch:true,reduced:true});await resultUp(notes,where);
+   await pointerPress(notes,await inReach(await resultButton(notes,'Review final hand')),true);await notes.waitForSelector('.review');
+   await turned(notes,to);assert.equal(await focusOn(notes),'the review',`the notes keep focus, turned ${where}`);
+   // A tap in them leaves focus nowhere in Safari: the reader is still there.
+   await notes.evaluate(()=>document.activeElement.blur());await turned(notes,from);
+   assert.equal(await focusOn(notes),'the page',`and are not left for the places without it, turned back ${where}`);noErrors(notes);
+  }
+  const hand=await open(wins[0],{width:390,height:844,touch:true,reduced:true});await hand.waitForFunction(()=>document.activeElement?.matches('.screen'));
+  await turned(hand,[844,390]);
+  assert.ok(await uncovered(await hand.$('.screen h2')),'the result is on the screen of a phone turned on its side');noErrors(hand);
+  // Put aside, it stays aside, and the table where the player had it.
+  const aside=await open(wins[0],{width:390,height:844,touch:true,reduced:true});await aside.waitForFunction(()=>document.activeElement?.matches('.screen'));
+  await pointerPress(aside,await inReach(await resultButton(aside,'View table / my hand')),true);await aside.waitForSelector('.review');
+  await aside.evaluate(()=>scrollTo(0,0));await turned(aside,[844,390]);
+  assert.equal(await aside.evaluate(()=>scrollY),0,'a result put aside does not call the page to it');noErrors(aside);
+ });
+ // Held sideways from 640 pixels wide, the result and the notes are a column
+ // beside the table. Stuck to the screen, that column lay over the hand's
+ // history at the foot of the page, and moved as the page went to a heading
+ // in it, which then stopped short: the notes' under the result's chip, and
+ // the standings' too low for all their buttons.
+ await check('on a phone held sideways a finished hand\'s result and notes leave its history free, and the page lands on their headings',async()=>{
+  for(const [width,height] of [[844,390],[667,375]]){
+   const p=await open(wins[0],{width,height,touch:true,reduced:true}),where=`at ${width}x${height}`;
    await p.waitForFunction(()=>document.activeElement?.matches('.screen'));
-   await pointerPress(p,await inReach(await resultButton(p,'Next hand')),true);
+   // At its foot only once the room kept for the chip is there, a frame or
+   // two after the chip.
+   await pointerPress(p,await inReach(await resultButton(p,'View table / my hand')),true);await p.waitForSelector('.review');await atRest(p);
+   await p.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));await settle(p);
+   const [under,x,y]=await p.evaluate(()=>{const area=document.querySelector('.play-area').getBoundingClientRect(),line=document.querySelector('.history summary').getBoundingClientRect();
+    return [area.bottom-line.top,line.left+line.width*.7,line.top+line.height/2];});
+   assert.ok(under<=0,`the history lies below the notes ${where}: ${under}`);
+   await p.touchscreen.tap(x,y);
+   assert.ok(await p.waitForSelector('.history[open]',{timeout:3000}).then(()=>true,()=>false),`a tap on the right of its line opens it ${where}`);
+   noErrors(p);
+  }
+  const notes=await open(wins[0],{width:683,height:325,reduced:true});await notes.waitForFunction(()=>document.activeElement?.matches('.screen'));
+  await (await resultButton(notes,'View table / my hand')).focus();await notes.keyboard.press('Enter');await notes.waitForFunction(()=>document.activeElement?.matches('.review h2'));await atRest(notes);
+  const [heading,chip]=await notes.evaluate(()=>[document.querySelector('.review h2').getBoundingClientRect().bottom,document.querySelector('.result-chip').getBoundingClientRect().top]);
+  assert.ok(heading<=chip,`the notes' heading ends ${heading-chip} pixels under the chip`);noErrors(notes);
+  const ended=await open(final.before,{width:667,height:375,touch:true,reduced:true});await ended.waitForFunction(()=>document.activeElement?.matches('.screen'));
+  await pointerPress(ended,await inReach(await resultButton(ended,'Next hand')),true);await ended.waitForFunction(()=>document.activeElement?.matches('.standings h2'));await atRest(ended);
+  const top=await ended.$eval('.standings h2',el=>Math.round(el.getBoundingClientRect().top));
+  assert.ok(top>56&&top<=80,`the standings' heading lands right under the bar: ${top}`);noErrors(ended);
+ });
+ // A finished match, and Play left for Agent watch and come back to: Play is
+ // drawn anew over it, with no restore. Focus must go to the standings'
+ // heading, in view with the places and Play again, and not to the last
+ // hand's result, nor on a phone drop to the page from the hidden sheet.
+ await check('a finished match that Play comes back to from Agent watch hands focus to its standings, in view',async()=>{
+  for(const [width,height] of [[390,844],[568,320],[1366,650]]){
+   const touch=width<900,p=await open(final.before,{width,height,touch,reduced:true}),where=`at ${width}x${height}`;
+   await p.waitForFunction(()=>document.activeElement?.matches('.screen'));
+   await pointerPress(p,await inReach(await resultButton(p,'Next hand')),touch);
    await p.waitForFunction(()=>document.activeElement?.matches('.standings h2'));
    // The mode's button, brought into view as little as will show it, below
    // the game's bar that stays at the top of the screen, and tapped there.
@@ -603,19 +645,80 @@ try{
     const button=await p.$(`.game-modes button[aria-label="${name}"]`);
     await button.evaluate(el=>el.scrollIntoView({block:'nearest'}));await settle(p);
     assert.ok(await uncovered(button),`the ${name} button is in view below the bar ${where}`);
-    await pointerPress(p,button,true);
+    await pointerPress(p,button,touch);
    };
    await mode('Agent watch');await p.waitForSelector('.agent-watch');
    assert.equal(await p.$('.standings'),null,`Play's standings go with Play ${where}`);
    await mode('Play');await p.waitForSelector('.standings h2');
    await p.waitForFunction(()=>document.activeElement?.matches('.standings h2'),{timeout:5000}).catch(()=>{});
    assert.equal(await focusOn(p),'the standings',`focus goes to the standings, not the page, ${where}`);
-   assert.equal(await sheetShown(p),false,`the sheet is stepped aside ${where}`);
-   await settle(p);
-   assert.ok(await uncovered(await p.$('.standings h2')),`the standings' heading is in view and uncovered ${where}`);
-   await inReach(await p.$('.standings .buttons .primary'));
-   assert.match(await p.$eval('.result-chip',el=>el.textContent),/^Show result/,`the chip is left to bring the result back ${where}`);
+   await settle(p);await placesInView(p,where);
+   if(touch){
+    assert.equal(await sheetShown(p),false,`the sheet is stepped aside ${where}`);
+    assert.match(await p.$eval('.result-chip',el=>el.textContent),/^Show result/,`the chip is left to bring the result back ${where}`);
+   }
    await shot(p,`standings-back-from-watch-${width}x${height}`);noErrors(p);
+  }
+ });
+ // Two taps on one spot, a tenth of a second apart. The second falls on what
+ // the first brought there, the result's Save game under its chip and the
+ // result's shade under Back to the result, and is let go.
+ await check('on a phone the second tap of a double tap presses nothing that the first one brought: no file is saved, and the result stays',async()=>{
+  const twice=async(p,selector)=>{
+   const box=await (await p.$(selector)).boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
+   await p.evaluate(()=>{window.pressed=[];addEventListener('click',event=>window.pressed.push(event.target.closest('button')?.textContent.trim()??event.target.className),true);});
+   await p.touchscreen.tap(x,y);await new Promise(done=>setTimeout(done,100));await p.touchscreen.tap(x,y);await new Promise(done=>setTimeout(done,400));
+   return p.evaluate(()=>window.pressed);
+  };
+  const ended=await open(final.after,{width:390,height:844,touch:true,reduced:true,files:true});
+  await ended.waitForFunction(()=>document.activeElement?.matches('.standings h2'));await settle(ended);
+  const chip=await twice(ended,'.result-chip');
+  assert.equal(chip.length,2);assert.match(chip[1],/^(Save|Review)/,'the second tap falls on a button of the result');
+  assert.equal(await sheetShown(ended),true);
+  assert.deepEqual([await ended.evaluate(()=>window.savedFiles.length),await ended.$('[data-game-review]')],[0,null]);noErrors(ended);
+  const back=await open(wins[0],{width:390,height:844,touch:true,reduced:true});
+  await back.waitForFunction(()=>document.activeElement?.matches('.screen'));await settle(back);
+  await back.tap('.screen [data-review-game]');await back.waitForSelector('[data-close-review]');await settle(back);
+  await back.$eval('[data-close-review]',el=>el.scrollIntoView({block:'start'}));await settle(back);
+  const shaded=await twice(back,'[data-close-review]');
+  assert.equal(shaded.length,2);assert.match(shaded[1],/^shade/,'the second tap falls on the shade');
+  assert.equal(await back.$eval('.game-modes [aria-pressed="true"]',el=>el.textContent.trim()),'Play');
+  assert.equal(await sheetShown(back),true);noErrors(back);
+ });
+ // On a phone all that is not the result's sheet is shaded, the game's bar
+ // too, and nothing under the shade can be pressed: a tap there puts the
+ // sheet aside, with focus on its chip, and does no more, a double tap no
+ // more than one. The next tap reaches what lay under the shade.
+ await check('on a phone nothing that a result shades can be pressed, and a tap or a double tap there puts the result aside and no more',async()=>{
+  for(const [width,height] of [[390,844],[390,664],[320,568],[667,375],[683,325]]){
+   const where=`at ${width}x${height}`,p=await open(wins[0],{width,height,touch:true,reduced:true});
+   await p.waitForFunction(()=>document.activeElement?.matches('.screen'));await settle(p);
+   const under=await p.evaluate(()=>{
+    const sheet=document.querySelector('.screen').getBoundingClientRect(),hit=[];
+    for(let y=1;y<sheet.top-1;y+=4)for(let x=1;x<innerWidth;x+=6)if(!document.elementFromPoint(x,y)?.matches('.shade'))hit.push([x,y,document.elementFromPoint(x,y)?.outerHTML.slice(0,50)]);
+    return {strip:Math.round(sheet.top),hit:hit.slice(0,4)};
+   });
+   assert.ok(under.strip>10,`the sheet leaves a strip of the page ${where}`);
+   assert.deepEqual(under.hit,[],`all of it lies under the shade ${where}`);
+   // Close to the sheet too, where a browser takes a finger to mean what
+   // answers a press near it.
+   await p.touchscreen.tap(width/2,under.strip-3);await settle(p);
+   assert.equal(await focusOn(p),'the chip',`a tap just above the sheet puts it aside ${where}`);
+   if(height<600){noErrors(p);continue;}
+   await p.tap('.result-chip');await p.waitForFunction(()=>document.activeElement?.matches('.screen'));await settle(p);
+   // A mode's button lies where the finger goes down.
+   const [x,y]=await p.$eval('.game-modes button:last-child',el=>{const box=el.getBoundingClientRect();return [box.left+box.width/2,box.top+3];});
+   assert.ok(y<under.strip,`Guided lies under the shade ${where}`);
+   const mode=()=>p.$eval('.game-modes [aria-pressed="true"]',el=>el.textContent.trim()),before=await saved(p);
+   await p.touchscreen.tap(x,y);await settle(p);
+   assert.equal(await sheetShown(p),false,`the sheet has gone aside ${where}`);
+   assert.equal(await focusOn(p),'the chip',`its chip has focus ${where}`);
+   await p.tap('.result-chip');await p.waitForFunction(()=>document.activeElement?.matches('.screen'));await settle(p);
+   await p.touchscreen.tap(x,y);await new Promise(done=>setTimeout(done,100));await p.touchscreen.tap(x,y);await settle(p);
+   assert.equal(await sheetShown(p),false,`a double tap puts it aside too ${where}`);
+   assert.equal(await mode(),'Play',`its second tap changes no mode ${where}`);
+   assert.deepEqual(await saved(p),before);
+   await new Promise(done=>setTimeout(done,600));await p.touchscreen.tap(x,y);await p.waitForSelector('.guided-play');noErrors(p);
   }
  });
  // A hand's review that the engine could not build opens nothing: the
@@ -686,13 +789,15 @@ try{
     await shot(p,`save-failure-${name}-${width}x${height}-${how}`);noErrors(p);
    }
  });
- // Shift+Tab, as a keyboard reaches a control before the one with focus,
- // until the element has focus.
- async function shiftTabTo(p,selector){
+ // Tab, or back with Shift+Tab as a keyboard reaches a control before the
+ // one with focus, until the element has focus.
+ async function tabTo(p,selector,back){
   for(let presses=0;presses<8&&!await p.evaluate(selector=>document.activeElement?.matches(selector),selector);presses++){
-   await p.keyboard.down('Shift');await p.keyboard.press('Tab');await p.keyboard.up('Shift');
+   if(back)await p.keyboard.down('Shift');
+   await p.keyboard.press('Tab');
+   if(back)await p.keyboard.up('Shift');
   }
-  assert.ok(await p.evaluate(selector=>document.activeElement?.matches(selector),selector),`Shift+Tab reaches ${selector}`);
+  assert.ok(await p.evaluate(selector=>document.activeElement?.matches(selector),selector),`${back?'Shift+Tab':'Tab'} reaches ${selector}`);
  }
  // The standings' own Save whole game and Review whole game say a failure
  // the same way, beside their buttons, from a line of their own that waits
@@ -715,7 +820,7 @@ try{
     // On a phone the finished match opens on its standings, the sheet
     // stepped aside, so a finger or a mouse reaches their buttons at once.
     // The keyboard goes beneath the sheet, brought back over them by its
-    // chip first.
+    // chip first; where there is no sheet, on from their heading.
     if(how==='keyboard')await resultUp(p,where);else await p.waitForFunction(()=>document.activeElement?.matches('.screen, .standings h2'));
     const sheet=await p.$eval('.screen',el=>getComputedStyle(el).position==='fixed');
     const line=await p.$('.standings [role="status"]');
@@ -724,7 +829,7 @@ try{
     assert.equal((await p.accessibility.snapshot({root:line,interestingOnly:false}))?.role,'status',`a screen reader knows the line ${where}`);
     if(sheet)assert.equal(await sheetShown(p),how==='keyboard',`the sheet is over the standings only for the keyboard, which brought it back, ${where}`);
     const button=await p.$(selector);
-    if(how==='keyboard')await shiftTabTo(p,selector);else await inReach(button);
+    if(how==='keyboard')await tabTo(p,selector,sheet);else await inReach(button);
     await settle(p);
     const before=await p.evaluate(()=>{window.failReplay=true;return scrollY;});
     if(how==='keyboard')await p.keyboard.press('Enter');else await pointerPress(p,button,touch);
@@ -777,7 +882,7 @@ try{
     await p.keyboard.press('Enter');
     await p.waitForFunction(()=>document.activeElement?.matches('.screen'),{timeout:5000});
     assert.equal(await sheetShown(p),true,`the chip brings the result back before the ${round} press ${where}`);
-    await shiftTabTo(p,'.standings [data-save-game]');
+    await tabTo(p,'.standings [data-save-game]',true);
     await p.keyboard.press('Enter');
     await p.waitForFunction(()=>getComputedStyle(document.querySelector('.screen')).display==='none',{timeout:5000}).catch(()=>{});
     await settle(p);
@@ -859,7 +964,7 @@ try{
   assert.equal(await resultUp(p,'at 390x844'),true);
   const standings=()=>p.$eval('.standings [data-standings-failure]',el=>el.textContent.trim());
   await p.evaluate(()=>{window.failReplay=true;});
-  await shiftTabTo(p,'.standings [data-review-game]');await p.keyboard.press('Enter');
+  await tabTo(p,'.standings [data-review-game]',true);await p.keyboard.press('Enter');
   await p.waitForFunction(()=>document.querySelector('.standings [data-standings-failure]')?.textContent.trim(),{timeout:5000});
   assert.match(await standings(),/planted replay failure #1\./,'the standings say the first reason');
   await p.focus('.result-chip');await p.keyboard.press('Enter');
@@ -875,6 +980,29 @@ try{
   await p.waitForSelector('.standings',{timeout:5000});
   assert.equal(await standings(),'','the standings\' line takes back its reason');
   noErrors(p);
+ });
+ // By keyboard at a phone's width, as a laptop's window has at 200 per cent
+ // zoom: each control in the result above its buttons is brought clear of
+ // their row as focus comes to it, and each of the hand's notes clear of the
+ // result's chip.
+ await check('at a phone\'s width a control that takes focus is not left under the result\'s buttons, nor under its chip',async()=>{
+  for(const [width,height] of [[683,325],[640,512],[390,844]]){
+   const p=await open(wins[1],{width,height,reduced:true}),where=`at ${width}x${height}`;
+   await p.waitForFunction(()=>document.activeElement?.matches('.screen'));
+   const stop=async over=>{
+    await p.keyboard.press('Tab');await settle(p);
+    return p.evaluate(over=>{const a=document.activeElement,style=getComputedStyle(a),ring=parseFloat(style.outlineWidth)+parseFloat(style.outlineOffset);
+     return {on:a.textContent.replace(/\s+/g,' ').trim().slice(0,30)||a.getAttribute('aria-label'),inside:Boolean(a.closest('.win, .review')),covered:Math.round(a.getBoundingClientRect().bottom+ring-document.querySelector(over).getBoundingClientRect().top)};},over);
+   };
+   const seen=[];
+   for(let at=await stop('.screen .buttons');at.inside;at=await stop('.screen .buttons')){seen.push(at.on);assert.ok(at.covered<=0,`${at.on} ${where}: ${at.covered} pixels under the buttons`);}
+   assert.ok(seen.length>=3,`the result has yaku to go through ${where}: ${seen.join(', ')}`);
+   await (await resultButton(p,'View table / my hand')).focus();await p.keyboard.press('Enter');await p.waitForFunction(()=>document.activeElement?.matches('.review h2'));
+   const controls=[];
+   for(let at=await stop('.result-chip');at.inside;at=await stop('.result-chip')){controls.push(at.on);assert.ok(at.covered<=0,`${at.on} ${where}: ${at.covered} pixels under the chip`);}
+   assert.ok(controls.length>=3,`the notes have controls to go through ${where}: ${controls.join(', ')}`);
+   noErrors(p);
+  }
  });
  // On a phone the result is a sheet whose buttons stay at its foot over what
  // scrolls beneath them, so their row spans the sheet from edge to edge and

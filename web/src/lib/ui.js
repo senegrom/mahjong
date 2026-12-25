@@ -287,10 +287,15 @@ export function wheelMovesPage(node) {
  * next name from under it: there only the press itself counts. */
 export const byMouse = act => event => { if (!matchMedia('(pointer: coarse)').matches) act(event); };
 
+/** `act` for each press but the second of a double click or tap
+ * (repeatedClick): for a button that stands where the button pressed first
+ * may have stood, as the result's stand under its chip. */
+export const onePress = act => event => { if (!repeatedClick(event)) act(event); };
+
 /** Hands focus on to a heading that says where the player now is, and moves
  * the page to show it only when the caller asks: for a press by keyboard,
- * whose player follows focus and is shown a ring there, and not for a
- * mouse's or a finger's, which is shown none. It moves by as little as will
+ * whose player follows focus and is shown a ring there, and for any press
+ * where what it brought may lie off the screen. It moves by as little as will
  * show the heading, unless the caller asks for the heading at the top of the
  * screen (`block` 'start'), below the bar its scroll margin keeps clear, for
  * what the heading opens to be on the screen with it: the final standings on
@@ -375,7 +380,7 @@ export function handKeyActs(event) {
 
 /** Whether a keydown is Enter held down on something Enter presses: a
  * button, a summary, a link or anything with role="button". App asks this of
- * every key in play. Enter presses as it goes down and again at every
+ * every key in play and in Watch. Enter presses as it goes down and again at every
  * repeat, and what takes a pressed control's place, or wherever focus lands
  * as it goes, is pressed in turn: a tile or a call of the next decision drawn
  * where the last one was, or New game, whose confirmation then holds the page.

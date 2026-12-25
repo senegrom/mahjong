@@ -3,6 +3,7 @@
   import { cycleDialogFocus } from '../dialog-focus.js';
   import { TILE_FACE_OPTIONS } from '../tile-faces.js';
   import { finishedHands } from '../game-log.js';
+  import { onePress } from '../ui.js';
   import { MANIFEST, NETWORKS, playedNetwork } from '../trained-network.js';
   import OfflineStatus from './OfflineStatus.svelte';
   import type { SettingsProps, GameMode, TileFace } from './types';
@@ -23,7 +24,7 @@
     difficulty, opponents, ready, saveConflict, trainedAvailable, offline, standIn = false,
     changeOpponents, startFresh, configureTable, downloadAi, onfacechange,
     onconfirmationchange, onshortcutschange, loggedHands = 0, onsavegame, exportFailure = '',
-    updating = false, onupdate,
+    updating = false, onupdate, mayLeave = () => true,
   }: SettingsProps = $props();
   // A new version waits for the player's press, or is taking over at it: the
   // page then loads again.
@@ -75,11 +76,13 @@
   // Trained opponent waits for the network's whole download. The guard that
   // did (mode === 'play' && busy) kept nothing safe: it only kept the few
   // moves of a turn already asked ahead of another mode's questions at the
-  // one worker, where they now take turns.
+  // one worker, where they now take turns. A watched game is not kept, and
+  // App asks before it ends (mayLeave). Answers whether the mode is `next`.
   function changeMode(next: GameMode) {
-    if (!ready) return;
+    if (!ready || (next !== mode && !mayLeave())) return false;
     mode = next;
     closeSettings();
+    return true;
   }
   onMount(() => {
     let alive = true;
@@ -133,7 +136,7 @@
 
 <nav class="game-modes" aria-label="Game mode">
   {#each MODES as [key, before, word, after] (key)}
-    <button class="app-control" aria-label={`${before}${word}${after}`} aria-pressed={mode === key} disabled={!ready} onclick={() => changeMode(key)}>{#if before}<span class="rest">{before}</span>{/if}{word}{#if after}<span class="rest">{after}</span>{/if}</button>
+    <button class="app-control" aria-label={`${before}${word}${after}`} aria-pressed={mode === key} disabled={!ready} onclick={onePress(() => changeMode(key))}>{#if before}<span class="rest">{before}</span>{/if}{word}{#if after}<span class="rest">{after}</span>{/if}</button>
   {/each}
 </nav>
 
@@ -142,7 +145,7 @@
 <div class="mobile-preferences-head"><strong id="game-settings-title">Game settings</strong><button class="app-control" data-close-settings onclick={closeSettings}>Done</button></div>
 <label class="compact-mode-selector">Game mode
   <select class="app-control" value={mode} aria-label="Game mode" disabled={!ready}
-    onchange={event => changeMode(event.currentTarget.value as GameMode)}>
+    onchange={event => { if (!changeMode(event.currentTarget.value as GameMode)) event.currentTarget.value = mode; }}>
     <option value="play">Play</option><option value="watch">Agent watch</option><option value="physical">Physical agent play</option><option value="guided">Guided physical game</option>
   </select>
 </label>
@@ -248,8 +251,8 @@
 
       <dt><span class="swatch marker"></span> a blue ring</dt>
       <dd>
-        The tile under the keyboard marker. In Agent watch and Guided play,
-        the agent's choice; in a review, Trained AI's.
+        The tile under the keyboard marker. In Agent watch and the Guided
+        physical game, the agent's choice; in a review, Trained AI's.
       </dd>
 
       <dt><span class="swatch striped"></span> stripes</dt>

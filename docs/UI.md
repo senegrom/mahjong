@@ -4,11 +4,11 @@ The table UI keeps the rules engine and match state separate from presentation. 
 
 When **Hints and markings** is enabled, every tile in the human hand has a small number directly below the face showing how many copies of that tile are still unseen from public information. The count includes the player's own concealed copies and subtracts visible unclaimed discards, called sets and exposed dora indicators exactly once. Zero is highlighted as exhausted and one as scarce. Turning Hints off removes the counts together with the other learning aids.
 
-Calls are presented as a staged discard followed by the legal response choices. A quad that may be robbed is staged as the kan it is, with Ron offered as robbing it, and a robbed quad's result and hand history say it was robbed. On phones, hand results appear in a large bottom sheet with the result value first, then the winning hand, yaku and score changes; the table can be revealed again without losing the result. The value is what the hand is worth, written from the engine's payments: a ron's total, a dealer's self-draw as what each other player pays ("4,000 all"), and any other self-draw as each non-dealer's share and the dealer's ("2,000 / 4,000"). Reduced-motion preferences suppress nonessential transitions.
+Calls are presented as a staged discard followed by the legal response choices. A quad that may be robbed is staged as the kan it is, with Ron offered as robbing it, and a robbed quad's result and hand history say it was robbed. On phones, hand results appear in a large bottom sheet with the result value first, then the winning hand, yaku and score changes; the table can be revealed again without losing the result. Who won, how, and with how many han is said over the tiles only where several win at once; the headline then gives the player's own win, or in Watch the followed agent's, where there is one. A yakuman is called one, and no number of han. The value is what the hand is worth, written from the engine's payments: a ron's total, a dealer's self-draw as what each other player pays ("4,000 all"), and any other self-draw as each non-dealer's share and the dealer's ("2,000 / 4,000"). Reduced-motion preferences suppress nonessential transitions.
 
 The 7-by-2 phone hand layout is intentional: it preserves large, reliable touch targets instead of squeezing fourteen tiles into one row. The newly drawn tile remains slightly separated, including its hint count, and carries no border merely for being newly drawn.
 
-On a phone held sideways, 500 pixels high or less, the game's bar stays at the top of the screen and leaves 264 to 374 pixels under it, so a call is laid out to show the whole hand and every call button there at once. While the hand is played, the player's choices are drawn in their seat, right under the hand, with the discards and called sets after them, so nothing lies between the hand and the buttons, and the hand keeps its place as the discards grow. The choices are drawn there rather than moved by CSS, so a screen reader and the keyboard go through them in the order they are seen, and a choice that has focus as the phone turns keeps it. The tiles stay 44 pixels wide on a phone under 640 pixels wide too. The discard on offer is staged in a card no taller than the buttons, its tile small, with Discard or Kan over who let it go, and the buttons follow it in the same rows, each the call's word, such as Chii, beside the call's tiles; the rest of the buttons' names ("Chii — 3–4–5 characters"), the card's other words ("discarded the 5 characters") and the prompt are still read out. The play area scrolls with the page there instead of sticking to the top of the screen, where it hid its own foot and the bar hid the hand, and an offered call brings the buttons into view with the hand above them, below the bar; from the foot of the page it scrolls back up to the hand, as far as keeps the buttons in view. Measured in Chromium at 568x320, 667x375, 740x360, 844x390 and 932x430, the whole hand and every button fit for a chii and Pass, two or three chii shapes and Pass, a pon, a chii and Pass, and a pon, a kan and Pass, late in a hand and beside a called set too; with more choices than fit, the buttons come first and the top of the hand goes under the bar. On the player's own turn, from 640 pixels wide, the whole hand is on the screen at the top of the page, as before. A finished hand and its result are laid out as before.
+On a phone held sideways, 500 pixels high or less, the game's bar stays at the top of the screen and leaves 264 to 374 pixels under it, so a call is laid out to show the whole hand and every call button there at once. While the hand is played, the player's choices are drawn in their seat, right under the hand, with the discards and called sets after them, so nothing lies between the hand and the buttons, and the hand keeps its place as the discards grow. The choices are drawn there rather than moved by CSS, so a screen reader and the keyboard go through them in the order they are seen, and a choice that has focus as the phone turns keeps it. The tiles stay 44 pixels wide on a phone under 640 pixels wide too. The discard on offer is staged in a card no taller than the buttons, its tile small, with Discard or Kan over who let it go, and the buttons follow it in the same rows, each the call's word, such as Chii, beside the call's tiles; the rest of the buttons' names ("Chii — 3–4–5 characters"), the card's other words ("discarded the 5 characters") and the prompt are still read out. The play area scrolls with the page there instead of sticking to the top of the screen, where it hid its own foot and the bar hid the hand, and an offered call brings the buttons into view with the hand above them, below the bar; from the foot of the page it scrolls back up to the hand, as far as keeps the buttons in view. Measured in Chromium at 568x320, 667x375, 740x360, 844x390 and 932x430, the whole hand and every button fit for a chii and Pass, two or three chii shapes and Pass, a pon, a chii and Pass, and a pon, a kan and Pass, late in a hand and beside a called set too; with more choices than fit, the buttons come first and the top of the hand goes under the bar. On the player's own turn, from 640 pixels wide, the whole hand is on the screen at the top of the page, as before. A finished hand's area scrolls with the page as well: stuck to the screen, it lay over the hand's history, held the result's sheet under the game's bar, and left the headings the page goes to at a hand's or a game's end 41 to 49 pixels lower than it meant.
 
 ## The table at each size
 
@@ -69,8 +69,10 @@ to it, for the eye alone.
 
 While the bar stays at the top of the screen, on a phone and in a window zoomed
 to a phone's width, a control that focus brings into view from above stops 64
-pixels down, below it (`app.css`); a screen that sets a distance of its own
-keeps it. A phone's fields have words of 16 pixels at the least, since an
+pixels down, below it (`app.css`), and while the result's chip lies at the foot
+of the screen, one brought in from below stops above it; a screen that sets a
+distance of its own keeps it. In the result's sheet a yaku's name stops above
+the row of buttons at its foot. A phone's fields have words of 16 pixels at the least, since an
 iPhone zooms the page in at a smaller one. Every menu is drawn by the page, its
 chevron too: Safari's engine lays a light box of its own over one it draws, on
 which the page's ivory words could not be read. In Windows' high contrast the
@@ -296,15 +298,18 @@ held arrow down, Page Down or Tab still scrolls the page or moves focus on.
 Enter held down presses once in play, on a tile, a call, the confirmation's
 buttons and anything else Enter presses (a button, a summary, a link): its
 repeats would press whatever took the pressed control's place or wherever focus
-went, New game and its confirmation among them. Watch, the physical table and
+went, New game and its confirmation among them. So it does in Agent watch,
+where it would play move after move. The physical table and
 the guided game keep a held Enter's repeats, on Undo and on a palette's tiles,
 where nothing takes a pressed button's place. Space presses as it is let go,
 once. A double click presses once too: its second press is let go where the
 first has already acted, since the next decision is drawn where the last one
 was (on a tile only while Select before discarding is off; with it on, a second
-press on the selected tile is how it is thrown). A guided game's prompts do the
-same; a list of tiles stays where it is, and there two quick presses on one are
-two of it. The browser tells a double
+press on the selected tile is how it is thrown). So do a guided game's prompts,
+the modes' buttons, the result's with its chip, and the standings', which come
+up under a finger that has just pressed something else there; a list of tiles
+stays where it is, and there two quick presses on one are two of it. The
+browser tells a double
 click by its second press alone, so two deliberate presses at the same spot
 inside the system's double-click time are one press too: throwing the drawn
 tile turn after turn against Club, the second turn's press is let go and must
@@ -378,7 +383,12 @@ stored table, as before.
 On a phone the result can always be put aside for the table, by the button that
 opens the hand's review and, once that is open or where there is none, as in
 Agent watch, by **View table**, which does only that; the chip brings the result
-back. At 400 per cent zoom its buttons scroll with it rather than cover it.
+back. A tap on the page above the result puts it aside too: all that is not the
+result is shaded, the game's bar with it, and nothing there can be pressed until
+the result is aside. The shade used to be painted alone, and half of what it
+covered could be pressed through it, a mode's button among that, which ended a
+watched game. At 400 per cent zoom the result's buttons scroll with it rather
+than cover it.
 
 **View table / my hand** on a hand's result opens the hand's review, **Your
 hand, looked at again**, below the result, as **Review final hand** does on the
@@ -419,23 +429,23 @@ top of the screen, clear of the chip on a phone, and a ring's width and a
 little from the foot of the screen where no chip sits. Measured in Chromium,
 the page moves this many pixels for each button; on a phone a mouse's click or
 a finger's tap moves it none. The figures are the same with Club's review,
-done as it opens, and with Trained AI's, still under way, except at 844x390,
-which has a row for each. The 844x390 rows are pressed from the foot of the
-page, where a fling down to the result's buttons ends; there the distance
-depends on where the press starts (see below).
+done as it opens, and with Trained AI's, still under way. At 844x390 they depend
+on where the press starts: at the foot of the page, where a fling down to the
+result's buttons ends, the heading comes in right under them, and nothing need
+move.
 
 | Screen | Pressed by | View table / my hand | Review final hand |
 | --- | --- | ---: | ---: |
-| 1100x900 | any | 53 | 53 |
-| 1366x768 | any | 53 | 53 |
-| 1280x600 | any | 56 | 53 |
-| 844x390, a wide phone held sideways, Club reviewing, from the foot | any | 315 | 315 |
-| 844x390, Trained AI still reviewing, from the foot | any | 139 | 140 |
-| 390x844 | keyboard | 2 | 52 |
-| 375x667 | keyboard | 183 | not measured |
-| 360x640 | keyboard | 124 | not measured |
-| 320x568 | keyboard | 171 | 52 |
-| 568x320, a small phone held sideways | keyboard | 574 | 114 |
+| 1100x900 | any | 53 | 0 |
+| 1366x768 | any | 53 | 0 |
+| 1280x600 | any | 53 | 10 |
+| 844x390, a wide phone held sideways, as the button comes into view | any | 124 | 72 |
+| 844x390, from the foot | any | 0 | 0 |
+| 390x844 | keyboard | 0 | 52 |
+| 375x667 | keyboard | 165 | 52 |
+| 360x640 | keyboard | 130 | 52 |
+| 320x568 | keyboard | 200 | 52 |
+| 568x320, a small phone held sideways | keyboard | 570 | 114 |
 
 On a phone that scroll costs what lies above the heading. For **View table / my
 hand** at 390x844 everything stays in view; at 375x667, 360x640 and 320x568 the
@@ -447,21 +457,8 @@ the sheet having stepped aside for them as the game ended and its chip having
 brought the result back (below), so the review's heading, right under them, is
 a short move away; before, pressed from where the result had left the page, it
 moved the page 343 to 847 pixels and took the hand off the screen. The figures
-for the final hand on a phone are measured from the standings, by
-`full-review-check.mjs`, which prints them, at the sizes it runs.
-
-At 844x390 the two advisers differ. With Club's review, done as it opens, the
-browser's own scroll anchoring moves the page as the review opens and leaves
-the heading under the game's bar; the page then brings it out just below the
-bar, 72 pixels from the top of the screen. With Trained AI's review under way,
-a shorter review that says how far it has got, the page moves less, and the
-heading ends lower, 229 to 248 pixels from the top, in view below the bar.
-Where it starts matters too. Pressed where the button has only just come into
-view, **View table / my hand** moves the page 124 pixels and the heading lands
-358 pixels from the top. From there **Review final hand** moves it 358 pixels
-with Club, or 112 with Trained AI. With Trained AI the figures also vary by
-a few dozen pixels from press to press, as the review's progress line changes
-length while it downloads or saves.
+for the final hand are measured from the standings, on which a finished match
+opens (below); `full-review-check.mjs` prints both, at the sizes it runs.
 
 The way back to the result is the control just before the review, one
 **Shift+Tab** away: on a phone the chip, which hands focus back to the result
@@ -589,75 +586,50 @@ not what was better.
 **Next hand** on the last hand brings the final standings in place of another
 deal, and its button gives way to the caption **Final hand**, so focus goes on
 to the standings' heading, which says where the player finished ("You finished
-4th"), in the region "final standings", rather than dropping to the page. Where
-the result is not a sheet, the standings appear just above it. On a phone the
-result is a sheet over them. Left up, as it was after a tap, it showed nothing
+4th"), in the region "final standings", rather than dropping to the page. The
+page goes with it, however the button was pressed: where a game has ended,
+whoever played it is shown the places, and **Play again** under them.
+
+On a phone the result is a sheet over the standings. Left up, it showed nothing
 of them: the game had ended with no place on the screen and no **Play again**,
 and no scroll uncovered either. So there the sheet steps aside for the
-standings however the button was pressed, leaving its chip, as it does for the
-reviews; the chip, after the standings' own buttons, brings the result back
-with focus. A finished match that the page is loaded on opens the same way on a
-phone: the sheet stepped aside, its chip showing, and the standings at the top
-of the screen, with focus on their heading. So does one that Play is drawn
-again over, coming back from another mode: the sheet, out of sight, hands
-focus to the standings rather than taking it, which would leave it on the
-page.
+standings, leaving its chip, as it does for the reviews; the chip, after the
+standings' own buttons, brings the result back with focus. Their heading goes as
+near the top of the screen as the page scrolls, below the game's bar.
 
-Where the result is not a sheet, only a press by keyboard moves the page to the
-standings' heading, to bring it into view with its ring, clear of the game's
-bar. A mouse's click or a finger's tap there moves focus without asking for a
-scroll, so the page is left as the browser leaves it when the standings come in
-above the result, as it was before focus moved there: measured in Chromium at
-1100x900, 1280x600, 1366x768 and 844x390, from where the result left the page
-and from the foot of the page, it ends exactly where it did before. With the
-page at its foot at 844x390, where a fling down to the result's buttons ends,
-the browser's own scroll anchoring moves the page 233 pixels as the standings
-come in; the Final hand caption that took the pressed button's place stays in
-view, and the standings' heading lies above the screen, where a screen reader
-still reads it out. A scroll to the heading there would take the caption the
-player pressed off the screen. On a phone the page moves for every press, since
-what the press brought was under the sheet: for a keyboard by as little as
-brings the heading into view with its ring, clear of the bar and the chip, and
-for a tap to the heading as near the top of the screen as the page scrolls,
-below the bar, with the places and the standings' buttons under it, and no
-ring.
+Where the result is not a sheet, the standings come in just above it, often
+above the screen: for a player who had scrolled down to the result's buttons,
+nothing on it said then that the game was over but the caption, with the place
+229 pixels above a 1366x650 laptop's browser and 677 above a phone's held
+sideways. So the page moves up by as little as shows the heading, which brings
+the places and **Play again** with it, and not at all where they show.
 
-Measured in Chromium, a press by keyboard moves the page 30 pixels at 390x844,
-203 at 375x667, 138 at 360x640, 202 at 320x568 and 586 at 568x320. A tap moves
-it further, to where the standings are whole on the screen: 284 pixels at
-390x844, 517 at 320x568 and 728 at 568x320, their heading as near the top as
-the page scrolls, which on a tall phone is not to the top, the standings being
-the last of the page. At desktop
-width and at 844x390 the heading is already in view where the result left the
-page, and the page does not move; from the foot of the page at 844x390 the
-keyboard's press brings the heading in below the bar, 255 pixels above where a
-click leaves the page.
+A finished match that the page is loaded on, or that Play comes back to from
+another mode, opens the same way at every size: its standings at the top of the
+screen, with focus on their heading, and on a phone the sheet stepped aside. Its
+last hand's result, on which it opened before on a wide screen, said only
+**Final hand**.
 
-Agent watch hands focus on the same way as a watched game ends, and still as
-play did before on a phone: its result steps aside for the standings only when
-the keyboard pressed the button. There **Next hand** on the
-last hand is pressed on the result or among the watch's controls, whose button
-plays the followed agent's choices and deals the hands. Either brings the
-standings, the result's button giving way to its **Final hand** caption and
-the controls' becoming one that cannot be pressed, and either used to leave
-focus on the page. Focus now goes on to the standings' heading ("Followed
-agent finished 2nd"), and only a press by keyboard moves the page to it, the
-result stepping aside for it on a phone, with its chip after the
-standings' buttons. Measured in Chromium on a game of Club agents from seed
-23, a press by keyboard on the result's button moves the page 387 pixels at
-390x844, 720 at 320x568 and 568 at 568x320, and 304 pixels up at 844x390,
-where the browser's scroll anchoring had left the heading above the screen;
-at 1100x900 the heading is already in view. On the controls' button, at the
-top of the watch, it moves the page 14 pixels at 1100x900, 387 at 390x844,
-720 at 320x568 and 462 at 844x390. A click or a tap asks for no scroll, so
-the page ends where it did before focus moved, at each of these sizes: at
-844x390 the browser's own scroll anchoring moves it 267 pixels as the
-standings come in after a press on the result's button, as it did. On a
-phone the controls' button lies mostly under the result's sheet, where a
-keyboard or a screen reader reaches it; at 390x844, once the page is scrolled
-to bring it there, a finger can also tap it in the 78 pixels between the game's
-bar and the sheet, and that tap is taken as a tap on the result's button: focus
-goes to the heading, the page does not move and the sheet stays.
+A phone or a small tablet that turns makes the result a sheet or a part of the
+page, by the width it then has, and moves the standings off the screen or under
+it; a small phone, on which it is a sheet both ways, moves them too. So once the
+game is over the sheet steps aside as the screen turns, either way round, and
+the page goes to the standings again, where a button of theirs that has focus
+keeps it; not from the last hand's notes while the player is reading them, nor
+under the review of the game, which goes back to the button that opened it as
+it closes. Notes that were already open as the game ended are not being read
+while focus is at the standings or in the result. A hand's result that was up
+as a sheet is brought onto the screen as well, where it lies in the page below
+the table, and one that was put aside stays so.
+
+Agent watch ends a game the same way ("Followed agent finished 2nd"), whether
+**Next hand** was pressed on the result or among the watch's controls, whose
+button plays the followed agent's choices and deals the hands, or Auto play
+ended the game with no press at all: on a phone the result used to stay over the
+standings, and no word said who had won. A press on the controls and Auto play
+leave the page at the table, so there the heading goes to the top of the screen
+at every size. A watcher who is choosing the next game's agents, just then or as
+the screen turns, is left to it.
 
 The standings' own **Save whole game** and **Review whole game** say a failure
 where they were pressed as well, from a status line of their own after their
@@ -801,7 +773,10 @@ review opens there again, from the result or from the standings, and only where
 it has been taken on to hands played since does it open on the newest of them
 instead, the hand just played, or the final one. Nothing else moves it: not the
 hands reviewed later, nor another filter. A new game, or a reload, lets it go
-with the review. The review is built at the first press and taken on to each
+with the review. Another window that takes the match on lets a review go that is
+not open; an open one stays until the player closes it, since it is made from a
+copy of the match, and the next game dealt there takes the finished one's place
+in storage. The review is built at the first press and taken on to each
 later result, so a hand reviewed once is never put to the network again. **Next
 hand** stops it, since the next deal's Trained opponents ask the same network
 and go first; opened again, it goes on with the hands still waiting, the hand
@@ -946,7 +921,7 @@ opponent's concealed tiles in their seat, the tile just drawn apart, above
 their sets (the called tile turned) and their discards in order (the riichi
 tile turned, the tiles called away marked), the seat headed by its wind, where
 the opponent sat and who played them, the dealer, the score and riichi; the
-round, the honba and riichi sticks, the dora indicators and the tiles left in
+round, the honba and riichi bets, the dora indicators and the tiles left in
 the wall in the centre; then the player's own seat, and what happened since the
 player's previous decision ("Since the previous decision (3)", "Since the deal
 (2)"), folded until it is opened. On a phone held upright the player's seat
@@ -1350,10 +1325,9 @@ final-hand review, focus going on from the result's buttons to the hand's
 review and to the final standings, pressed by keyboard, mouse and touch, and
 back to the result, at desktop and phone sizes, the page moving to the review
 for any press where the result is not a sheet and otherwise only for the
-keyboard, and to the standings only for the keyboard where the result is not a
-sheet (in Agent watch at every size), the sheet stepping aside for the
-standings on a phone however the last Next hand was pressed, as a finished
-match is loaded and as Play comes back to one from Agent watch, with the
+keyboard, and to the standings for every press, the sheet stepping aside for
+them on a phone, as a finished match is loaded, as Play comes back to one from
+Agent watch, as the screen turns and as Auto play ends a watched game, with the
 places and Play again in view and focus on their heading, a first visit's wait
 for the network's download naming its size at once and offering Club meanwhile
 only after two seconds, never where the download is over sooner, which

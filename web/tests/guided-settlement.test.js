@@ -305,7 +305,7 @@ test('a settled result says that the game ends after its last hand, and what the
   const GuidedResult = await componentLoader()('GuidedResult.svelte');
   const shown = g => text(render(GuidedResult, { props: { state: g.state, onsettle() {}, onnext() {} } }).body);
   const last = shown(settledAt(1, 4));
-  assert.match(last, /Riichi sticks: 1 → 0\. The game ends\./);
+  assert.match(last, /Riichi bets: 1 → 0\. The game ends\./);
   assert.match(last, /Final standings$/); assert.doesNotMatch(last, /next hand/i);
   for (const [g, says] of [[settledAt(1, 4, { dealer: true }), 'Dealer repeats; next hand has 3 honba.'], [settledAt(1, 3), 'Dealer moves; next hand has 0 honba.']]) {
     const before = shown(g);
@@ -330,8 +330,8 @@ test('the result\'s form speaks of a winning tile and of the pot only where some
   const settlement = score(drawn, { tenpai: [false, true, false, false], hands: hands(1, '123m456p789s11z45m') });
   const paid = shown({ ending: drawn, settlement, opening: [30000, 30000, 30000, 30000] });
   assert.doesNotMatch(paid, /Settlement includes honba|winning tile/);
-  assert.match(paid, /Riichi bets were deducted when declared; .*Riichi sticks: 3 → 3\./);
-  assert.match(shown({ ending: ron(), settlement: score(ron()) }), /Settlement includes honba and the riichi pot\. Riichi bets/);
+  assert.match(paid, /Riichi bets were deducted when declared; .*Riichi bets: 3 → 3\./);
+  assert.match(shown({ ending: ron(), settlement: score(ron()) }), /Settlement includes honba and the riichi bets\. The bets were/);
   // West wins with four called sets, or in riichi with one indicator or two.
   const open = ron(); open.winners = [2];
   open.position.players[2].melds = ['5z', '6z', '1p', '3p'].map(tile => ({ kind: 'pon', tile, from: 1 }));
@@ -341,12 +341,21 @@ test('the result\'s form speaks of a winning tile and of the pot only where some
   assert.match(shown({ ending: two }), /Enter all 2 ura indicators, even when they add no han\./);
 });
 
-test('the fu calculation names each set by its tile\'s words, and the saved hand keeps the scorer\'s own', async () => {
+test('a settled yakuman is no number of han in its total either', async () => {
+  const GuidedResult = await componentLoader()('GuidedResult.svelte');
+  const paid = structuredClone(settledAt(0, 3)), [winner] = paid.state.settlement.winners;
+  const total = () => /Total: [^.]*?(?= Dora|$)/.exec(text(render(GuidedResult, { props: { state: paid.state, onsettle() {}, onnext() {} } }).body))[0];
+  assert.match(total(), /^Total: \d+ han/);
+  Object.assign(winner, { han: 13, fu: 0, limit: 'yakuman', fu_detail: [], yaku: [{ name: 'Big Three Dragons', han: 13, yakuman: true }] });
+  assert.match(total(), /^Total: yakuman/);
+});
+
+test('the minipoints\' calculation names each set by its tile\'s words, and the saved hand keeps the scorer\'s own', async () => {
   const GuidedResult = await componentLoader()('GuidedResult.svelte');
   const paid = settledAt(0, 3), { fu, fu_detail } = paid.state.settlement.winners[0];
   assert.deepEqual([fu, fu_detail], [40, [['Base', 20], ['Concealed ron', 10], ['Set of 5z', 8], ['Wait', 2]]]);
   const shown = text(render(GuidedResult, { props: { state: paid.state, onsettle() {}, onnext() {} } }).body);
-  assert.ok(shown.includes('Fu calculation · 40 fu Base: 20 Concealed ron: 10 Set of white dragon: 8 Wait: 2'), shown);
+  assert.ok(shown.includes('Minipoints · 40 Base: 20 Concealed ron: 10 Set of white dragon: 8 Wait: 2'), shown);
   assert.deepEqual(parseGuided(GUIDED_FORMAT.encode(paid), settle_physical), paid);
 });
 
