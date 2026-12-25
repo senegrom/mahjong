@@ -4,8 +4,10 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import shutil
 import subprocess
 
+# The push job of .github/workflows/reduce-onnx-runtime.yml names the same five.
 RUNTIME_FILES = (
     'web/runtime/ort-wasm-simd-threaded.wasm',
     'web/runtime/ort-wasm-simd-threaded.stock.mjs',
@@ -63,14 +65,25 @@ def verify(receipt: Path, expected_head: str) -> dict[str, object]:
     return result
 
 
+def copy_to(folder: Path) -> None:
+    """The runtime files at their paths in an empty folder, for the job that pushes them."""
+    for name in RUNTIME_FILES:
+        target = folder / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(name, target)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('operation', choices=('snapshot', 'verify'))
     parser.add_argument('receipt', type=Path)
     parser.add_argument('--expected-head', required=True)
+    parser.add_argument('--copy-to', type=Path, help='with verify: copy the verified files into this folder')
     args = parser.parse_args()
     result = (snapshot if args.operation == 'snapshot' else verify)(
         args.receipt, args.expected_head)
+    if args.copy_to:
+        copy_to(args.copy_to)
     print(json.dumps(result, sort_keys=True))
 
 

@@ -25,14 +25,11 @@ Modal training image use Rust 1.98.1.
 In `web/`, run `npm ci` and then `npm run verify`, which runs the checks of
 CI's npm audit and web app jobs; the [README](../README.md#run-and-verify)
 lists its steps. Its npm audit, `scripts/npm-audit.mjs`, fails on any
-advisory rated low or above but one it excuses, and an excuse holds only while
-the case is the one reviewed: the same package, used by the same packages and
-no others, at the same severity and over the same versions (a fixed release
-changes them), with no fix available. The one excuse is deepmerge's prototype
-poisoning (GHSA-gcqx-w48m-w2h4, low, no fix on 28 October 2026): only the
-Svelte plugin uses deepmerge, to merge its own defaults, `svelte.config.js`
-and Vite's inline options in the build and the dev server, and none of it
-ships in the site. CI runs that audit as a job of its own, so an
+advisory rated low or above. One can be excused there, and none is now: an
+excuse holds only while the case is the one reviewed, the same package, used
+by the same packages and no others, at the same severity and over the same
+versions (a fixed release changes them), with no fix available. CI runs that
+audit as a job of its own, so an
 advisory or a registry outage fails the audit without stopping the tests.
 Generated WASM, third-party runtime files, build output and screenshots are
 not linted as handwritten application source.
@@ -70,12 +67,32 @@ artifact action: the upstream `upload-pages-artifact` v4 wrapper still embeds
 a Node 20 uploader. Keep the artifact named `github-pages` with an
 `artifact.tar` file containing the built site.
 
-Build jobs have only `contents: read`, and checkouts do not persist credentials.
-Only the deployment job receives Pages and OIDC write permissions. Deployment
-requires the Rust job (with the root dependency audit), the npm audit, all
+Every job that builds, installs or tests has only `contents: read`, and
+checkouts do not persist credentials. CodeQL's job can upload its findings as
+well, the deployment job has Pages and OIDC write permissions, and one job
+alone can write to the code: the second of the runtime rebuild
+(`reduce-onnx-runtime.yml`). It takes the files the first job built and tested,
+five by name, and runs nothing but git to push them to a branch. The rebuild's
+Python tools are pinned with every package they need and installed with
+`--no-deps`: one that the pins lack fails `pip check`, where pip would have
+taken its newest release.
+
+Deployment requires the Rust job (with the root dependency audit), the npm audit, all
 three browser shards and the browser-worker parity job to succeed. The
 standalone observation-engine audit is reported by the separate neural
 workflow; it is not a cross-workflow Pages deployment dependency.
+
+## Going back to an earlier version
+
+Every build of main keeps its site for 14 days. To put a good one back online,
+set the repository variable `PUBLISH_OLDER` to `yes` (Settings > Secrets and
+variables > Actions > Variables), open that build and run its publish job
+again; delete the variable afterwards. Without it a re-run is refused once
+main has moved on, since clearing the red mark of an old failed build would
+otherwise put its older version online unasked. The next merge publishes main
+again, so revert the broken change first. Two cautions: a build from before
+this rule kept its site for one day and is refused nothing, and no commit has
+been published twice yet, so try this once before it is needed.
 
 ## Training and browser-export regressions
 

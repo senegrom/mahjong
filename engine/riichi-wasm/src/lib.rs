@@ -170,6 +170,22 @@ pub(crate) fn read_event(json: &str, renamed: bool) -> Option<MortalEvent> {
     Some(event)
 }
 
+/// Tells Mortal's four states the events they have not been told, renamed
+/// for the renamed game's. Every seat is told everything, as the training
+/// side does it: a state that misses an event is wrong from then on. A line
+/// Mortal cannot read, which only an event the two engines no longer share
+/// would be, is told to none of the four.
+fn catch_up(states: &mut [MortalState], events: &[String], told: &mut usize, renamed: bool) {
+    for json in &events[*told..] {
+        if let Some(event) = read_event(json, renamed) {
+            for state in states.iter_mut() {
+                let _ = state.update(&event);
+            }
+        }
+    }
+    *told = events.len();
+}
+
 /// What Mortal's encoder answers for `player` from its state, flattened row
 /// by row, and with `after_reach` once that player has declared a reach.
 ///
@@ -521,7 +537,9 @@ pub struct HiddenHandView {
     pub drawn: Option<String>,
 }
 
-/// One thing the player may do.
+/// One thing the player may do. A saved match is compared with these word
+/// for word, as with the view, when it is restored: a word changed here, or
+/// a field added, refuses every match saved at such a move.
 #[derive(Serialize)]
 pub struct ActionView {
     /// `"discard"`, `"riichi"`, `"tsumo"`, `"concealed-kan"`, `"extended-kan"`,
@@ -588,10 +606,10 @@ struct RecordedDecision {
 
 /// What Mortal's encoder answers for one person, flattened row by row.
 ///
-/// Kept apart from the exported methods because it is only ever reached
-/// after `tell_mortal`, or `tell_renamed` for the renamed game, and reading
-/// a state that has not been told about the moves just played would encode
-/// a position nobody is in.
+/// Kept apart from the exported methods because the states are only ever
+/// read after `tell_mortal`, or `tell_renamed` for the renamed game: one that
+/// has not been told about the moves just played would encode a position
+/// nobody is in.
 impl Game {
     fn pending_reach_for(&self, seat: Wind) -> bool {
         self.mortal_awaiting_riichi
@@ -608,61 +626,49 @@ impl Game {
         planes_of(&states[player], player, after_reach)
     }
 
-    /// Everything that has happened since the last telling, to all four of
-    /// Mortal's states. Every seat is told everything, as the training side
-    /// does it: a state that misses an event is wrong from then on.
-    fn tell_mortal(&mut self) {
-        if !self.mortal_started {
+    /// Writes down everything that has happened since the last writing, as
+    /// Mortal is told it. A move does no more than this: only a question put
+    /// to a network reads Mortal's states, and a table of the built-in
+    /// players asks none.
+    fn record_events(&mut self) {
+        if self.mortal_events.is_empty() {
             let names = std::array::from_fn(|player| format!("player {player}"));
-            let json = riichi_core::mjai::Event::StartGame { names }.to_json([0, 1, 2, 3]);
-            self.tell_all(&json);
-            self.mortal_started = true;
+            let opening = riichi_core::mjai::Event::StartGame { names };
+            self.mortal_events.push(opening.to_json([0, 1, 2, 3]));
         }
         if self.mortal_logged == 0 {
-            // Nothing of the hand has been told yet, so the next event is
+            // Nothing of the hand has been written yet, so the next event is
             // its deal.
             self.mortal_began = self.mortal_events.len();
         }
         let seating = self.hand_seating;
-        // Collected first: telling borrows self mutably, and the log is on it.
-        let fresh: Vec<String> = self.hand.log[self.mortal_logged..]
-            .iter()
-            .map(|event| event.to_json(seating))
-            .collect();
+        let fresh = self.hand.log[self.mortal_logged..].iter();
+        self.mortal_events
+            .extend(fresh.map(|event| event.to_json(seating)));
         self.mortal_logged = self.hand.log.len();
-        for json in &fresh {
-            self.tell_all(json);
-        }
     }
 
-    /// One event to all four. A line our engine wrote that Mortal cannot read
-    /// would leave the four states describing different games, so it is
-    /// dropped rather than half applied, and that can only happen if the two
-    /// engines' events have drifted apart.
-    fn tell_all(&mut self, json: &str) {
-        let Some(event) = read_event(json, false) else {
-            return;
-        };
-        for state in &mut self.mortal {
-            let _ = state.update(&event);
-        }
-        self.mortal_events.push(json.to_owned());
+    /// Brings Mortal's four states up to date for a question. The first one
+    /// asked, of a restored match too, catches them up in one pass.
+    fn tell_mortal(&mut self) {
+        self.record_events();
+        catch_up(
+            &mut self.mortal,
+            &self.mortal_events,
+            &mut self.mortal_told,
+            false,
+        );
     }
 
-    /// Everything Mortal has been told that the renamed game's four have
-    /// not, each event renamed. Only a renamed view asks, so a table that
-    /// never asks one tells them nothing, and the first one asked, of a
-    /// restored match too, catches them up in one pass.
+    /// The same for the renamed game's four, which only a renamed view asks.
     fn tell_renamed(&mut self) {
-        self.tell_mortal();
-        for json in &self.mortal_events[self.renamed_told..] {
-            if let Some(event) = read_event(json, true) {
-                for state in &mut self.mortal_renamed {
-                    let _ = state.update(&event);
-                }
-            }
-        }
-        self.renamed_told = self.mortal_events.len();
+        self.record_events();
+        catch_up(
+            &mut self.mortal_renamed,
+            &self.mortal_events,
+            &mut self.renamed_told,
+            true,
+        );
     }
 
     /// Mortal's reading of a position the player decided from, rebuilt by
@@ -707,16 +713,17 @@ pub struct Game {
     hand_seating: [usize; 4],
     log: Vec<String>,
     /// Mortal's own reading of the table, one for each of the four people,
-    /// kept up to date from the same events the engine writes down. A
-    /// network trained on Mortal's planes is encoded from these.
+    /// brought up to date from the events below when a question is asked
+    /// (`tell_mortal`). A network trained on Mortal's planes is encoded from
+    /// these.
     mortal: Vec<MortalState>,
-    /// Whether Mortal has been told the game began, and how much of the
-    /// hand's log it has been told about.
-    mortal_started: bool,
-    mortal_logged: usize,
-    /// Every event of the whole game, in the order Mortal was told them.
+    /// How many of `mortal_events` they have been told.
+    mortal_told: usize,
+    /// Every event of the whole game, in the order Mortal is told them.
     /// Kept so a review can rebuild any position the player decided from.
     mortal_events: Vec<String>,
+    /// How much of the hand's log is in them.
+    mortal_logged: usize,
     /// Where the hand being played begins in `mortal_events`, at its deal.
     mortal_began: usize,
     /// Mortal's reading of the renamed game, characters and circles trading
@@ -787,9 +794,9 @@ impl Game {
             mortal: (0..4)
                 .map(|player| MortalState::new(player as u8))
                 .collect(),
-            mortal_started: false,
-            mortal_logged: 0,
+            mortal_told: 0,
             mortal_events: Vec::new(),
+            mortal_logged: 0,
             mortal_began: 0,
             mortal_renamed: (0..4)
                 .map(|player| MortalState::new(player as u8))
@@ -1533,10 +1540,9 @@ impl Game {
                 if !self.hand.legal_actions().contains(&action) {
                     return Err(JsValue::from_str("that action is not legal now"));
                 }
-                // Mortal is brought up to date before the mark is taken,
-                // so the mark counts everything that had happened and
-                // nothing that had not.
-                self.tell_mortal();
+                // Written down before the mark is taken, so the mark counts
+                // everything that had happened and nothing that had not.
+                self.record_events();
                 let (told, began) = (self.mortal_events.len(), self.mortal_began);
                 let before = self.hand.clone();
                 self.hand.act(action).map_err(refused)?;
@@ -1571,9 +1577,9 @@ impl Game {
                         "this player has already answered the claim",
                     ));
                 }
-                // As above: the mark counts everything Mortal had been told
-                // by the time this seat had to answer.
-                self.tell_mortal();
+                // As above: the mark counts everything that had happened by
+                // the time this seat had to answer.
+                self.record_events();
                 let (told, began) = (self.mortal_events.len(), self.mortal_began);
                 let before = self.hand.clone();
                 if self.external {
@@ -1980,9 +1986,9 @@ impl Game {
         if !matches!(self.hand.phase, Phase::Over) {
             return Err(JsValue::from_str("the hand is still being played"));
         }
-        // Told before the seats move: the events just played belong to the
-        // seating they were played under.
-        self.tell_mortal();
+        // Written down before the seats move: the events just played belong
+        // to the seating they were played under.
+        self.record_events();
         self.mortal_awaiting_riichi = None;
         // Written down before the seats move too, for the same reason.
         self.finished_hands.push(self.log());
@@ -3904,9 +3910,9 @@ mod game_log_tests {
     /// at every decision: the review replays a decision's hand alone, from
     /// its deal, and must read as the deciding player's state does, plain
     /// and renamed, and once a reach is declared where one could be.
-    /// A table with no trained player never asks a live renamed view, and
-    /// the reviews' renamed views are replayed, so the renamed game's own
-    /// states are told nothing.
+    /// A table with no trained player never asks a live view, and the
+    /// reviews' views are replayed, so Mortal's own states of the game, and
+    /// of the renamed game, are told nothing.
     #[test]
     fn every_hand_at_every_decision_is_the_one_mortal_rebuilds_from_the_events() {
         let tables: [fn(f64) -> Game; 3] = [
@@ -4071,8 +4077,9 @@ mod game_log_tests {
                 seen.clear();
             });
             assert_eq!(
-                game.renamed_told, 0,
-                "seed {seed}: the renamed game was told"
+                (game.mortal_told, game.renamed_told),
+                (0, 0),
+                "seed {seed}: Mortal's states were told"
             );
         }
         // Turns with a drawn tile, answers to discards, opponents holding
@@ -4282,9 +4289,9 @@ mod renamed_game_tests {
     /// the efficiency lookahead each is the plain view renamed.
     ///
     /// The renamed game is asked now and then, as the page asks it only of
-    /// a question it hesitates over, and nothing renamed is asked in the
-    /// first hand, which its state must then catch up on at once, as a
-    /// restored match's does. Until then it has been told nothing.
+    /// a question it hesitates over, and nothing at all is asked in the
+    /// first hand, which both games' states must then catch up on at once,
+    /// as a restored match's do. Until then they have been told nothing.
     #[test]
     fn every_renamed_view_is_the_renamed_game_replayed() {
         /// How many renamed views of each kind were compared.
@@ -4308,7 +4315,11 @@ mod renamed_game_tests {
             game.play_on().expect("the table plays on");
             let hand = game.table.hands_played + 1;
             if hand == 1 {
-                assert_eq!(game.renamed_told, 0, "nothing renamed has been asked");
+                assert_eq!(
+                    (game.mortal_told, game.renamed_told),
+                    (0, 0),
+                    "nothing has been asked"
+                );
             }
             if game.needs_opponent_move() {
                 let seat = game.opponent_owing().expect("an opponent owes a move");

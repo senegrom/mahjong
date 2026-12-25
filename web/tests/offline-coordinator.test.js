@@ -118,9 +118,11 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
     serviceWorker.dispatchEvent(new Event('controllerchange'));
   }
   const navigator = { onLine: online, storage: {}, serviceWorker };
-  // Impatient, the page's two-minute wait for an install and its 15-second
-  // waits, for control and for a waiting update's answer, end at once, as on
-  // a link too slow for either. The wait before a failed install is tried
+  // Impatient, the first of the page's two-minute waits for an install and
+  // its 15-second waits, for control and for a waiting update's answer, ends
+  // at once, as on a link too slow for either. Only the first: a later one
+  // would end by itself wherever the machine pauses for a moment, whatever
+  // the test has seen by then. The wait before a failed install is tried
   // again is never left to the clock, nor the half hour an update's offer
   // waits for its save: the test ends them (retries, offers), and reads how
   // long each would have been. `waited` holds every wait that began.
@@ -128,7 +130,11 @@ function coordinator({ coreReady = false, aiReady = false, aiRequested = false, 
   let waits = 0;
   const wait = (fn, ms) => {
     waited.push(ms);
-    if ([120000, 15000, 180000].includes(ms)) return setTimeout(fn, impatient && ms !== 180000 ? 20 : ms);
+    if ([120000, 15000, 180000].includes(ms)) {
+      const short = impatient && ms !== 180000;
+      if (short) impatient = false;
+      return setTimeout(fn, short ? 20 : ms);
+    }
     (ms === 1800000 ? offers : retries).push({ id: `held ${++waits}`, fn, ms });
     return `held ${waits}`;
   };
@@ -520,7 +526,7 @@ test('a new version is offered in the game\'s bar in every mode, and takes over 
 
 test('a new version refused for the other windows open says so, and one that does not answer says what helps; neither loads the page', async () => {
   for (const [takes, said] of [[false, 'Close the other Mahjong windows first.'], [undefined, 'Close every Mahjong window, then open it again.']]) {
-    const c = coordinator({ coreReady: true, waiting: { takes }, impatient: true });
+    const c = coordinator({ coreReady: true, waiting: { takes }, impatient: takes === undefined });
     await c.api.startOffline();
     const next = c.waiting();
     let loads = 0;
@@ -775,7 +781,7 @@ test('a runtime owed to a worker that came late is saved when that worker takes 
 test('a runtime whose worker came only while the network was arriving is saved once the network is in hand', async () => {
   for (const late of ['the install outlasted the page\'s wait', 'the first install failed, and the next did not']) {
     const slow = late.startsWith('the install');
-    const c = coordinator({ registered: false, coreReady: true, installs: true, controlled: !slow, impatient: true, held: false });
+    const c = coordinator({ registered: false, coreReady: true, installs: true, controlled: !slow, impatient: slow, held: false });
     let arrive;
     c.faults.transfer = () => new Promise(done => { arrive = done; });
     const job = c.api.prepareOfflineAi();

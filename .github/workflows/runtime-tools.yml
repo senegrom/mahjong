@@ -1,23 +1,21 @@
 name: Runtime maintenance checks
 
-# The rebuild's publication guard, tested without the rebuild, and the build
-# tools in web/runtime/requirements-build.txt installed and checked for
-# consistency whenever they change (Dependabot's pull requests). The rebuild
-# (reduce-onnx-runtime.yml) is where they really run.
+# The rebuild's publication guard and the job that pushes its branch, tested
+# without the rebuild, and the build tools in web/runtime/requirements-build.txt
+# installed and checked for consistency whenever they change (Dependabot's pull
+# requests). The rebuild (reduce-onnx-runtime.yml) is where they really run.
 on:
   push:
     branches: [main]
     paths:
       - 'web/runtime/**'
       - 'web/scripts/*runtime_publication.py'
-      - '.github/workflows/runtime-tools.yml'
-      - '.github/workflows/reduce-onnx-runtime.yml'
+      - '.github/workflows/**'
   pull_request:
     paths:
       - 'web/runtime/**'
       - 'web/scripts/*runtime_publication.py'
-      - '.github/workflows/runtime-tools.yml'
-      - '.github/workflows/reduce-onnx-runtime.yml'
+      - '.github/workflows/**'
   workflow_dispatch:
 
 permissions:
@@ -42,8 +40,10 @@ jobs:
           cache-dependency-path: web/runtime/requirements-build.txt
       - name: Replay offline Git publication regressions
         run: python -m unittest discover -s web/scripts -p test_runtime_publication.py -v
+      # As the rebuild installs them: a package that a new release needs and
+      # the manifest does not name fails the check below.
       - name: Install the runtime tool manifest
-        run: python -m pip install -r web/runtime/requirements-build.txt
+        run: python -m pip install --no-deps -r web/runtime/requirements-build.txt
       - name: Verify dependency consistency
         run: python -m pip check
       # No runtime rebuild, branch push, pull request creation or deployment here.

@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Browser riichi mahjong on the EMA 2025 rules",
   "scripts": {
-    "wasm": "wasm-pack build ../engine/riichi-wasm --target web --out-dir ../../web/src/wasm --out-name riichi",
+    "wasm": "wasm-pack build ../engine/riichi-wasm --target web --out-dir ../../web/src/wasm --out-name riichi && node scripts/drop-engine-names.mjs",
     "dev": "node scripts/copy-runtime.mjs && vite",
     "build": "node scripts/copy-runtime.mjs && vite build",
     "check": "svelte-check --no-tsconfig --fail-on-warnings",

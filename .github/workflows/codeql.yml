@@ -2,7 +2,11 @@ name: CodeQL (advanced)
 
 # The repository's CodeQL configuration, to be kept. It needs the advanced
 # setup (Settings > Advanced Security > CodeQL analysis), which is enabled: the
-# default setup rejects advanced uploads. Never remove required checks.
+# default setup rejects advanced uploads. No check is required on main: only
+# publishing waits for its own (ci.yml). Should a ruleset be made, it can
+# require the jobs of this file and of ci.yml, and no others: neural.yml and
+# runtime-tools.yml run for certain files only, and a required check that
+# never starts holds a pull request back for ever.
 on:
   push:
     branches: [main]

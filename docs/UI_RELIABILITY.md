@@ -36,7 +36,11 @@ opponent** and Club, is drawn only in Play, so the other mode says nothing
 of it, and Play shows it, with its recovery, as it is opened again. Nothing is lost: the match waits, at the failed seat, for
 the player's choice as after any failure.
 
-The page has one trained worker, which answers its requests in turn. At a
+The page has one trained worker, which answers its requests in turn. On a
+desktop whose graphics card serves, a review's batches of two or more go to
+the card's own worker instead, up to 64 positions and ten seconds each, and no
+note waits behind them ([WebGPU on desktops](ONNX_RUNTIME.md#webgpu-on-desktops));
+everything else, and everything where no card serves, goes as follows. At a
 hand's result two things ask it: the hand's own notes (**View table / my
 hand**, or **Review final hand** at the last hand), a decision at a time, and
 Trained AI's review of the game, so far or whole, up to eight decisions a
@@ -108,7 +112,9 @@ says ([UI.md](UI.md#final-hand-review-and-saves)).
 
 Replay is deliberately fail-closed: malformed records, illegal actions and an
 engine version producing a different state are rejected without overwriting the
-saved record. The user can deliberately choose New game to replace it. Storage
+saved record. So that no release does that unnoticed, a test opens the matches in
+`tests/fixtures/published-saves.json`, which the published site saved at every
+kind of move and result. The user can deliberately choose New game to replace it. Storage
 failure leaves play available and displays a warning. A new match takes its
 identity only inside its first real save, so missing storage, Web Locks or
 `crypto.randomUUID` never stop unsaved play. This is local restoration,

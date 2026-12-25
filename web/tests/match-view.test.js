@@ -243,13 +243,13 @@ test("the line under a hand says how far it is from a wait in the same words in 
 });
 
 test('at an exhaustive draw every waiting hand is laid open, and at no other time is an opponent\'s hand told', () => {
-  let draws = 0, opponents = 0, kept = 0;
+  let draws = 0, own = 0, opponents = 0, kept = 0;
   for (let seed = 1; seed <= 6; seed++) {
     const match = new MatchSession(Game, seed, 'club', { formerClub: true });
     try {
       match.advance(false);
       for (let step = 0; step < 900 && !match.over; step++) {
-        const view = match.view, hands = match.tenpaiHands, choices = match.choices;
+        const view = match.view, hands = match.tenpaiHands;
         if (view.phase !== 'over' || view.outcome.kind !== 'draw') {
           assert.deepEqual(hands, [], `seed ${seed}, step ${step}`);
           assert.equal(openHands(view, hands), null, 'the table keeps every hand face down');
@@ -262,8 +262,9 @@ test('at an exhaustive draw every waiting hand is laid open, and at no other tim
             assert.equal(hand.length + 3 * melds.length, 13);
             assert.deepEqual(melds, at.melds, 'its sets as the table shows them');
             assert.ok(waits.length > 0);
-            if (at === view.seats[0]) assert.deepEqual([hand, waits], [at.hand, view.waits], 'the player\'s own hand, as they hold it');
-            else opponents++;
+            if (at !== view.seats[0]) { opponents++; continue; }
+            own++;
+            assert.deepEqual([hand, waits], [at.hand, view.waits], 'the player\'s own hand, as they hold it');
           }
           // The table turns up those hands and no other.
           const table = openHands(view, hands);
@@ -273,14 +274,15 @@ test('at an exhaustive draw every waiting hand is laid open, and at no other tim
         }
         if (view.phase === 'over') match.apply({ type: 'next' });
         else {
-          const choice = choices.find(c => c.kind === 'pass') ?? choices.find(c => c.kind === 'discard' && c.tile === view.seats[0].drawn) ?? choices.find(c => c.kind === 'discard') ?? choices[0];
-          match.apply({ type: 'choose', kind: choice.kind, tile: choice.tile ?? null });
+          // Club plays for the player, whose hand then waits at some of the draws.
+          const pick = match.engine.agent_pick('club');
+          match.apply({ type: 'choose', kind: pick.kind, tile: pick.tile ?? null });
         }
         match.advance(false);
       }
     } finally { match.dispose(); }
   }
-  assert.ok(draws > 0 && opponents > 0 && kept > 0, `${draws} draws, ${opponents} opponents' hands opened, ${kept} hands kept back`);
+  assert.ok(draws > 0 && own > 0 && opponents > 0 && kept > 0, `${draws} draws, ${own} of the player's hands and ${opponents} opponents' opened, ${kept} kept back`);
 });
 
 test('a call window offers a quad to be robbed only where the seat offering it holds that quad', () => {
@@ -422,6 +424,26 @@ test('real format-6 saves restore and show what format 7 adds: the value, no fif
     // what let it in. The window looks the same in both.
     if (name !== 'robbing') assert.throws(() => restore({ ...saved, format: 7 }), /does not match/, name);
   }
+});
+
+// Saves the published site wrote: five of 7 December 2026 in format 7, with
+// the Club of that time, and thirteen of 25 December (cb835762, and f49ca1e8
+// for the robbed quad) in format 8.
+const published = JSON.parse(readFileSync(new URL('./fixtures/published-saves.json', import.meta.url)));
+
+test('a match the published site saved still opens, whatever move or result it was left at', () => {
+  const offered = new Set(), results = new Set(), refused = [];
+  for (const [name, saved] of Object.entries(published)) {
+    const [view, choices] = JSON.parse(saved.state);
+    for (const choice of choices) offered.add(choice.kind);
+    for (const line of view.outcome?.line.split('; ') ?? []) results.add(line.replaceAll(/East|South|West|North/g, 'X'));
+    try { restore(saved).dispose(); } catch (error) { refused.push(`${name}: ${error.message}`); }
+  }
+  assert.deepEqual(refused, [], 'Players would lose the match they are in: the engine\'s view() or choices() answers otherwise than it did, or a built-in player '
+    + 'moves otherwise. A higher save format alone does not help, since `comparable` in session.js compares formats 7 and 8 as they were written: the older one needs a rule there.');
+  // What the saves have to show between them for the test to mean anything.
+  assert.deepEqual([...offered].sort(), ['chii', 'concealed-kan', 'discard', 'extended-kan', 'kan', 'pass', 'pon', 'riichi', 'ron', 'tsumo']);
+  assert.deepEqual([...results].sort(), ['Exhaustive draw', 'Exhaustive draw, nobody waiting', "X robs X's quad", 'X wins by self-draw', "X wins on X's discard"]);
 });
 
 test('every call and win after the player passes on a discard is in the hand history', () => {

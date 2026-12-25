@@ -14,8 +14,13 @@
   // The network is immutable and served straight from R2; there is nothing
   // to keep warm and no state to hold between requests.
   "workers_dev": true,
+  // The worker's own errors are kept, and no visits: an entry for each request
+  // would hold the visitor's address and place for a week.
   "observability": {
-    "enabled": true
+    "logs": {
+      "enabled": true,
+      "invocation_logs": false
+    }
   },
   "r2_buckets": [
     {

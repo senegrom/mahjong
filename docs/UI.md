@@ -260,8 +260,9 @@ seats, where the others stay face down; Watch's result shows them too. On a
 phone a hand's concealed tiles keep one row, each as wide as the result leaves
 room for. The engine gives these hands in a call of their own, `tenpai_hands`,
 which answers nothing until a hand has ended so. They are no part of its view: a
-saved match is compared with the view word for word as it is restored, so
-anything new there would refuse every match saved before it.
+saved match is compared with the view, and with the moves offered, word for word
+as it is restored, so anything new in either would refuse every match saved
+before it.
 
 Under the yaku the result says who paid and how much ("2,000 from each", "4,000
 from the dealer and 2,000 from the others", "8,000 from West"). It words that
@@ -880,7 +881,8 @@ result scans on from the last one, not from the first deal again; a scan that
 cannot go on gives way to one from the first deal, and a finished match keeps
 none. At the end of each hand the review
 asks the questions the hand review asks (`review-policy.js`), eight positions
-a forward pass, fewer on a slow device: Mortal's planes for each decision as it
+a forward pass, up to 64 on a graphics card, fewer on a slow device: Mortal's
+planes for each decision as it
 was made, then, where the move is a riichi, the network's or one decline-last
 left, which tile it would discard. The questions Trained AI hesitates over are
 asked again of the game with characters and circles renamed, in a forward pass

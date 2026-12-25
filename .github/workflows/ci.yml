@@ -183,6 +183,9 @@ jobs:
           tar --dereference --hard-dereference --directory web/dist \
             --exclude=.git --exclude=.github --exclude='.[^/]*' \
             -cf "$RUNNER_TEMP/artifact.tar" .
+      # The publish job stops where a run holds two artifacts of this name, so
+      # an attempt that is run again whole replaces the one before. Two weeks
+      # are how long a build can be put back online (docs/SECURITY_CHECKS.md).
       - name: Upload Pages artifact
         if: matrix.checks && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -190,7 +193,8 @@ jobs:
           name: github-pages
           path: ${{ runner.temp }}/artifact.tar
           if-no-files-found: error
-          retention-days: 1
+          overwrite: true
+          retention-days: 14
           compression-level: 0
 
   # The one check of the production policy.worker.js with real numbers: tiny
@@ -249,11 +253,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
+      # First runs publish in main's order, by the queue at the top. A re-run
+      # comes when it is pressed, and one of an older build would put its
+      # version online over a newer one.
+      - name: Keep a re-run from publishing an older version
+        if: github.run_attempt > 1 && vars.PUBLISH_OLDER != 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$newest" != "$GITHUB_SHA" ]; then
+            echo "::error::main has moved on to $newest: this would put an older version online. If that is meant, see 'Going back to an earlier version' in docs/SECURITY_CHECKS.md."
+            exit 1
+          fi
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346

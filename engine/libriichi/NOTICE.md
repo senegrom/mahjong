@@ -103,3 +103,11 @@ Local changes, all under the same licence:
   the last place off at k = 11, 13, 23, 37 and 54. `golden.rs` checks the
   table against the exponential in double and against this platform's
   float32 `exp`.
+- The shanten tables only where they are worth their weight. They are 200 KB
+  to download and took a page 51 MB of memory while they were unpacked, at
+  its first question. So `Cargo.toml` puts them behind the feature `tables`,
+  which `pymod` turns on, and a build without it, the site's, works each row
+  out as it is asked for and remembers the last 16,384 (`src/algo/rows.rs`,
+  new; `src/algo/shanten.rs` asks for a row in one place for either). The
+  rows are the same: `every_row_is_the_tables` compares all two million of
+  them, and the golden test runs without the tables.

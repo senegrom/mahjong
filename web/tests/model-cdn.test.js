@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import worker from '../../workers/model-cdn/src/index.js';
+
+test('the worker is deployed to log its own errors and nobody\'s visit', () => {
+  const settings = readFileSync(new URL('../../workers/model-cdn/wrangler.jsonc', import.meta.url), 'utf8').replaceAll(/^\s*\/\/.*$/gm, '');
+  assert.deepEqual(JSON.parse(settings).observability, { logs: { enabled: true, invocation_logs: false } });
+});
 
 const url = 'https://model.invalid/models/g1/0123456789abcdef';
 const origin = 'https://senegrom.github.io';
