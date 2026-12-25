@@ -182,6 +182,11 @@
   // are seen: also after the chip has brought the result back. An effect of
   // its own reads the count every time, whatever the other two are.
   $effect(() => { if (standingsFailures) minimized = true; });
+  // Under the open review of the game so far it is up, for the way back to
+  // find its button. The hand's notes would have it aside where it is drawn
+  // again meanwhile, after a look at another mode, or is a sheet only now, the
+  // phone turned upright.
+  $effect(() => { if (gameReviewOpen && !finalHand) minimized = false; });
 </script>
 
 {#if minimized}

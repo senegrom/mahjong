@@ -794,7 +794,8 @@ says how far the review has got, and once every hand is reviewed it says so,
 the whole game's ("All hands reviewed: 75 decisions."), and is no longer shown.
 **Back to the result** brings the table and the result back as they were left,
 with focus on the button that opened the review; on a phone the sheet is up
-again rather than stepping aside, the button in its row at its foot. Where the
+again rather than stepping aside, the hand's notes open or not, the button in
+its row at its foot. Where the
 player was, `{ hand, step }`, is kept for the match (App's `reviewPlace`): the
 review opens there again, from the result or from the standings, and only where
 it has been taken on to hands played since does it open on the newest of them
@@ -1368,7 +1369,8 @@ phone, the sheet's buttons spanning it on a phone, the status lines that wait
 in the page, empty, before their words arrive, the hand's notes keeping the
 adviser's answers behind **Show answers** while Trained AI's move is hidden,
 every decision edged alike until then, its button keeping focus, the notes as
-they were left after a look at another mode, the game's
+they were left after a look at another mode, and the result up all the same on
+a phone as the review of the game so far comes back to it, the game's
 review with the shipped network (its batches, the final hand asked about first
 and opened on, its flags hand by hand in the order played, Trained AI's move on
 show in the list, the step bar, the hand and the view, Previous and Next across

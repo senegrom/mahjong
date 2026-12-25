@@ -439,6 +439,20 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
    assert.deepEqual(p.errors,[]);
   }
  });
+ await check('on a phone the way back from the review of the game so far finds the result up, with focus on its button, where the hand\'s notes had it aside: after a look at another mode, and with the phone turned upright meanwhile',async()=>{
+  for(const [at,width,height] of [['after a look at another mode',390,844],['turned upright',844,390]]){
+   const p=await open(result,width,height,trainedReviews),press=selector=>p.$eval(selector,el=>el.click());
+   await p.waitForSelector('.screen .buttons .quiet');await press('.screen .buttons .quiet');await p.waitForSelector('.review');
+   if(width<600)await press('.result-chip');
+   await press('.screen [data-review-game]');await p.waitForSelector('[data-game-review]');
+   if(width<600){await press('.game-modes button:nth-child(2)');await p.waitForSelector('.agent-watch');await press('.game-modes button:nth-child(1)');await p.waitForSelector('[data-game-review]');}
+   else await p.setViewport({width:height,height:width,isMobile:false,hasTouch:false});
+   await press('[data-close-review]');
+   assert.ok(await p.waitForFunction(()=>!document.querySelector('[data-game-review]')&&document.activeElement?.matches('.screen [data-review-game]'),{timeout:5000}).then(()=>true,()=>false),`focus is on the result's button ${at}`);
+   assert.deepEqual(await p.evaluate(()=>[getComputedStyle(document.querySelector('.screen')).position,document.querySelector('.result-chip')]),['fixed',null],`the result is a sheet, and up, ${at}`);
+   assert.deepEqual(p.errors,[]);
+  }
+ });
  await check('in high contrast a tile keeps its own colours, and the mode in use is outlined, and in the game\'s review the decision on show',async()=>{
   const forced=async p=>{const client=await p.createCDPSession();await client.send('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'},{name:'prefers-reduced-motion',value:'reduce'}]});
    await p.waitForFunction(()=>matchMedia('(forced-colors: active)').matches);};

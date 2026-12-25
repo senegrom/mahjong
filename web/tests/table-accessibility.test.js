@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
+import vm from 'node:vm';
 import { parse } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import { HELD_ELSEWHERE, RELOAD_TO_CONTINUE, RESULT_SHEET, meldWords, openHands } from '../src/lib/ui.js';
@@ -551,6 +552,26 @@ test('on a phone the result is drawn already aside where the standings or the ha
   };
   assert.deepEqual([await aside(true, {}), await aside(true, { finalHand: true }), await aside(true, { reviewed: true }), await aside(false, { reviewed: true })],
     [false, true, true, false]);
+});
+
+test("the review of the game so far finds the result up as it comes back to it, though the hand's notes had it aside, and the whole game's finds the standings", async () => {
+  // The result's own effects that put the sheet aside or bring it back, from
+  // its source: a server render never runs them.
+  const source = await readFile(new URL('../src/lib/ScoreScreen.svelte', import.meta.url), 'utf8');
+  const effects = parse(source, { modern: true }).instance.content.body.map(({ start, end }) => source.slice(start, end))
+    .filter(statement => /^\$effect\([^]*\bminimized = /.test(statement));
+  assert.ok(effects.some(effect => effect.includes('gameReviewOpen')), 'the sheet follows the review');
+  const aside = (minimized, props) => {
+    const context = vm.createContext({ minimized, gameReviewOpen: false, finalHand: false, standingsFocused: false, standingsFailures: 0, ...props, $effect: run => run() });
+    for (const effect of effects) vm.runInContext(effect, context);
+    return context.minimized;
+  };
+  for (const was of [true, false]) {
+    assert.equal(aside(was, { gameReviewOpen: true }), false, 'up for the review of the game so far');
+    assert.equal(aside(was, { gameReviewOpen: true, finalHand: true }), true, "aside for the standings, which the whole game's review comes back to");
+    assert.equal(aside(was, { finalHand: true, standingsFocused: true }), true, 'aside for the standings as the game ends');
+    assert.equal(aside(was, {}), was, 'and else as the player left it');
+  }
 });
 
 test('the result says who paid, where the bets of a last draw go, and on a phone always has a way to the table', async () => {
