@@ -525,7 +525,9 @@ test('a tile face that could not load is said while the settings are an open dia
   assert.ok(options.indexOf('aria-label="Tile face"') < options.indexOf('data-face-failure')
     && options.indexOf('data-face-failure') < options.indexOf('Hints and markings'), 'right after the select');
   // The word stands in the place kept beside the select for Loading…, and a screen reader, which hears the line, passes it over.
-  const beside = markup => /aria-label="Tile face"[^]*?<\/select>\s*<span\b[^>]*\brole="status"[^>]*>([^]*?)<\/span>\s*<\/label>/.exec(markup)[1].replace(/<!--[^]*?-->/g, '');
+  // Without Svelte's own marks, comments all of them.
+  const bare = markup => markup.split('<!--').map((part, index) => (index ? part.slice(part.indexOf('-->') + 3) : part)).join('');
+  const beside = markup => bare(/aria-label="Tile face"[^]*?<\/select>\s*<span\b[^>]*\brole="status"[^>]*>([^]*?)<\/span>\s*<\/label>/.exec(markup)[1]);
   assert.match(beside(options), /^<span\b[^>]*\baria-hidden="true"[^>]*>Failed<\/span>$/);
   assert.equal(beside(await settings({ settingsOpen: true })), '');
   assert.equal(beside(await settings({ faceWarning })), '');

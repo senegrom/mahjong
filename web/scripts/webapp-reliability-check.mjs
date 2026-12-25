@@ -112,14 +112,16 @@ try {
       }
     });
     const east = '.physical-seat:first-child', hand = () => page.$eval(`${east} > summary`, el => el.textContent.replace(/\s+/g, ' ').trim());
-    const warned = () => page.$$eval('.physical-play > [role="status"]', lines => lines.some(line => /could not save the physical table\. Keep this window open/.test(line.textContent)));
+    // A save waits for its lock, so its warning comes and goes a moment after what is seen of the edit.
+    const warned = there => page.waitForFunction(there => [...document.querySelectorAll('.physical-play > [role="status"]')]
+      .some(line => /could not save the physical table\. Keep this window open/.test(line.textContent)) === there, { timeout: 5000 }, there).then(() => true, () => false);
     const lookAway = async () => { await mode(page, 'Agent watch'); await page.waitForSelector('.agent-watch'); await mode(page, 'Physical agent play'); await page.waitForSelector('.physical-editor:not(:disabled)'); };
     await page.$eval(`${east} .tile-entry details`, details => { details.open = true; });
     await page.type(`${east} .notation input`, '123m456p');
     await page.click(`${east} .notation button`);
     await page.waitForFunction(selector => /6 concealed tiles/.test(document.querySelector(selector).textContent), {}, `${east} > summary`);
     const typed = await hand();
-    assert.ok(await warned(), 'the page says to keep the window open');
+    assert.ok(await warned(true), 'the page says to keep the window open');
     // From any mode the page asks before it loads again, which would lose the table. The pick is refused each time.
     const asked = async () => {
       const said = new Promise(done => page.once('dialog', async dialog => { const words = dialog.message(); await dialog.dismiss(); done(words); }));
@@ -132,7 +134,7 @@ try {
     };
     await lookAway();
     assert.equal(await hand(), typed);
-    assert.ok(await warned());
+    assert.ok(await warned(true), 'and goes on saying so');
     await mode(page, 'Agent watch');
     await page.waitForSelector('.agent-watch');
     assert.match(await asked(), /and the watched game ends\. Your physical table could not be saved: it ends\.$/);
@@ -140,7 +142,7 @@ try {
     await lookAway();
     assert.equal(await hand(), typed);
     await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.position.players[0].hand.length === 6, {}, PHYSICAL_KEY);
-    assert.equal(await warned(), false);
+    assert.ok(await warned(false), 'the warning goes with the save');
     await mode(page, 'Agent watch');
     await page.waitForSelector('.agent-watch');
     assert.match(await asked(), /and the watched game ends\.$/, 'saved, it is kept');
