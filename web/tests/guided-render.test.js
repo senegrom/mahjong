@@ -97,6 +97,17 @@ test('a furiten hand is marked for either reason, and only while the hand is pla
   assert.equal(caption(act(passed, { type: 'finish', kind: 'manual', result: 'Other hand end' })), 'Your hand 69 live tiles left');
 });
 
+test('a hand ended by hand can end the game too, but for South 4, whose own button does', () => {
+  const offers = kyoku => {
+    const game = structuredClone(act(start(3, '123m456p789s1123z'), { type: 'finish', kind: 'manual', result: 'Other hand end' }));
+    Object.assign(game.state.position, { round: 1, kyoku });
+    const markup = drawn(game);
+    return text(piece(markup.slice(markup.indexOf('Honba next hand')), '<div class="buttons', '</div>'));
+  };
+  assert.equal(offers(2), 'Next hand · dealer moves Next hand · dealer repeats End the game here');
+  assert.equal(offers(4), 'Final standings · dealer moves Next hand · dealer repeats');
+});
+
 test('one tile, one bet and one step are counted as one', () => {
   const table = (wall, riichi_sticks) => { const game = structuredClone(start(3, '123m456p789s1123z')); Object.assign(game.state.position, { wall, riichi_sticks }); return text(drawn(game)); };
   assert.match(table(1, 1), /Your hand 1 live tile left .*Remembered table · 0 honba · 1 riichi bet Dora indicators/);

@@ -666,6 +666,7 @@ try {
   });
   await check('a game that ends by the clock is ended after any settled hand, and Undo goes back to it', async context => {
     const page = await open(context);
+    page.on('dialog', dialog => void dialog.accept());
     await loadScoringFixture(page);
     // The buttons beside the main one can be read: they were pale words on white.
     const plain = async () => { const seen = await wordsContrast(page, '.guided-result > button:not(.primary)'); assert.ok(seen.ratio >= 4.5, `${seen.text}: ${seen.colour} on ${seen.ground}, ${seen.ratio.toFixed(2)}`); };
@@ -681,6 +682,12 @@ try {
     assert.equal(await page.evaluate(() => document.activeElement?.matches('.standings h2')), true);
     await button(page, 'Undo last step'); await stage(page, 'over');
     assert.deepEqual((await saved(page)).state, settled);
+    // And after a hand ended by hand.
+    const ending = kind => page.waitForFunction((key, kind) => { const { state } = JSON.parse(localStorage.getItem(key)).game; return state.ending?.kind === kind && !state.settlement; }, {}, GUIDED_KEY, kind);
+    await button(page, 'Undo last step'); await ending('ron');
+    await button(page, 'End it by hand instead'); await ending('manual');
+    await button(page, 'End the game here'); await stage(page, 'finished');
+    assert.equal(await page.$$eval('.standings tbody tr', rows => rows.length), 4);
     assert.deepEqual(page.problems, []);
   });
   for (const width of [1100, 360]) await check(`the game ends after South 4 with the final standings, and Undo goes back from them, at ${width}px`, async context => {

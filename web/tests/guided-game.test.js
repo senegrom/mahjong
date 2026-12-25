@@ -150,6 +150,12 @@ test('a pass nobody was asked about is asked again once the hand is corrected wh
   const complete = hand(discard(secondTurn('123456m789s14p99p'), '2p'), '4p', '3p');
   assert.deepEqual([complete.state.stage, furiten(complete)], ['responses', true]);
   assert.equal(furiten(hand(complete, '3p', '4p')), false, 'and free again once put back');
+  // A discard of the player's own entered wrongly made the hand furiten, so the tile it waits on was passed: it is asked about too.
+  let river = next(pass(discard(start(1, '345678m45p456s99s', '1z'), '1z')));
+  river = discard(next(choose(act(river, { type: 'draw', tile: '3p' }), 'discard', '3p')), '6p');
+  assert.deepEqual([river.state.stage, river.state.position.players[1].furiten], ['responses', true]);
+  river = act(river, { type: 'correct', seat: 1, index: 0, from: '3p', tile: '9p' });
+  assert.deepEqual([river.state.stage, inspect(river).map(c => c.kind)], ['decision', ['ron', 'pass']]);
   // One that can still do nothing stays where it was, and so does a pass the player made.
   assert.equal(hand(offered, '3z', '4z').state.stage, 'responses');
   const made = pass(discard(start(3, '123m456p789s1123z'), '1z'));
@@ -740,14 +746,16 @@ test('EMA 3.3.9: a wait among the player\'s own discards makes the hand furiten,
   g = next(choose(g, 'discard', '3z'));
   assert.equal(own(g), true);
   assert.equal(g.state.position.players[1].furiten, false, 'and no win was let pass');
+  const called = structuredClone(g); called.state.position.players[1].discards[0].claimed = true;
+  assert.equal(own(called), true, 'an east wind another player called counts as well');
   const offered = discard(g, '2z');
   assert.equal(inspect(offered).some(c => c.kind === 'ron'), false, 'so no ron on the south wind');
   // The tile just drawn is held apart: the wait is the hand's before it.
   g = next(pass(offered)); for (const tile of ['8p', '8p']) g = next(pass(discard(g, tile)));
   assert.equal(own(act(g, { type: 'draw', tile: '4z' })), true);
   // After a pon the hand waits on nothing until the discard, and the engine is not asked.
-  const called = next(choose(discard(start(1, '123m456p789s1155z'), '5z'), 'pon'));
-  assert.equal(ownFuriten(called.state.position, () => { throw new Error('asked'); }), false);
+  const pon = next(choose(discard(start(1, '123m456p789s1155z'), '5z'), 'pon'));
+  assert.equal(ownFuriten(pon.state.position, () => { throw new Error('asked'); }), false);
 });
 
 test('exhaustion waits for last-discard calls, then next hand rotates scores and the followed seat', () => {

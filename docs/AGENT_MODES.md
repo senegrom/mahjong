@@ -313,11 +313,11 @@ advice**.
 
 An opponent's tile that leaves you only the pass, as nine in ten do, is passed
 in the same step, with no question and no advice, and one Undo takes both back.
-A win without a yaku let go that way makes the hand furiten all the same. If
-the hand is corrected while that tile is still on offer and can now take it,
-the guide asks after all. **Furiten · no ron** stands over your hand for as
-long as that lasts, whether you let a win pass or a tile you wait for is among
-your own discards.
+A win without a yaku let go that way makes the hand furiten all the same. If a
+correction lets the hand take that tile while it is still on offer, the guide
+asks after all. **Furiten · no ron** stands over your hand for as long as that
+lasts, whether you let a win pass or a tile you wait for is among your own
+discards.
 
 **Record suggested move** plays the suggestion. It stands between the question
 and the advice, which is longer than a phone's screen. Where a single move is
