@@ -146,7 +146,13 @@ test('a decision is written for Trained AI only as it is asked, one in the press
       return read.call(engine, index);
     };
     const sure = mask => { const best = open(mask).at(-1); return { action: best, weights: spread(mask, best, .95) }; };
-    const later = async answers => { await new Promise(resolve => setTimeout(resolve)); return answers; };
+    // Answered by a message, as by the worker, which comes after those posted
+    // before it: a timer that is due can come before them.
+    const later = answers => new Promise(resolve => {
+      const { port1: here, port2: there } = new MessageChannel();
+      here.onmessage = () => { here.close(); resolve(answers); };
+      there.postMessage(null);
+    });
     const all = notes.map((_, index) => index), asked = { batch: { size: () => 8, analyze: async positions => later(positions.map(({ mask }) => sure(mask))) } };
     try {
       for (const [analyze, options] of [[async (planes, mask) => later(sure(mask)), {}], [null, asked]]) {
