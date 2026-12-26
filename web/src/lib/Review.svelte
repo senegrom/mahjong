@@ -475,8 +475,9 @@
     gap: 5px;
   }
 
+  /* At six tenths 4.2 to 1 on the lightest felt. */
   .instead {
-    opacity: 0.6;
+    opacity: 0.7;
     font-size: 0.82rem;
   }
 

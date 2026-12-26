@@ -179,7 +179,7 @@ try {
     assert.equal(await page.$eval(picker, el => el.value), MANIFEST.version, 'a pick the parent declines leaves the playing network on show');
     // The offline panel names the network a page saves.
     await page.click('.offline-settings > summary');
-    assert.match(await page.$eval('[data-ai-status]', el => el.textContent), new RegExp(`Trained AI ${MANIFEST.version.replaceAll('.', '\\.')} — optional`));
+    assert.match(await page.$eval('[data-ai-status]', el => el.textContent), new RegExp(`Trained AI ${MANIFEST.version.replaceAll('.', '\\.')}\\.`));
   });
   await check('native compact modal traps focus, blocks the hand and restores its opener', phone, async page => {
     await openSettings(page);

@@ -318,7 +318,7 @@
     </div>
     {#if !['setup', 'hand', 'dora'].includes(state.stage)}
       <div class="your-hand" role="group" aria-label="Your guided hand">
-        <div class="hand-caption"><strong>Your hand</strong><span>{mine.riichi !== 'none' ? 'Riichi · ' : ''}{furiten ? 'Furiten · no ron · ' : ''}{position.wall} live tile{position.wall === 1 ? '' : 's'} left</span></div>
+        <div class="hand-caption"><strong>Your hand</strong><span>{mine.riichi !== 'none' ? 'Riichi · ' : ''}{furiten ? 'Furiten · no ron · ' : ''}{position.wall} tile{position.wall === 1 ? '' : 's'} left</span></div>
         <div class="held-tiles">{#each hand as tile, i (i)}{@const choice = analysis && pressedMove(analysis, tile)}
           <HandTile {tile} size="small" dora={dora.includes(tile)} remaining={4 - counts.get(tile)} showRemaining={hints}
             drawn={tile === position.drawn && hand.lastIndexOf(tile) === i}

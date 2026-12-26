@@ -134,12 +134,15 @@ each by what its row shows, since a button's name stands in place of what is
 drawn in it: what pressing it does, the move, its weight, and that it is the
 agent's choice ("Play: discards the 3 circles, 62.5%, agent choice"; "Record:
 …" in a guided game, "not evaluated" or "unscored" where the row says so). A
-built-in agent's chosen row says the word it shows, "Selected", before "agent
-choice", so that a voice naming what is on screen finds it.
+built-in agent's chosen row shows "Agent choice" in the weight's place.
 
 **Reading the other hands**, under Trained's weights, names the three other
 seats as the page around it does: Right, Opposite and Left of the followed
 seat in Watch, and by their winds in a guided game and physical play.
+
+Above the moves stands only what is needed to read and press them. Where the
+numbers come from, the reward behind the estimate and how the other hands are
+read, is folded at the panel's foot (**About these numbers**).
 
 The value is the network's estimate of the reward it learned from, which the
 model manifest records for each network as its trainer was given it, so it is

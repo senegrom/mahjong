@@ -217,7 +217,7 @@ try {
     }
     assert.equal(await page.evaluate(async () => Boolean((await navigator.serviceWorker.getRegistration())?.active)), false,
       'the install is still running, and the network did not wait for it');
-    assert.match(await page.$eval('[data-offline-status]', el => el.textContent), /Saving AI… \d+%/);
+    assert.match(await page.$eval('[data-offline-status]', el => el.textContent), /Downloading AI… \d+%/);
     // The runtime is the worker's to save, once it is there.
     for (const url of ai) assert.equal(requested.get(url) ?? 0, 0, `fetched before the worker was there: ${url}`);
     await page.screenshot({ path: resolve(output, 'trained-default-download.png'), fullPage: true });

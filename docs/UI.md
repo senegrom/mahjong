@@ -61,9 +61,10 @@ How the table is laid out follows the window, its height as well as its width.
   last line can be scrolled clear of the chip: the result tells the page
   that the chip shows, in play and in Agent watch. In the settings' dialog,
   which has one height, an opened section stays where it was pressed, rather
-  than going to the foot of the list. On a wide screen it leaves the row of
-  names for a row of its own, and the second press of a double click there is
-  let go. In the dialog the heading with **Done** stays at the top as the list scrolls,
+  than going to the foot of the list. On a wide screen its name keeps its place
+  in the row of names, and what it holds comes under the row; a browser without
+  `::details-content` gives the whole section a row of its own there. The second
+  press of a double click is let go. In the dialog the heading with **Done** stays at the top as the list scrolls,
   as **Close** does over all discards: the tile guide's end was up to five
   screens below them, and an iPhone has no other way out. In a laptop's window
   at 400 per cent zoom, of which they would cover half, both go with the list.

@@ -240,7 +240,7 @@ test("the turn's prompt says its sentence alone, in a live region, and the hand'
   assert.deepEqual(prompt(await choices(waiting)), ['Right Trained opponent is thinking…', '']);
   assert.deepEqual(prompt(await choices({ busy: true, myTurn: false, loadNote: 'left over 50%' })), ['Playing the turn…', '']);
   assert.deepEqual(prompt(await choices({ ...waiting, failure: 'offline', loadNote: 'downloading the network 50%' })),
-    ['Choose a recovery option above to continue.', '']);
+    ['Choose above how to go on.', '']);
   // Club meanwhile is offered only where App gives it, which is while the
   // wait is a download; what it does is in its title, not on the table.
   assert.doesNotMatch(download, /data-club-meanwhile/);

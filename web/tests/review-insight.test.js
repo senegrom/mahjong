@@ -657,7 +657,7 @@ test('where only facts of the player\'s tile speak, whichever they are, the line
     assert.deepEqual([saidLines(why)[0], why.check], [favour, `${none}${tile}; for yours, ${fact}.`]);
   }
   const alike = await whyOf({}, {});
-  assert.deepEqual([alike.text, alike.check], ['The counts do not separate the two tiles.', `${none}3 characters.`]);
+  assert.deepEqual([alike.text, alike.check], ['The counts are too close to explain it.', `${none}3 characters.`]);
 });
 
 test('two tiles told apart by how exposed they are against a riichi are never said in the same words', async () => {
@@ -689,7 +689,7 @@ test('an honour with no copy unseen is said to have none, and throwing one of th
   const east = held => whyApart({ tile: '1z', valued: true, held }, {});
   assert.equal(await east(2), 'Your east wind breaks a pair of a valued honour.');
   assert.equal(await east(3), 'Your east wind breaks a triplet of a valued honour.');
-  for (const held of [1, 4]) assert.equal(await east(held), 'The counts do not separate the two tiles.', `${held} held`);
+  for (const held of [1, 4]) assert.equal(await east(held), 'The counts are too close to explain it.', `${held} held`);
 });
 
 test('after a pair that names the score or the round, that one is not said to have moved nothing', async () => {

@@ -46,7 +46,7 @@
   // out every change of a live region.
   let waiting = $derived(partedNote(busy && thinking && !failure && !saveConflict ? loadNote : ''));
   let said = $derived(saveConflict ? saveConflict
-    : failure ? 'Choose a recovery option above to continue.'
+    : failure ? 'Choose above how to go on.'
     : busy ? (!thinking ? 'Playing the turn…'
       : waiting.words || (pendingOpponent ? `${pendingOpponent.position} Trained opponent is thinking…` : 'Trained opponents are thinking…'))
     // A call of the player's that another beat is said here, before what

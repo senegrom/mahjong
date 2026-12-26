@@ -12,28 +12,28 @@
 </script>
 
 <details class="offline-settings" bind:open>
-  <summary data-offline-status bind:this={summary}>{offline.aiReady && offline.coreReady ? 'Offline: game + AI ready' : offline.phase === 'ai' ? (offline.network === 'waiting' ? 'Saving AI… waiting' : `Saving AI… ${offline.progress}%`) : offline.coreReady ? 'Offline: game ready' : 'Offline: not ready'}</summary>
+  <summary data-offline-status bind:this={summary}>{offline.aiReady && offline.coreReady ? 'Offline: game + AI ready' : offline.phase === 'ai' ? (offline.network === 'waiting' ? 'Downloading AI… waiting' : `Downloading AI… ${offline.progress}%`) : offline.coreReady ? 'Offline: game ready' : 'Offline: not ready'}</summary>
   <div class="option-fields">
-    <p data-core-status data-core-ready={offline.coreReady} role="status"><strong>Game and all tile graphics — automatic.</strong>
+    <p data-core-status data-core-ready={offline.coreReady} role="status"><strong>Game and tile graphics.</strong>
       {offline.coreWarning || (offline.coreReady
-        ? 'Fully saved on this device. Beginner and Club already work offline.'
+        ? `Saved on this device.${offline.aiReady ? '' : ' Beginner and Club work offline.'}`
         : offline.supported === false ? 'Offline storage is unavailable here. The selected tile graphics are loaded for this session.'
-        : 'Play can start with the selected tiles while the complete game and every tile graphic save automatically. Stay connected until this status says ready.')}</p>
+        : 'Saving by itself, also while you play. Stay connected until this says ready.')}</p>
     <!-- How far a save has got stands beside its line, which a screen reader
          would else read out at every percent. -->
-    <p data-ai-status data-runtime={runtime}><span role="status"><strong>Trained AI{network ? ` ${network}` : ''}{runtime === 'webgpu' ? ' · GPU' : ''} — optional.</strong>
+    <p data-ai-status data-runtime={runtime}><span role="status"><strong>Trained AI{network ? ` ${network}` : ''}{runtime === 'webgpu' ? ' · GPU' : ''}.</strong>
       {(offline.phase === 'incomplete' && offline.warning) || (offline.aiReady
-        ? 'The network and its runtime are saved too.'
+        ? 'Saved on this device too.'
         : offline.phase === 'ai' ? (offline.network === 'waiting' ? 'Waiting for another window to download the trained network…'
-          : 'Saving the trained network and runtime…')
-        : 'Only the trained network and its runtime need this extra download. Trained opponents and advisers, the default, start it automatically; Beginner and Club never need it.')}</span>{#if offline.phase === 'ai' && !offline.aiReady && offline.network !== 'waiting'}{' '}<span data-figure>{offline.progress}%</span>{/if}</p>
+          : 'Downloading…')
+        : 'Not saved yet. A Trained opponent or adviser starts this download; Beginner and Club do not need it.')}</span>{#if offline.phase === 'ai' && !offline.aiReady && offline.network !== 'waiting'}{' '}<span data-figure>{offline.progress}%</span>{/if}</p>
     <!-- The worker says what its build has once it is installed; a save that
          failed before that can be tried again all the same. -->
     {#if offline.runsTrained !== false && (offline.hasModel || offline.phase === 'incomplete') && !offline.aiReady}
       <button class="app-control" data-download-ai bind:this={button} onclick={() => { if (offline.phase !== 'ai') downloadAi(); }}
         disabled={offline.supported === false} aria-disabled={offline.phase === 'ai' ? 'true' : undefined}>{offline.phase === 'incomplete' ? 'Retry trained AI download' : 'Download trained AI for offline play'}</button>
     {/if}
-    <p class="offline-detail">{offline.persistent ? 'Persistent storage granted.' : 'Your browser can remove website downloads when storage is low.'} Clearing website data removes downloads. Safari removes everything saved here, matches too, after seven days without a visit, but not from the Home Screen app. On iPhone, check this status inside the Home Screen app before flying.</p>
+    <p class="offline-detail">{offline.persistent ? 'Your browser keeps these downloads when storage is low.' : 'Your browser can remove website downloads when storage is low.'} Clearing website data removes them. Safari removes everything saved here, matches too, after seven days without a visit, but not from the Home Screen app. On iPhone, check this status inside the Home Screen app before flying.</p>
   </div>
 </details>
 

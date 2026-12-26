@@ -202,7 +202,7 @@ try {
       assert.equal((await settings(page)).trainedNetwork, older.version);
       assert.deepEqual(await askedFor(page, asked, older), [addressOf(older)], `the reloaded page asks for ${older.version} alone`);
       assert.deepEqual(await named(page), playing(older));
-      assert.ok((await page.$eval('[data-ai-status]', el => el.textContent)).includes(`Trained AI ${older.version} — optional`));
+      assert.ok((await page.$eval('[data-ai-status]', el => el.textContent)).includes(`Trained AI ${older.version}.`));
       // The service worker reports on the network the page plays.
       const reply = await workerStatus(page, older.version);
       assert.deepEqual(reply.network, identityOf(older));

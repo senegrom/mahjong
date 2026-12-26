@@ -60,11 +60,11 @@ test("a row's button is called by what the row shows: the verb, the move, its we
   assert.deepEqual(names(body), ['Play: Riichi 2m, 75.0% given riichi, agent choice', 'Play: Riichi 1m, 25.0% given riichi', 'Play: Discard 3m, 20.0%']);
   // The words under the chosen row are the name's last, so they are not read twice.
   assert.match(body, /<span class="selected-label[^"]*" aria-hidden="true">Agent choice<\/span>/);
-  assert.match(body, /<p[^>]*>Press a move to play it\.<\/p>/);
+  assert.match(body, /<p[^>]*>Weights are preferences, not win probabilities\. Press a move to play it\.<\/p>/);
   // A guided game records the move rather than plays it, and says so.
   const recorded = await html('AgentWeights.svelte', { analysis: analysis(), onchoose() {}, verb: 'Record' });
   assert.deepEqual(names(recorded).map(name => name.split(':')[0]), ['Record', 'Record', 'Record']);
-  assert.match(recorded, /<p[^>]*>Press a move to record it\.<\/p>/);
+  assert.match(recorded, /<p[^>]*>Weights are preferences, not win probabilities\. Press a move to record it\.<\/p>/);
   assert.doesNotMatch(recorded, /to play it/);
   // A stage not evaluated and a kan the network cannot name say so, not 0%.
   const kan = { kind: 'concealed-kan', tile: '7z', label: 'Extra kan', weight: null };
@@ -162,6 +162,22 @@ test('what the weights are is said in a player\'s words, and the other hands are
   assert.deepEqual(who(await html('AgentWeights.svelte', { analysis: analysis({ beliefs }) })), ['Right', 'Opposite', 'Left']);
   assert.deepEqual(who(await html('AgentWeights.svelte', { analysis: analysis({ beliefs }), seats: ['South', 'West', 'North'] })),
     ['South', 'West', 'North']);
+});
+
+test('over the moves the panel says only what is needed to read and press them, and where the numbers come from is folded at its foot', async t => {
+  t.after(() => playNetwork(undefined));
+  const beliefs = readBeliefs(new Float32Array(3 * 34).fill(-5), [13, 13, 10]);
+  const plain = markup => markup.replace(/<!--[^]*?-->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  for (const network of NETWORKS) {
+    playNetwork(network.version);
+    const body = await html('AgentWeights.svelte', { analysis: analysis({ value: -1.25, beliefs }), onchoose() {}, verb: 'Record' });
+    const [over, rest] = body.split('<div class="weight-list'), [shown, folded] = rest.split('<details class="about');
+    assert.deepEqual([...over.matchAll(/<p\b[^>]*>([^<]*)<\/p>/g)].map(([, said]) => said), ['Weights are preferences, not win probabilities. Press a move to record it.']);
+    assert.match(plain(shown), /Reading the other hands How many copies of a tile it expects each to hold\./);
+    assert.match(plain(folded), /^[^>]*> About these numbers Trained .* (?:probability|win probability)\. Trained AI learned to read the other hands from the hands themselves, by the discards and calls it can see\.$/);
+  }
+  // With neither an estimate nor a reading there is nothing to fold.
+  assert.doesNotMatch(await html('AgentWeights.svelte', { analysis: analysis({ value: null }), onchoose() {} }), /<details/);
 });
 
 test('built-in selection does not acquire percentages or a riichi probability group', async () => {
