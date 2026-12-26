@@ -377,7 +377,7 @@ test('a new guided game keeps the adviser the last one used', async () => {
   const declaration = find(guided.ast.instance, node => node.type === 'FunctionDeclaration' && node.id?.name === 'restart');
   const { emptyGuided } = await import('../src/lib/guided-game.js');
   for (const agent of ['club', 'beginner', 'full']) {
-    const state = { loaded: true, conflict: '', unreadable: false, failure: 'old', game: null, emptyGuided,
+    const state = { loaded: true, conflict: '', unreadable: false, failure: 'old', game: null, emptyGuided, repeatedClick: () => false,
       state: { agent }, window: { confirm: () => true } };
     await vm.runInContext(`(${guided.source.slice(declaration.start, declaration.end)})()`, vm.createContext(state));
     assert.equal(state.game.state.agent, agent);
@@ -446,6 +446,24 @@ test("a guided step hands focus on to the next prompt's heading, and a refused o
   assert.equal((markup.match(/\bstep\(/g) ?? []).length, (markup.match(/\}, press(?:, true)?\)/g) ?? []).length);
   assert.equal((guided.source.match(/<h3 tabindex="-1" bind:this=\{promptHeading\}>/g) ?? []).length,
     (guided.source.match(/<h3[ >]/g) ?? []).length, 'every prompt heading can take focus');
+});
+
+test('the guide asks nothing of the second press of a double tap, whichever question it lands on', () => {
+  const { source, ast } = component('../src/lib/GuidedPlay.svelte'), functions = [];
+  const visit = node => {
+    if (!node || typeof node !== 'object') return;
+    if (['FunctionDeclaration', 'ArrowFunctionExpression', 'FunctionExpression'].includes(node.type)) functions.push(node);
+    for (const [key, value] of Object.entries(node)) if (key !== 'parent') visit(value);
+  };
+  visit(ast.instance); visit(ast.fragment);
+  const asked = [...source.matchAll(/window\.confirm\(/g)].map(({ index }) => index);
+  assert.equal(asked.length, 4);
+  for (const at of asked) {
+    // The innermost function around the question, up to it.
+    const around = functions.filter(node => node.start < at && at < node.end).sort((a, b) => (a.end - a.start) - (b.end - b.start))[0];
+    assert.match(source.slice(around.start, at), /repeatedClick\(press\)/, source.slice(at, at + 60));
+  }
+  assert.match(source, /<button onclick=\{restart\} disabled/, 'which gets the press itself');
 });
 
 test('as Trained AI answers a correction anew the panel it was made in is held, and for Club, whose answer is back at once, nothing is', async () => {

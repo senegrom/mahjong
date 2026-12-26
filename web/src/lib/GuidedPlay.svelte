@@ -284,8 +284,11 @@
     if (fixPlace !== 'hand' && !fixTiles.length) { fixPlace = 'hand'; fixWhich = ''; }
     else if (fixWhich !== '' && !fixTiles.some(entry => entry.key === fixWhich)) fixWhich = '';
   });
-  async function restart() {
-    if (!loaded || conflict || !window.confirm('Start a new guided game? This replaces its saved progress.')) return;
+  // A question is asked of a press of its own alone: the second of a double tap
+  // on what stood there before, such as Calculate hand settlement, whose
+  // preview moves the page, is let go (step).
+  async function restart(press) {
+    if (!loaded || conflict || repeatedClick(press) || !window.confirm('Start a new guided game? This replaces its saved progress.')) return;
     if (unreadable) {
       if (await loadedStore.save(emptyGuided(), { clearUnreadable: true })) await load();
     } else { game = emptyGuided(state.agent); failure = ''; }
@@ -296,6 +299,7 @@
     if (state.stage === 'setup') void arrive();
   }
   function finish(press) {
+    if (repeatedClick(press)) return;
     const result = resultKind === 'Exhaustive draw' || resultKind === 'Other hand end' ? resultKind : `${WINDS[resultSeat]}: ${resultKind}`;
     // A ron is taken on the tile on offer, which may not be the one meant: a
     // discard the guide has not been told of yet is not it.
@@ -395,7 +399,7 @@
         {#if state.ending && state.ending.kind !== 'manual'}
           {#key `${loads} ${JSON.stringify(state.ending)}`}<GuidedResult {state} onsettle={(input, press) => step({ type: 'settle', input }, press)} onnext={(repeat, press) => step({ type: 'next-hand', repeat }, press)}
             onend={(repeat, press) => step({ type: 'next-hand', repeat, end: true }, press)}
-            onmanual={press => { if (window.confirm('End this hand without a settlement? You type the points yourself.')) step({ type: 'finish', kind: 'manual', result: 'Other hand end' }, press, true); }}
+            onmanual={press => { if (!repeatedClick(press) && window.confirm('End this hand without a settlement? You type the points yourself.')) step({ type: 'finish', kind: 'manual', result: 'Other hand end' }, press, true); }}
             ondraft={draft => edit(s => { s.draft = draft; })} />{/key}
         {:else}
           <p>This hand is not scored automatically.</p>
