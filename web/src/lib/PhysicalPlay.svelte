@@ -149,8 +149,14 @@
     return edit(p => { change(p, value ?? null); }, field);
   }
   function endNumberEdit() { numericEdit = null; }
+  // A recorded pass that let no win go changes nothing on the table and leaves
+  // no step. It is the last thing recorded all the same, so Undo takes back the
+  // line that says it, and not the discard it answered.
+  const passed = () => Boolean(recorded?.unchanged) && recorded.key === JSON.stringify(position);
   function undo() {
-    if (closed || !loaded || saveConflict || unreadable || !history.length) return;
+    if (closed || !loaded || saveConflict || unreadable) return;
+    if (passed()) { recorded = null; return; }
+    if (!history.length) return;
     numericEdit = null;
     position = history.at(-1);
     history = history.slice(0, -1);
@@ -248,12 +254,12 @@
   // under the toolbar is a screen above them on a phone.
   async function record(choice, press) {
     if (!analysis || analyzedKey !== JSON.stringify(position) + agent) { failure = 'Analyse the current table before recording a choice.'; return; }
-    const choices = analysis.choices;
+    const choices = analysis.choices, before = JSON.stringify(position);
     if (!edit(p => recordChoice(p, choice, choices))) return;
     recordedAt = press?.timeStamp ?? -Infinity;
     analysis = null;
     const next = position.phase === 'over' ? 'Hand finished.' : 'Enter the next physical move or choose another seat to analyse.';
-    recorded = { key: JSON.stringify(position), message: `${WINDS[position.seat]}: ${choice.label}. ${next}` };
+    recorded = { key: JSON.stringify(position), message: `${WINDS[position.seat]}: ${choice.label}. ${next}`, unchanged: before === JSON.stringify(position) };
     eventOpen = true;
     await tick();
     eventPanel?.scrollIntoView({ block: 'nearest' });
@@ -281,7 +287,7 @@
 </script>
 
 <section class="physical-play" use:wheelMovesPage use:pressedOnce use:notePresses aria-label="Physical agent play">
-  <div class="physical-heading"><h2 tabindex="-1" bind:this={heading}>Physical agent play</h2><button onclick={undo} disabled={!loaded || Boolean(saveConflict) || unreadable} aria-disabled={!history.length}>Undo edit / move</button><button onclick={clearTable} disabled={!loaded || Boolean(saveConflict)}>Clear table</button></div>
+  <div class="physical-heading"><h2 tabindex="-1" bind:this={heading}>Physical agent play</h2><button onclick={undo} disabled={!loaded || Boolean(saveConflict) || unreadable} aria-disabled={!history.length && !passed()}>Undo edit / move</button><button onclick={clearTable} disabled={!loaded || Boolean(saveConflict)}>Clear table</button></div>
   {#if !loaded}<p role="status">Loading the saved physical table…</p>{/if}
   {#if saveConflict}<p role="alert">{saveConflict} <button bind:this={reloadButton} onclick={reload}>Reload saved table</button></p>{/if}
   {#if unreadable}<p role="alert">The saved physical table could not be read. It has been preserved. Use Clear table to start a new draft.</p>{/if}

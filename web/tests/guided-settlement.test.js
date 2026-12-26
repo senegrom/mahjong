@@ -329,9 +329,17 @@ test('the result\'s form speaks of a winning tile and of the pot only where some
   assert.match(shown({ ending: drawn }), /Enter 13 tiles, excluding all called sets\./);
   const settlement = score(drawn, { tenpai: [false, true, false, false], hands: hands(1, '123m456p789s11z45m') });
   const paid = shown({ ending: drawn, settlement, opening: [30000, 30000, 30000, 30000] });
-  assert.doesNotMatch(paid, /Settlement includes honba|winning tile/);
-  assert.match(paid, /Riichi bets were deducted when declared; .*Riichi bets: 3 → 3\./);
-  assert.match(shown({ ending: ron(), settlement: score(ron()) }), /Settlement includes honba and the riichi bets\. The bets were/);
+  assert.doesNotMatch(paid, /includes honba|winning tile/);
+  assert.match(paid, /Seat Change Whole hand Points .*Riichi bets were paid as they were declared; the whole hand counts them\. Riichi bets: 3 → 3\./);
+  // The pot and the honba are spoken of where there were any, and the whole hand has a column of its own where a bet was paid in it.
+  const plain = ron(), pot = ron(); Object.assign(plain.position, { counters: 0, riichi_sticks: 0 }); Object.assign(pot.position, { counters: 1, riichi_sticks: 2 });
+  const won = ending => shown({ ending, settlement: score(ending), opening: ending.position.players.map(player => player.score) });
+  assert.match(won(plain), /Seat Change Points .*Dealer (?:repeats|moves); next hand has/);
+  assert.doesNotMatch(won(plain), /includes honba|Riichi bets|Whole hand/);
+  assert.match(won(pot), /Seat Change Points .*The change includes honba and riichi bets\. Riichi bets: 2 → 0\./);
+  // Nothing is asked for where nothing is to be entered, and the heading over the form names the winner.
+  const own = ron(); Object.assign(own, { kind: 'tsumo', winners: [3] }); Object.assign(own.position, { phase: 'act', turn: 3, pending: null, drawn: '2z' }); own.position.players[3].hand = parseTiles('123m456p789s1122z');
+  assert.match(shown({ ending: own }), /^Confirm the winning hand Winning tile [^.]*Calculate hand settlement$/);
   // West wins with four called sets, or in riichi with one indicator or two.
   const open = ron(); open.winners = [2];
   open.position.players[2].melds = ['5z', '6z', '1p', '3p'].map(tile => ({ kind: 'pon', tile, from: 1 }));

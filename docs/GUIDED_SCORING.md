@@ -45,10 +45,11 @@ those.
 
 ## Accounting and persistence
 
-The settlement column includes win/draw transfers, honba, awarded riichi bets,
-and any refund for ron on a riichi declaration discard. The whole-hand column
-also includes the riichi bets deducted earlier in the hand. This distinction
-prevents an own riichi bet from appearing as an extra 1,000-point profit.
+**Change** includes win/draw transfers, honba, awarded riichi bets, and any
+refund for ron on a riichi declaration discard. Where a riichi was declared in
+the hand, **Whole hand** beside it also includes the bets paid then, so that an
+own riichi bet does not appear as an extra 1,000-point profit. **Points** are
+what each has after it.
 
 Multi-ron and responsibility payments use the existing EMA resolver. Each
 winning riichi player's own bet is returned, then the closest winner collects

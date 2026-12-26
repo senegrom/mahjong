@@ -431,7 +431,10 @@
                 {#each fixTiles as entry (entry.key)}<option value={entry.key}>{entry.words}</option>{/each}
               </select></label>
             </div>
-            {#if fixRiichi !== null}<button onclick={correctRiichi} disabled={blocked}>{fixRiichi ? 'It was no riichi' : 'Riichi was declared with it'}</button>{/if}
+            <!-- Turned off rather than gone while no discard is chosen, or one
+                 that can be no riichi: a correction takes the choice back, and
+                 the palette under it moved up from the finger. -->
+            {#if typeof fixPlace === 'number' && fixPlace !== position.seat}<button onclick={correctRiichi} disabled={blocked || fixRiichi === null}>{fixRiichi ? 'It was no riichi' : 'Riichi was declared with it'}</button>{/if}
             {#snippet refused(at)}{#if fixRefusal?.at === at}<p class="failure" role="alert" bind:this={fixLine}>{fixRefusal.words}</p>{/if}{/snippet}
             {@render refused('riichi')}
             <TileEntry label={fixChii === null ? 'The tile it really is' : 'Its lowest tile'} still={isTrained(state.agent)} onadd={correct} />

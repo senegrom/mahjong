@@ -513,7 +513,7 @@ test("the guide brings a refusal, and a settlement's answer, into view: each com
   };
   Object.assign(result, { WINDS: ['East', 'South', 'West', 'North'], draw: false, selected: [true, true, false, false], tenpai: [false, false, true, false],
     p: { players: [{ hand: ['1m'], melds: [] }, { hand: [], melds: [{}] }, { hand: [], melds: [] }, { hand: [], melds: [{}, {}, {}, {}] }] }, hands: [[], Array(9).fill('2m'), [], []] });
-  result.context = vm.createContext(result); for (const name of ['standing', 'wanted', 'unfinished']) result[name] = given(name);
+  result.context = vm.createContext(result); for (const name of ['standing', 'wanted', 'asked', 'unfinished']) result[name] = given(name);
   await calculate();
   assert.deepEqual([result.failure, result.preview], ['South needs 10 tiles here, and has 9', null]);
   result.hands[1].push('2m'); assert.equal(given('unfinished'), -1, 'a whole hand, and one the guide has recorded');

@@ -372,6 +372,22 @@ test('refocusing the same numeric field starts a new step and empty input remain
   assert.equal(e.depth(), 2); e.undo(); assert.equal(e.state().players[0].score, 32000);
 });
 
+test('Undo takes back a recorded pass that changed nothing on the table, and only then the discard it answered', async () => {
+  const e = editor(), before = e.state();
+  e.edit(p => { p.first_turns = false; p.players[0].hand = ['1m', '1m', '4m', '5m', '6m', '1p', '2p', '3p', '7s', '8s', '9s', '1z', '1z']; });
+  const mine = e.state(); e.move('discard');
+  e.edit(p => { p.phase = 'call'; p.turn = 1; p.pending = '1m'; p.players[1].discards.push({ tile: '1m', order: 0, riichi: false, drawn: false, claimed: false }); });
+  const offered = e.state(), depth = e.depth(), pass = { kind: 'pass', tile: null, label: 'passes' };
+  e.advised([{ kind: 'pon', tile: null, label: 'calls a triplet' }, pass]);
+  await e.record(pass, { detail: 1, timeStamp: 0 });
+  assert.match(e.said(), /^East: passes\. /); assert.deepEqual([e.state(), e.depth()], [offered, depth], 'the table is as it was');
+  e.undo(); assert.equal(e.said(), null); assert.deepEqual([e.state(), e.depth()], [offered, depth], 'the pass alone is taken back');
+  e.undo(); assert.deepEqual(e.state(), mine); e.undo(); assert.deepEqual(e.state(), before);
+  // Said of a table changed since, the line is gone already, and Undo takes the change.
+  e.edit(p => { Object.assign(p, offered); }); e.advised([pass]); await e.record(pass, { detail: 1, timeStamp: 0 });
+  e.edit(p => score(p, 25000)); e.undo(); assert.deepEqual(e.state(), offered);
+});
+
 test('failed/no-op edits do not damage history and blocked editors cannot edit or undo', () => {
   const e = editor(); e.editNumber(32000, 'score-0', score); e.endNumberEdit();
   const before = e.state();
