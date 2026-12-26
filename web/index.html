@@ -21,8 +21,9 @@
     <title>Riichi</title>
     <style>
       /* Until the game draws itself, over whatever is there of its style. */
-      #boot { position: fixed; top: 0; right: 0; bottom: 0; left: 0; padding: 30vh 24px 0; background: #1b4230; color: #f4efe2; text-align: center; font: 16px/1.5 system-ui, sans-serif; }
-      #boot button { min-height: 44px; padding: 0 20px; border: 0; border-radius: 8px; background: #f4efe2; color: #1b4230; font: inherit; }
+      #boot { position: fixed; top: 0; right: 0; bottom: 0; left: 0; padding: 30vh 24px 0; background: #1b4230; color: #f4efe2; text-align: center; font: 1rem/1.5 system-ui, sans-serif; }
+      /* The border is seen in high contrast alone, where the button has no colour of its own. */
+      #boot button { min-height: 44px; padding: 0 20px; border: 1px solid transparent; border-radius: 8px; background: #f4efe2; color: #1b4230; font: inherit; }
       #app:not(:empty) ~ #boot { display: none; }
     </style>
   </head>
