@@ -60,11 +60,11 @@ test("a row's button is called by what the row shows: the verb, the move, its we
   assert.deepEqual(names(body), ['Play: Riichi 2m, 75.0% given riichi, agent choice', 'Play: Riichi 1m, 25.0% given riichi', 'Play: Discard 3m, 20.0%']);
   // The words under the chosen row are the name's last, so they are not read twice.
   assert.match(body, /<span class="selected-label[^"]*" aria-hidden="true">Agent choice<\/span>/);
-  assert.match(body, /Select a move below to play it after confirmation\./);
+  assert.match(body, /<p[^>]*>Press a move to play it\.<\/p>/);
   // A guided game records the move rather than plays it, and says so.
   const recorded = await html('AgentWeights.svelte', { analysis: analysis(), onchoose() {}, verb: 'Record' });
   assert.deepEqual(names(recorded).map(name => name.split(':')[0]), ['Record', 'Record', 'Record']);
-  assert.match(recorded, /Select a move below to record it after confirmation\./);
+  assert.match(recorded, /<p[^>]*>Press a move to record it\.<\/p>/);
   assert.doesNotMatch(recorded, /to play it/);
   // A stage not evaluated and a kan the network cannot name say so, not 0%.
   const kan = { kind: 'concealed-kan', tile: '7z', label: 'Extra kan', weight: null };
@@ -72,11 +72,12 @@ test("a row's button is called by what the row shows: the verb, the move, its we
   const bare = await html('AgentWeights.svelte', { onchoose() {}, analysis: analysis({ choice: chosen,
     choices: [chosen, { ...reachA, weight: .2, conditionalWeight: null }, kan] }) });
   assert.deepEqual(names(bare), ['Play: Discard 3m, 80.0%, agent choice', 'Play: Riichi 1m, not evaluated', 'Play: Extra kan, unscored']);
-  // A built-in agent has no weights: its rows are the move, and its choice,
-  // which its row writes as "Selected" and its name says in that word too.
+  // A built-in agent has no weights: its rows are the move, and its choice is
+  // said once, where a weight would be.
   const club = await html('AgentWeights.svelte', { onchoose() {}, analysis: { agent: 'club', kind: 'selection', choice: reachA,
     choices: [{ ...reachA, weight: 1 }, { ...discard, weight: 0 }] } });
-  assert.deepEqual(names(club), ['Play: Riichi 1m, Selected, agent choice', 'Play: Discard 3m']);
+  assert.deepEqual(names(club), ['Play: Riichi 1m, agent choice', 'Play: Discard 3m']);
+  assert.equal(club.replace(/ aria-label="[^"]*"/g, '').match(/Agent choice/g).length, 1);
   // Rows that are not buttons are read as they are drawn, the words under the chosen one too.
   const read = await html('AgentWeights.svelte', { analysis: analysis() });
   assert.deepEqual(names(read), []);
@@ -150,7 +151,7 @@ test('what the weights are is said in a player\'s words, and the other hands are
   assert.match(trained, /<p[^>]*>Weights are preferences, not win probabilities\.<\/p>/);
   const club = await html('AgentWeights.svelte', { analysis: { agent: 'club', kind: 'selection', choice: reachA,
     choices: [{ ...reachA, weight: 1 }, { ...discard, weight: 0 }] } });
-  assert.match(club, /<p[^>]*>Built-in agents have no weights\. Selected is the move this agent plays\.<\/p>/);
+  assert.doesNotMatch(club, /<p\b/, 'nothing to explain where there are no weights');
   for (const body of [trained, club]) assert.doesNotMatch(body, /action space|Grouped display|policy percentages|tie-break/);
   // The network's reading of the three other hands, in its own order: the
   // next to play, the one across, the one before. Watch's table calls them
@@ -166,7 +167,7 @@ test('what the weights are is said in a player\'s words, and the other hands are
 test('built-in selection does not acquire percentages or a riichi probability group', async () => {
   const body = await html('AgentWeights.svelte', { analysis: { agent: 'club', kind: 'selection', choice: reachA,
     choices: [{ ...reachA, weight: 1 }, { ...discard, weight: 0 }] } });
-  assert.match(body, /Selected/);
+  assert.match(body, /<strong[^>]*>Agent choice<\/strong>/);
   assert.match(body, /<strong>Club<\/strong>/);
   assert.doesNotMatch(body, /<meter |\d\.\d%|Riichi declaration weight|Estimated (training|placement) reward/);
 });

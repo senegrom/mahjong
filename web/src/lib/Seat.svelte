@@ -95,18 +95,16 @@
         aria-label={`${opponentName(seat.controller)} opponent`}>{OPPONENT_LABELS[seat.controller]}{#if seat.controller === 'neural'}<span
           class="opponent-version">{` ${playedNetwork().version}`}</span>{/if}</span>
     {/if}
-    {#if seat.riichi}
-      <span class="stick" title="declared riichi"></span>
-      <span class="called" aria-hidden="true">Riichi</span>
-    {/if}
+    {#if seat.riichi}<span class="declared"><span class="stick" title="declared riichi"></span><span class="called" aria-hidden="true">Riichi</span></span>{/if}
     {#if note}<span class="note">{note}</span>{/if}
     <!-- The badges come and go with their words, which are for the eye. A screen
          reader listens to a live region only once it exists, and JAWS and NVDA
          often miss one inserted along with its words, so these are always
          here: one for riichi and one for calls, so that a quad after riichi is
-         heard, and riichi not again as the quad's word goes. -->
-    <span class="visually-hidden" role="status">{seatAnnouncement(NAMES[seat.seat], seat.riichi ? ['Riichi'] : [])}</span>
-    <span class="visually-hidden" role="status">{seatAnnouncement(NAMES[seat.seat], called)}</span>
+         heard, and riichi not again as the quad's word goes. In a review they
+         are there to be read, and the step bar says what has changed. -->
+    <span class="visually-hidden" role={review ? undefined : 'status'}>{seatAnnouncement(NAMES[seat.seat], seat.riichi ? ['Riichi'] : [])}</span>
+    <span class="visually-hidden" role={review ? undefined : 'status'}>{seatAnnouncement(NAMES[seat.seat], called)}</span>
   </header>
 
   {#if hand}
@@ -203,6 +201,9 @@
     text-transform: uppercase;
   }
 
+  /* The stick and its word, which go to another line together. */
+  .declared { display: inline-flex; align-items: center; gap: 6px; }
+
   /* A riichi stick, drawn rather than written: it is what sits on the table. */
   .stick {
     width: 26px;
@@ -210,7 +211,6 @@
     border-radius: 3px;
     background: var(--ivory);
     position: relative;
-    align-self: center;
   }
 
   .stick::after {
@@ -223,7 +223,6 @@
 
   /* Riichi while it lasts, and a call as it is made (.said), where it happened. */
   .called {
-    margin-left: auto;
     font-size: 0.75rem;
     font-weight: 600;
     letter-spacing: 0.08em;
@@ -358,7 +357,8 @@
     .seat { padding: 6px; gap: 4px; }
     header { font-size: .7rem; gap: 2px 5px; }
     .back { width: 4px; height: 9px; }
-    .called { font-size: .65rem; margin-left: 0; }
+    .called { font-size: .65rem; }
+    .declared { gap: 4px; }
     .note { padding-inline: 4px; font-size: .56rem; }
     .score-full { display: none; }
     .score-short { display: inline; }

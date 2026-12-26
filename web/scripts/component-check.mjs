@@ -245,7 +245,7 @@ try {
     await page.click('[data-fixture-call]');
     await page.waitForSelector('[data-fixture-seat="play"] .called');
     assert.deepEqual(await words(), { play: 'Chii', review: null });
-    assert.deepEqual(await page.$$eval('[data-fixture-seat="review"] [role="status"]', lines => lines.map(el => el.textContent)), ['', '']);
+    assert.equal(await page.$('[data-fixture-seat="review"] [role="status"]'), null, 'a seat in a review says nothing by itself');
     // Back before the call within the time a call is said for: the seat in
     // the review must not go on claiming it.
     await page.click('[data-fixture-uncall]');

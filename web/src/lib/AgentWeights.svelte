@@ -18,11 +18,10 @@
   // that is drawn in it, so the name says what the row shows: the move, its
   // weight as the row writes it, and that it is the agent's choice. Named by
   // the move alone, every row read alike and no weight was ever heard. A
-  // built-in agent's row writes "Selected" where a weight would be, and the
-  // name says that word too, so that a voice naming what is seen finds it.
+  // built-in agent has no weights: its row says "Agent choice" in their place.
   const rowName = (choice, weight, conditional, selected) => [
     `${verb}: ${choice.label}`,
-    analysis.kind !== 'policy' ? (weight ? 'Selected' : '') : weight == null ? (conditional ? 'not evaluated' : 'unscored')
+    analysis.kind !== 'policy' ? '' : weight == null ? (conditional ? 'not evaluated' : 'unscored')
       : `${percent(weight)}${conditional ? ' given riichi' : ''}`,
     selected ? 'agent choice' : '',
   ].filter(Boolean).join(', ');
@@ -51,13 +50,13 @@
       {#if analysis.value != null}<span class="worth" title={words.title}>{words.label} {worth(analysis.value)}</span>{/if}
     </div>
     {#if analysis.value != null}<p class="reward-help">{words.help}</p>{/if}
-    <p>{analysis.kind === 'policy' ? 'Weights are preferences, not win probabilities.' : 'Built-in agents have no weights. Selected is the move this agent plays.'}</p>
-    {#if onchoose}<p>The blue border marks the agent’s choice. Select a move below to {verb.toLowerCase()} it after confirmation.</p>{/if}
+    {#if analysis.kind === 'policy'}<p>Weights are preferences, not win probabilities.</p>{/if}
+    {#if onchoose}<p>Press a move to {verb.toLowerCase()} it.</p>{/if}
     {#snippet rowContent(choice, weight, conditional = false)}
       <span class="choice-label">{#if choice.tile}<Tile tile={choice.tile} size="tiny" dora={dora.includes(choice.tile)} />{/if}{choice.label}</span>
       {#if analysis.kind === 'policy' && weight == null}<strong title={conditional ? 'The agent did not evaluate the conditional discard stage' : 'The trained agent scores one kan at a time'}>{conditional ? 'Not evaluated' : 'Unscored'}</strong>
       {:else if analysis.kind === 'policy'}<meter min="0" max="1" value={weight} aria-label={conditional ? `${choice.label}, given riichi` : choice.label}></meter><strong>{percent(weight)}</strong>
-      {:else}<strong>{weight ? 'Selected' : '—'}</strong>{/if}
+      {:else if sameMove(choice, analysis.choice)}<strong>Agent choice</strong>{/if}
     {/snippet}
     {#snippet choiceRow(choice, conditional = false)}
       {@const selected = sameMove(choice, analysis.choice)}
@@ -67,7 +66,7 @@
           <button class="choice-action" {disabled} onclick={press => onchoose(choice, press)} aria-label={rowName(choice, weight, conditional, selected)}>{@render rowContent(choice, weight, conditional)}</button>
         {:else}{@render rowContent(choice, weight, conditional)}{/if}
         <!-- The button's name has said it already. -->
-        {#if selected}<span class="selected-label" aria-hidden={onchoose ? 'true' : undefined}>Agent choice</span>{/if}
+        {#if selected && analysis.kind === 'policy'}<span class="selected-label" aria-hidden={onchoose ? 'true' : undefined}>Agent choice</span>{/if}
       </div>
     {/snippet}
     <!-- The box scrolls. Where its rows are no buttons it takes focus itself,
@@ -120,7 +119,7 @@
   .choice-action:focus-visible { outline: 2px solid #4ea3ff; outline-offset: 2px; border-radius: 4px; }
   .choice-action:disabled { opacity: .5; cursor: default; }
   .choice-label { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
-  .weight-row strong { min-width: 56px; text-align: right; font-variant-numeric: tabular-nums; }
+  .weight-row strong { min-width: 56px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   meter { flex-shrink: 0; width: 90px; accent-color: var(--gold); }
   .best { color: var(--gold-text); border-color: #4ea3ff; }
   .selected-label { flex-basis: 100%; font-size: .7rem; }

@@ -197,11 +197,10 @@ try {
       const alternative = watch.analysis.choices.find(c => c.kind === 'discard' && c.tile !== watch.analysis.choice.tile);
       const selector = `.weight-row[data-choice=${JSON.stringify(alternative.label)}] .choice-action`;
       // A row's button is called by what the row shows. A built-in agent has
-      // no weights, so that is the move, and for its own the word its row
-      // writes, Selected, and that it chose it.
+      // no weights, so that is the move, and for its own that it chose it.
       assert.equal(await page.$eval(selector, button => button.getAttribute('aria-label')), `Play: ${alternative.label}`);
       assert.equal(await page.$eval('.weight-row.best .choice-action', button => button.getAttribute('aria-label')),
-        `Play: ${watch.analysis.choice.label}, Selected, agent choice`);
+        `Play: ${watch.analysis.choice.label}, agent choice`);
       const before = await page.$eval('.followed', el => el.textContent);
       let question;
       page.once('dialog', async dialog => { question = dialog.message(); await dialog.dismiss(); });
@@ -373,7 +372,7 @@ try {
   // tile is left.
   await check('watch says what it waits for, the round, the tile a call answers, furiten and a wait with none left, as Play says them', async () => {
     const watch = new WatchSession(Game, 189, ['club', 'club', 'club', 'club'], { evaluate: builtin });
-    const names = { east: 'East', south: 'South', west: 'West', north: 'North' }, met = { offered: 0, furiten: 0, none: 0, bet: 0 };
+    const names = { east: 'East', south: 'South', west: 'West', north: 'North' }, met = { offered: 0, furiten: 0, none: 0, bet: 0, complete: 0 };
     try {
       await watch.prepare();
       const page = await open(189);
@@ -394,10 +393,11 @@ try {
         assert.equal((await words('.hand-hints')).join().includes('Furiten · no ron'), furiten, where);
         assert.doesNotMatch((await words('.hand-hints')).join(), /self-draw wins only/);
         const advised = view.phase === 'act' ? analyzeDiscards(watch.match.engine, watch.analysis.choices).get(watch.analysis.choice.tile) : null;
-        const left = advised?.waits_left ?? waitsLeft(view, unseenTileCounts(view));
+        // A hand that has won, or can, waits for nothing.
+        const complete = !advised && view.shanten < 0, left = complete ? [] : advised?.waits_left ?? waitsLeft(view, unseenTileCounts(view));
         const shown = await page.$$eval('.hand-hints .wait [role="img"]:last-child', els => els.map(el => [Number(el.textContent), el.classList.contains('none')]));
         assert.deepEqual(shown, left.map(count => [count, count === 0]), where);
-        for (const [kind, seen] of Object.entries({ offered, furiten, none: left.includes(0), bet: bets === 1 })) met[kind] += seen;
+        for (const [kind, seen] of Object.entries({ offered, furiten, none: left.includes(0), bet: bets === 1, complete })) met[kind] += seen;
         if (over) break;
         await page.click(NEXT);
         await watch.step();
