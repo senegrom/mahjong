@@ -523,6 +523,16 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
    assert.deepEqual(phone.errors,[]);
   }
  });
+ await check('Back in another mode, with the game\'s review left open in Play, leaves the address naming the mode on the screen, so that a page loaded again comes back to it',async()=>{
+  const p=await open(result,390,844,trainedReviews),named=()=>new URL(p.url()).searchParams.get('mode');
+  await p.waitForSelector('.screen [data-review-game]');await p.$eval('.screen [data-review-game]',el=>el.click());await p.waitForSelector('[data-game-review]');
+  await p.$eval('.game-modes button:nth-child(3)',el=>el.click());await p.waitForSelector('.physical-play');await p.waitForFunction(()=>location.search.includes('mode=physical'));
+  await p.evaluate(()=>new Promise(done=>{addEventListener('popstate',()=>setTimeout(done,100),{once:true});history.back();}));
+  assert.equal(await p.$eval('.game-modes [aria-pressed=true]',el=>el.textContent.trim().replace(/\s+/g,' ')).then(words=>/^Physical/.test(words)),true);
+  assert.equal(named(),'physical','the address after Back');
+  await p.$eval('.game-modes button:nth-child(1)',el=>el.click());await p.waitForFunction(()=>!location.search.includes('mode='));
+  assert.deepEqual(p.errors,[]);
+ });
  await check('the browser\'s Back closes the game\'s review, and does not leave the site',async()=>{
   const p=await open(result,390,844,trainedReviews),shown=()=>p.$('.game-review').then(Boolean);
   for(const way of ['the browser','the button','the browser']){

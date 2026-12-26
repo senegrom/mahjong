@@ -1117,7 +1117,8 @@
   onMount(() => {
     // A page loaded again with the review open has the entry and no review.
     if (history.state?.review) history.replaceState(null, '');
-    const back = () => { if (reviewingGame) void closeGameReview(); };
+    // The entry come back to has the address of before the review.
+    const back = () => { if (reviewingGame) void closeGameReview(); nameMode(); };
     window.addEventListener('popstate', back);
     return () => window.removeEventListener('popstate', back);
   });
@@ -1170,12 +1171,13 @@
   // The address names the mode on the screen, Play by naming none: a phone that
   // lets the page go loads it again by its address, and a real table must not
   // come back as another game.
-  $effect(() => {
+  function nameMode() {
     const address = new URL(location.href);
     if ((address.searchParams.get('mode') ?? 'play') === mode) return;
     if (mode === 'play') address.searchParams.delete('mode'); else address.searchParams.set('mode', mode);
     history.replaceState(history.state, '', address);
-  });
+  }
+  $effect(nameMode);
 
   // Watch, Guided and Physical play ask the same network, and go first.
   $effect(() => {
