@@ -693,6 +693,19 @@ test('the ways on beside a failure in Watch give a keyboard\'s focus to the next
   assert.match(watch.source, /onclick=\{press => goOn\(press, retry\)\}>Retry agent</);
 });
 
+test('where an opponent fails after a move by keyboard in Play, focus goes to the first way on, and is taken from nobody', async () => {
+  const node = find(app.ast.instance, node => node.type === 'FunctionDeclaration' && node.id?.name === 'choose'), body = {}, tile = {}, elsewhere = {};
+  // How the move was made, whether the opponent fails, and where focus is as it does: the pressed tile's goes to the page with the tile.
+  for (const [byKeyboard, fails, after, focused] of [[true, true, body, 'the first way on'], [false, true, body, body], [true, true, elsewhere, elsewhere], [true, false, body, 'the hand']]) {
+    const document = { body, activeElement: tile, querySelector: selector => (selector === '.recovery-actions button' ? { focus() { document.activeElement = 'the first way on'; } } : null) };
+    const state = { document, busy: false, view: { phase: 'act' }, $state: { snapshot: view => view }, callElement: null, picked: 0, selected: 0, beaten: '', tick: async () => {}, failure: '', recovery: false, saveConflict: '',
+      overtaken: () => '', shortcuts: true, touch: false, handElement: { contains: element => element === tile, focus() { document.activeElement = 'the hand'; } } };
+    state.session = { closed: false, async choose() { document.activeElement = after; if (fails) Object.assign(state, { failure: 'The network could not be read', recovery: true }); } };
+    await vm.runInContext(`(${app.source.slice(node.start, node.end)})`, vm.createContext(state))({ kind: 'discard', tile: '1m' }, byKeyboard);
+    assert.equal(document.activeElement, focused, `${byKeyboard ? 'by keyboard' : 'by finger'}, ${fails ? 'failed' : 'answered'}`);
+  }
+});
+
 test('Reload saved table hands focus on to the heading of the screen, which the page shows for a keyboard alone', async () => {
   const declaration = find(physical.ast.instance, node => node.type === 'FunctionDeclaration' && node.id?.name === 'reload');
   const done = [], state = { closed: false, heading: 'the heading', load: async () => done.push('loaded'), tick: async () => {}, pressedByKeyboard: press => press.detail === 0, land: (...where) => done.push(where) };
