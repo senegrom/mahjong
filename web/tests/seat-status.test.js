@@ -46,7 +46,8 @@ test('the opponent seat keeps riichi and lets a call fade on its own', async () 
   // shown in a place of its own: a word that comes and goes in the header took
   // a line there, and moved the player's hand down and up again.
   const [, header, below] = /<header>([^]*?)<\/header>([^]*?)<style>/.exec(source);
-  assert.match(header, /\{#if seat\.riichi\}[^]*?>Riichi<\/span>\s*\{\/if\}/);
+  // The stick and its word are one, and go to another line together.
+  assert.match(header, /\{#if seat\.riichi\}<span class="declared"><span class="stick"[^>]*><\/span><span class="called"[^>]*>Riichi<\/span><\/span>\{\/if\}/);
   assert.doesNotMatch(header, /class="[^"]*\bsaid\b/);
   assert.match(below, /\{#if called\.length\}<span class="called said" aria-hidden="true">\{called\.at\(-1\)\}<\/span>\{\/if\}/);
   assert.match(source, /\.said \{\s*position: absolute;/);

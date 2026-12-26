@@ -125,6 +125,10 @@ test('riichi, calls, an offered discard and a selection are said by regions alre
   // A seat has one for riichi, which lasts, and one for calls, which go again.
   assert.deepEqual(said(await html('Seat.svelte', { seat: seat('south', 1) })), ['', '']);
   const riichi = await html('Seat.svelte', { seat: seat('south', 1, { riichi: true }) });
+  // In a review the step bar says what a step has changed: the seat's own words are there to be read, and not said as well.
+  const reviewed = await html('Seat.svelte', { seat: seat('south', 1, { riichi: true }), review: true });
+  assert.match(reviewed, />South declared riichi</);
+  assert.doesNotMatch(reviewed, /role="status"/);
   assert.deepEqual(said(riichi), ['South declared riichi', '']);
   // The badge is for the eye; the region says the same and names the seat.
   assert.match(riichi, /<span class="called[^"]*" aria-hidden="true">Riichi<\/span>/);
@@ -607,6 +611,9 @@ test('a yakuman is called one, and no number of han, and a limit stands a space 
   assert.equal(total(yakuman), 'yakuman');
   assert.deepEqual([...yakuman.matchAll(/<button[^>]*class="yaku-name[^"]*"[^>]*>([^]*?)<\/button>/g)].map(([, inner]) => text(inner)), ['Big Three Dragons yakuman', 'All Honours yakuman']);
   assert.doesNotMatch(text(yakuman), /\b13\b/);
+  // Won in riichi it lays its ura indicators open, and still has no row for dora, which would read 0.
+  const inRiichi = await sheet(ended([won('south', 'discard', { total: 32000 }, { han: 13, fu: 0, limit: 'yakuman', yaku, ura_indicators: ['3p'], dora: 0, ura_dora: 0 })], 'South wins'));
+  assert.doesNotMatch(inRiichi, /class="(?:dora|ura)-count/);
   // Thirteen han that are no yakuman are a sanbaiman, and counted.
   const counted = { han: 13, fu: 30, limit: 'sanbaiman', yaku: [{ name: 'Full Flush', han: 6 }] };
   const flush = await sheet(ended([won('south', 'discard', { total: 24000 }, counted)], 'South wins'));

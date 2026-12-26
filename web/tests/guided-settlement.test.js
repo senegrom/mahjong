@@ -344,10 +344,11 @@ test('the result\'s form speaks of a winning tile and of the pot only where some
 test('a settled yakuman is no number of han in its total either', async () => {
   const GuidedResult = await componentLoader()('GuidedResult.svelte');
   const paid = structuredClone(settledAt(0, 3)), [winner] = paid.state.settlement.winners;
-  const total = () => /Total: [^.]*?(?= Dora|$)/.exec(text(render(GuidedResult, { props: { state: paid.state, onsettle() {}, onnext() {} } }).body))[0];
-  assert.match(total(), /^Total: \d+ han/);
+  const shown = () => text(render(GuidedResult, { props: { state: paid.state, onsettle() {}, onnext() {} } }).body);
+  assert.match(shown(), /Dora: \d+ han · Ura-dora: \d+ han · Total: \d+ han/);
   Object.assign(winner, { han: 13, fu: 0, limit: 'yakuman', fu_detail: [], yaku: [{ name: 'Big Three Dragons', han: 13, yakuman: true }] });
-  assert.match(total(), /^Total: yakuman/);
+  assert.match(shown(), /Total: yakuman\. Dora add nothing to it\./);
+  assert.doesNotMatch(shown(), /Dora: \d/, 'nor a count of dora');
 });
 
 test('the minipoints\' calculation names each set by its tile\'s words, and the saved hand keeps the scorer\'s own', async () => {

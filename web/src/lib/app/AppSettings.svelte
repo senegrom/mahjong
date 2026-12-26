@@ -3,7 +3,7 @@
   import { cycleDialogFocus } from '../dialog-focus.js';
   import { TILE_FACE_OPTIONS } from '../tile-faces.js';
   import { finishedHands } from '../game-log.js';
-  import { onePress } from '../ui.js';
+  import { onePress, repeatedClick } from '../ui.js';
   import { MANIFEST, NETWORKS, playedNetwork } from '../trained-network.js';
   import OfflineStatus from './OfflineStatus.svelte';
   import type { SettingsProps, GameMode, TileFace } from './types';
@@ -107,6 +107,20 @@
       settingsDialog.querySelector<HTMLElement>('[data-close-settings]')?.focus({ preventScroll: true });
     } else if ((!compact || !settingsOpen) && settingsDialog?.open) settingsDialog.close();
   });
+
+  // A section's name leaves the pointer as the section opens: its neighbour's
+  // comes to stand there. The second press of a double click is let go,
+  // whatever it lands on.
+  function foldsOnce(node) {
+    let folded = false;
+    const pressed = event => {
+      const again = folded && repeatedClick(event);
+      folded = !again && Boolean(event.target.closest?.('summary'));
+      if (again) { event.preventDefault(); event.stopPropagation(); }
+    };
+    node.addEventListener('click', pressed, true);
+    return { destroy: () => node.removeEventListener('click', pressed, true) };
+  }
 </script>
 
 <header class="bar">
@@ -142,7 +156,7 @@
 </nav>
 
 {#snippet preferences()}
-<div id="game-preferences" class="preferences" class:mobile-open={compact && settingsOpen} bind:this={preferencesElement}>
+<div id="game-preferences" class="preferences" use:foldsOnce class:mobile-open={compact && settingsOpen} bind:this={preferencesElement}>
 <div class="mobile-preferences-head"><strong id="game-settings-title">Game settings</strong><button class="app-control" data-close-settings onclick={closeSettings}>Done</button></div>
 <label class="compact-mode-selector">Game mode
   <select class="app-control" value={mode} aria-label="Game mode" disabled={!ready}
@@ -485,7 +499,10 @@
     .preferences :global(.option-fields) { background: rgba(0,0,0,.24); }
   }
 
-  .settings-dialog { width: calc(100% - 16px); max-width: 680px; max-height: min(82dvh, 680px); margin: auto auto max(8px, env(safe-area-inset-bottom)); padding: 0 14px 14px; border: 1px solid rgba(216,161,42,.45); border-radius: 20px; color: var(--ivory); background: var(--felt-deep); box-shadow: 0 22px 70px rgba(0,0,0,.48); overflow: auto; }
+  /* Of one height, folded or not: growing as a section opened, from the foot
+     of the screen, it took the name from under the finger and put a tick box
+     there. */
+  .settings-dialog { width: calc(100% - 16px); max-width: 680px; height: min(82dvh, 680px); max-height: min(82dvh, 680px); margin: auto auto max(8px, env(safe-area-inset-bottom)); padding: 0 14px 14px; border: 1px solid rgba(216,161,42,.45); border-radius: 20px; color: var(--ivory); background: var(--felt-deep); box-shadow: 0 22px 70px rgba(0,0,0,.48); overflow: auto; }
   .settings-dialog::backdrop { background: rgba(0,0,0,.58); }
   .preferences.mobile-open { align-items: stretch; align-content: flex-start; gap: 2px 12px; }
 </style>

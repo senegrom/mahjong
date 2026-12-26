@@ -205,7 +205,9 @@
   }
   function choose(choice, press, confirm = true) {
     const source = analysis, key = analyzedKey;
-    if (blocked || !source || key !== decisionKey()) return;
+    // The second press of a double tap on a palette's tile lands on the advice
+    // that the first one brought: it asks nothing.
+    if (blocked || !source || key !== decisionKey() || repeatedClick(press)) return;
     if (confirm && !window.confirm(`Record this physical move: ${choice.label}?`)) return;
     if (closed || blocked || source !== analysis || key !== decisionKey()) return;
     step({ type: 'choice', choice, choices: JSON.parse(JSON.stringify([...source.choices, ...borrowed])) }, press, confirm);
@@ -365,7 +367,7 @@
         {#if analysis}{#if !only}<button class="primary record-best" onclick={press => choose(analysis.choice, press, false)}>Record suggested move</button>{/if}
           <AgentWeights {analysis} {dora} onchoose={choose} verb="Record" seats={others} disabled={busy || blocked} />
           {#if borrowed.length}<details class="borrowed"><summary>Declare riichi on a borrowed bet</summary><div class="buttons">{#each borrowed as choice (choice.tile)}<button onclick={press => choose(choice, press)}>{choice.label}</button>{/each}</div></details>{/if}
-        {:else if !busy}<!-- Asking again takes these two buttons from the page as a step does. --><button onclick={() => { void analyze(); void arrive(); }}>Retry advice</button>
+        {:else if !busy}<!-- Asking again takes these two buttons from the page as a step does. -->{#if offline?.runsTrained !== false || !isTrained(state.agent)}<button onclick={() => { void analyze(); void arrive(); }}>Retry advice</button>{/if}
           {#if failure && isTrained(state.agent)}<button data-guided-club onclick={() => { if (edit(s => { s.agent = 'club'; })) void arrive(); }}>Use Club as adviser</button>{/if}{/if}
         <p>Record the move you play at the table. The hand, calls and discards update together.</p>
       {:else if state.stage === 'responses' || state.stage === 'claim-response'}

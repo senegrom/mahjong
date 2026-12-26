@@ -169,8 +169,7 @@
             {/if}
           </li>
         {/each}</ul>
-        <p>Dora: {winner.dora} han · Ura-dora: {winner.ura_dora} han · Total: {winner.limit === 'yakuman' ? 'yakuman' : `${winner.han} han`}</p>
-        {#if winner.limit === 'yakuman'}<p>Dora do not increase this yakuman payment.</p>{/if}
+        <p>{#if winner.limit === 'yakuman'}Total: yakuman. Dora add nothing to it.{:else}Dora: {winner.dora} han · Ura-dora: {winner.ura_dora} han · Total: {winner.han} han{/if}</p>
         <div class="tiles" role="group" aria-label={`${WINDS[winner.seat]} dora indicators`}><span>Dora indicators</span>{#each winner.indicators as tile, i (i)}<Tile {tile} size="tiny" />{/each}</div>
         {#if winner.ura_indicators.length}<div class="tiles" role="group" aria-label={`${WINDS[winner.seat]} ura-dora indicators`}><span>Ura-dora indicators</span>{#each winner.ura_indicators as tile, i (i)}<Tile {tile} size="tiny" />{/each}</div>{/if}
         {#if winner.fu_detail.length}<details><summary>Minipoints · {winner.fu}</summary><ul>{#each winner.fu_detail as [reason, fu], i (i)}<li>{fuWords(reason)}: {fu}</li>{/each}</ul></details>{/if}

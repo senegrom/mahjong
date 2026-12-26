@@ -341,8 +341,9 @@
               {/if}
             </li>
           {/each}
-          {#if win.dora || win.ura_indicators?.length}<li class="dora-count"><span>Dora</span><b>{win.dora - (win.ura_dora ?? 0)}</b></li>{/if}
-          {#if win.ura_indicators?.length}<li class="ura-count"><span>Ura-dora</span><b>{win.ura_dora ?? 0}</b></li>{/if}
+          <!-- A yakuman has no use for dora, and a hand with one says nothing of them (EMA 4.2). -->
+          {#if win.limit !== 'yakuman' && (win.dora || win.ura_indicators?.length)}<li class="dora-count"><span>Dora</span><b>{win.dora - (win.ura_dora ?? 0)}</b></li>{/if}
+          {#if win.limit !== 'yakuman' && win.ura_indicators?.length}<li class="ura-count"><span>Ura-dora</span><b>{win.ura_dora ?? 0}</b></li>{/if}
         </ul>
         <!-- A yakuman is a limit of its own and no number of han (EMA 4.2). -->
         <p class="total">{#if win.limit !== 'yakuman'}<b>{win.han}</b> han{#if win.fu}<span class="fu">, {win.fu} minipoints</span>{/if}{' '}{/if}{#if win.limit}<span class="limit">{win.limit}</span>{/if}</p>
@@ -404,7 +405,8 @@
   .eyebrow { display: block; margin-bottom: 3px; color: var(--gold-text); font-size: .68rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
   h2 { margin: 0; font-size: 1.12rem; font-weight: 650; }
   h3 { margin: 0; font-size: .9rem; }
-  .hero-score { display: grid; justify-items: end; line-height: 1.08; }
+  /* At the right of the title, and under a title with no room beside it. */
+  .hero-score { display: grid; justify-items: end; margin-inline-start: auto; line-height: 1.08; }
   .hero-score span { font-size: .72rem; opacity: .7; }
   .hero-score strong { margin-top: 3px; color: var(--gold-text); font-size: 1.02rem; letter-spacing: .08em; }
   .hero-score b { margin-top: 3px; font-size: 1.75rem; font-variant-numeric: tabular-nums; }
@@ -526,9 +528,11 @@
        the buttons. */
     .eyebrow { display: none; }
     .result-header { position: relative; }
-    .hero-score { flex-basis: 100%; justify-items: start; padding: 9px 0 3px; border-top: 1px solid rgba(255,255,255,.09); }
+    .hero-score { flex-basis: 100%; justify-items: start; margin: 0; padding: 9px 0 3px; border-top: 1px solid rgba(255,255,255,.09); }
     .hero-score b { max-width: 100%; font-size: 2rem; overflow-wrap: anywhere; }
     .changes th, .changes td { min-width: 0; padding-right: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* "Followed agent", in Watch, takes a second line rather than lose its end. */
+    .changes th[scope=row] { white-space: normal; }
     /* The buttons stay at the foot of the sheet over what scrolls beneath
        them, so their row spans the sheet's whole width, its margins reaching
        over the sheet's padding on either side. Held to the width inside the
