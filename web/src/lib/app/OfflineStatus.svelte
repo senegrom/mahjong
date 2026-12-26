@@ -23,7 +23,7 @@
          would else read out at every percent. -->
     <p data-ai-status data-runtime={runtime}><span role="status"><strong>Trained AI{network ? ` ${network}` : ''}{runtime === 'webgpu' ? ' · GPU' : ''}.</strong>
       {(offline.phase === 'incomplete' && offline.warning) || (offline.aiReady
-        ? 'Saved on this device too.'
+        ? 'Saved on this device.'
         : offline.phase === 'ai' ? (offline.network === 'waiting' ? 'Waiting for another window to download the trained network…'
           : 'Downloading…')
         : 'Not saved yet. A Trained opponent or adviser starts this download; Beginner and Club do not need it.')}</span>{#if offline.phase === 'ai' && !offline.aiReady && offline.network !== 'waiting'}{' '}<span data-figure>{offline.progress}%</span>{/if}</p>

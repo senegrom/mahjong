@@ -950,7 +950,7 @@ test('a trained save that failed says no more once the network and its runtime a
   // worker saved what it served.
   c.info.runtime = true;
   await c.api.refreshOffline();
-  assert.match(panel(c.state()), /Offline: game \+ AI ready.*Saved on this device too/s);
+  assert.match(panel(c.state()), /Offline: game \+ AI ready.*Trained AI\.<\/strong>\s+Saved on this device\./s);
   assert.doesNotMatch(panel(c.state()), /incomplete|interrupted/i);
 });
 

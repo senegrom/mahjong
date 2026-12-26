@@ -65,7 +65,8 @@ Replacement attempts cancel and drain old work, ignore stale progress,
 reuse successful decodes and release images no longer needed by the displayed set.
 
 The status panel separates **Game and tile graphics**, which are saved by
-themselves, from **Trained AI**, which is optional. Missing core files are repaired automatically at
+themselves, from **Trained AI**, which is optional. Missing core files are
+repaired automatically at
 startup, on reconnect and when returning to the app. This recovery never opts
 into AI. A first install that outlasts the page's two-minute wait, one that
 failed, one that a failed connection kept from beginning, and a page that a hard
