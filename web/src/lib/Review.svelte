@@ -522,11 +522,9 @@
     padding: 1px 14px 1px 0;
   }
 
+  /* In capitals, spaced, "characters" broke in two on a small phone. */
   .numbers thead th {
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    opacity: 0.6;
+    font-size: 0.76rem;
   }
 
   .numbers td {

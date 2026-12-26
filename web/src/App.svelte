@@ -31,7 +31,7 @@
   import { MatchStore, PLAYING_ELSEWHERE } from './lib/save-store.js';
   import { leftUnsaved } from './lib/physical-store.js';
   import { gameFileName, matchLabels, playerNames, saveLogFile } from './lib/game-log.js';
-  import { TILE_FACE_CONTEXT, normalizeTileFace } from './lib/tile-faces.js';
+  import { TILE_FACE_CONTEXT, TILE_FACE_OPTIONS, normalizeTileFace } from './lib/tile-faces.js';
   import { DEFAULT_OPPONENT, normalizeOpponents, opponentPreset, OPPONENT_TYPES, sameOpponents, standInFor, tableAfterStandIn,
     trainedAtHand, trainedUnderWay } from './lib/opponents.js';
   import { MANIFEST, playNetwork } from './lib/trained-network.js';
@@ -586,8 +586,8 @@
     try {
       await preloadTiles(() => {}, { face: next, signal: owner.signal });
       if (faceLoad === owner && !owner.signal.aborted) tileFace = next;
-    } catch (error) {
-      if (faceLoad === owner && !owner.signal.aborted) faceWarning = `The selected tile graphics could not load: ${error.message ?? error}. Your previous tiles and match are unchanged. Select the face again to retry.`;
+    } catch {
+      if (faceLoad === owner && !owner.signal.aborted) faceWarning = `The ${TILE_FACE_OPTIONS.find(face => face.value === next).label} tiles could not load, so the others stay. Select them again to retry.`;
     } finally {
       if (faceLoad === owner) { pendingTileFace = null; faceLoad = null; }
     }
