@@ -367,6 +367,7 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
   // page, the opened one still first: it used to go to the foot of the list.
   assert.equal(await p.$eval('.settings-dialog details:first-of-type',section=>section.open),true);
   assert.deepEqual(after,after.toSorted((a,b)=>a-b),`${before} then ${after}`);
+  assert.equal(after[0],before[0],'the name stays under the finger that opened it');
   assert.equal(new Set(after).size,after.length);
   await p.$eval('[data-close-settings]',button=>button.click());
   // The play area stayed six pixels from the top of the screen as the page
