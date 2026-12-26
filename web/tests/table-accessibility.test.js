@@ -125,6 +125,10 @@ test('riichi, calls, an offered discard and a selection are said by regions alre
   // A seat has one for riichi, which lasts, and one for calls, which go again.
   assert.deepEqual(said(await html('Seat.svelte', { seat: seat('south', 1) })), ['', '']);
   const riichi = await html('Seat.svelte', { seat: seat('south', 1, { riichi: true }) });
+  // In a review the step bar says what a step has changed: the seat's own words are there to be read, and not said as well.
+  const reviewed = await html('Seat.svelte', { seat: seat('south', 1, { riichi: true }), review: true });
+  assert.match(reviewed, />South declared riichi</);
+  assert.doesNotMatch(reviewed, /role="status"/);
   assert.deepEqual(said(riichi), ['South declared riichi', '']);
   // The badge is for the eye; the region says the same and names the seat.
   assert.match(riichi, /<span class="called[^"]*" aria-hidden="true">Riichi<\/span>/);
