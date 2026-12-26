@@ -25,6 +25,11 @@ Trained AI's networks go on from mortal_298k.pth by VoidShine
 trained them further since September 2026. They come under the same
 licence, AGPL-3.0.
 
+The Matisse and Van Gogh tile pictures were made for this project with ChatGPT.
+They come under the same licence as this program. The Classic ones are
+FluffyStuff's (https://github.com/FluffyStuff/riichi-mahjong-tiles), in the
+public domain.
+
 After the licence follow the notices of the other work inside the game:
   - Mahjong hand search inside Mortal, after mahjong-cpp by nekobean: GPL-3.0
   - Shanten tables inside Mortal, after shanten-number-calculator by tomohxx: LGPL-3.0
