@@ -524,6 +524,17 @@ test("the guide brings a refusal, and a settlement's answer, into view: each com
   }
 });
 
+test('the second press of a double tap brings no question up over the advice that the first one brought', () => {
+  const { source, ast } = component('../src/lib/GuidedPlay.svelte'), node = find(ast.instance, node => node.type === 'FunctionDeclaration' && node.id?.name === 'choose');
+  const asked = [], taken = [], state = { analysis: { choices: [] }, analyzedKey: 'now', decisionKey: () => 'now', blocked: false, closed: false, borrowed: [], JSON, repeatedClick,
+    window: { confirm(words) { asked.push(words); return true; } }, step: (event, press, answered) => taken.push([event.choice.label, answered]) };
+  const choose = vm.runInContext(`(${source.slice(node.start, node.end)})`, vm.createContext(state));
+  choose({ label: 'calls a triplet' }, { detail: 2 });
+  assert.deepEqual([asked, taken], [[], []]);
+  choose({ label: 'calls a triplet' }, { detail: 1 });
+  assert.deepEqual([asked, taken], [['Record this physical move: calls a triplet?'], [['calls a triplet', true]]]);
+});
+
 test('a refused correction is said by the guide, and goes with a step, an Undo or another choice', async () => {
   const { source, ast } = component('../src/lib/GuidedPlay.svelte'), at = node => source.slice(node.start, node.end);
   const written = name => at(find(ast.instance, node => node.type === 'FunctionDeclaration' && node.id?.name === name));

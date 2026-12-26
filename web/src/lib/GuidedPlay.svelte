@@ -205,7 +205,9 @@
   }
   function choose(choice, press, confirm = true) {
     const source = analysis, key = analyzedKey;
-    if (blocked || !source || key !== decisionKey()) return;
+    // The second press of a double tap on a palette's tile lands on the advice
+    // that the first one brought: it asks nothing.
+    if (blocked || !source || key !== decisionKey() || repeatedClick(press)) return;
     if (confirm && !window.confirm(`Record this physical move: ${choice.label}?`)) return;
     if (closed || blocked || source !== analysis || key !== decisionKey()) return;
     step({ type: 'choice', choice, choices: JSON.parse(JSON.stringify([...source.choices, ...borrowed])) }, press, confirm);
