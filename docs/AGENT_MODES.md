@@ -345,7 +345,9 @@ recorded, or, for a pon made an added kan in a panel, its player's next discard.
 **Undo edit / move** reverses tile edits, recorded moves, selectors, checkboxes,
 and numeric fields. Consecutive typing in one focused numeric field forms one
 undo step; changing fields or leaving the field ends that step. Clear table is
-undoable for a readable draft. Undo history is window-local; the latest draft
+undoable for a readable draft. A recorded pass that let no win go changes nothing
+on the table: Undo takes back the line that says it, and the next one the discard
+it answered. Undo history is window-local; the latest draft
 is persisted separately from normal Play. Conflicting edits in another window
 pause this editor and offer **Reload saved table**; an agent picked there does
 not. Unreadable saves are preserved until explicitly cleared. Storage warnings

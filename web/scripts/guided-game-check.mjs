@@ -634,6 +634,23 @@ try {
     assert.equal((await saved(page)).state.draft.ura.join(), '6z');
     assert.deepEqual(page.problems, []);
   });
+  await check('under Correct a tile the palette stays where it was pressed as another seat\u2019s discard is corrected, whoever advises', async context => {
+    const page = await open(context); await club(page); await setup(page);
+    await tile(page, '9m'); await stage(page, 'responses'); await nobodyCalled(page);
+    await page.waitForFunction(() => document.querySelector('.guided-play .correct'));
+    await page.evaluate(() => { for (const el of document.querySelectorAll('.remembered, .correct, .correct .tile-entry details')) el.open = true; });
+    await page.select('[aria-label="Where the tile to correct is"]', '0');
+    const top = () => page.$eval('.correct .palette', el => el.getBoundingClientRect().top + scrollY), riichi = () => page.$eval('.correct > button', el => [el.textContent, el.disabled]);
+    const before = await top();
+    assert.deepEqual(await riichi(), ['Riichi was declared with it', true]);
+    await page.select('[aria-label="Which tile to correct"]', '0');
+    assert.deepEqual(await riichi(), ['Riichi was declared with it', false]);
+    assert.equal(await top(), before, 'as the discard is chosen');
+    await page.click('.correct .palette button[data-tile="8m"]');
+    await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).game.state.position.players[0].discards[0].tile === '8m', {}, GUIDED_KEY);
+    assert.equal(await top(), before, 'and as it is corrected');
+    assert.deepEqual(page.problems, []);
+  });
   await check('on a small phone the settled points are whole, with the bets of a riichi in a column of their own, and the form\u2019s tick boxes keep their size', async context => {
     for (const riichi of [false, true]) {
       const page = await open(context, 320);
