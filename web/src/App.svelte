@@ -26,7 +26,7 @@
   import { policyRuntime, reportRuntime } from './lib/gpu-batches.js';
   import { watchModelAvailability } from './lib/model-availability.js';
   import { MatchSession, readSettings, writeSettings } from './lib/session.js';
-  import { HELD_ELSEWHERE, MEANWHILE_AFTER_MS, RELOAD_TO_CONTINUE, RESULT_SHEET, acceptsHandKey, handKeyActs, heldPress, digitOf, endsGame, land, letterOf, moveHandFocus, networkQuestion, openHands, overtaken, pressedByKeyboard, repeatedClick, showMarked, startupWords,
+  import { HELD_ELSEWHERE, MEANWHILE_AFTER_MS, RELOAD_TO_CONTINUE, RESULT_SHEET, acceptsHandKey, handKeyActs, heldPress, digitOf, endsGame, focusReload, land, letterOf, moveHandFocus, networkQuestion, openHands, overtaken, pressedByKeyboard, repeatedClick, showMarked, startupWords,
     updateQuestion, waitIsDownload, waitingNote } from './lib/ui.js';
   import { MatchStore, PLAYING_ELSEWHERE } from './lib/save-store.js';
   import { leftUnsaved } from './lib/physical-store.js';
@@ -292,6 +292,10 @@
   // keeps that tile's gap, its tiles a pixel narrower and the buttons that
   // much higher; and the slide's delay is not shortened, so until it ends
   // the buttons sit 4 pixels low.
+  // The offer of Club, while a first visit downloads the network, is all the
+  // player can press then, and lay under the edge of a laptop's low window.
+  // It can wait, as a call cannot: only a player who has the hand on the
+  // screen is brought to it, not one who reads the tile guide.
   // A tablet turned meanwhile lays the table out anew, so it is done again as
   // the screen turns, a frame later: Safari moves the page itself as it turns.
   let turns = $state(0);
@@ -302,13 +306,16 @@
   });
   $effect(() => {
     void turns;
-    if (mode !== 'play' || !callChoices.length || !callElement) return;
+    const asked = callChoices.length > 0;
+    if (mode !== 'play' || !(asked || offerMeanwhile) || !callElement) return;
     const section = callElement, hand = handElement;
     let live = true;
     const bringIntoView = () => {
       if (!live) return;
-      const buttons = [...section.querySelectorAll('.call-options button')];
+      const buttons = [...section.querySelectorAll('.call-options button, [data-club-meanwhile]')];
       if (!buttons.length) return;
+      const held = hand?.getBoundingClientRect();
+      if (!asked && !(held && held.top >= 0 && held.bottom <= window.innerHeight)) return;
       const boxes = buttons.map(button => button.getBoundingClientRect());
       const room = parseFloat(getComputedStyle(buttons[0]).scrollMarginBottom) || 0;
       const top = Math.min(...boxes.map(box => box.top)), bottom = Math.max(...boxes.map(box => box.bottom));
@@ -318,8 +325,8 @@
         buttons[boxes.findIndex(box => box.bottom === bottom)].scrollIntoView({ block: 'end', behavior });
         return;
       }
-      if (!sideways) return;
-      const lift = Math.min(roof() - (hand?.getBoundingClientRect().top ?? roof()), window.innerHeight - bottom);
+      if (!sideways || !asked) return;
+      const lift = Math.min(roof() - (held?.top ?? roof()), window.innerHeight - bottom);
       if (lift > 0) window.scrollBy({ top: -lift, behavior });
     };
     const easing = [
@@ -383,6 +390,8 @@
   }
 
   function stopForConflict(message) {
+    // A finished hand's or game's button hands focus to the line beside it.
+    if (view?.phase !== 'over') void focusReload(tick, () => reloadButton);
     saveConflict = message;
     session?.dispose();
     session = null;

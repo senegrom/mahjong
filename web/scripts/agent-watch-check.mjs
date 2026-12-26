@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { atRest, browserChecks, launchChrome, openPanel, underRing } from './browser-harness.mjs';
+import { atRest, browserChecks, launchChrome, openPanel, ownPress, underRing } from './browser-harness.mjs';
 import init, { Game } from '../src/wasm/riichi.js';
 import { WatchSession } from '../src/lib/watch-session.js';
 import { SETTINGS_KEY } from '../src/lib/session.js';
@@ -202,12 +202,15 @@ try {
       assert.equal(await page.$eval('.weight-row.best .choice-action', button => button.getAttribute('aria-label')),
         `Play: ${watch.analysis.choice.label}, agent choice`);
       const before = await page.$eval('.followed', el => el.textContent);
-      let question;
-      page.once('dialog', async dialog => { question = dialog.message(); await dialog.dismiss(); });
-      await page.click(selector);
-      assert.match(question, /Play/);
-      assert.ok(question.includes(alternative.label));
+      // A double click asks once: on the result's Next hand its second press
+      // lands on the next hand's choices.
+      const questions = [], refuse = dialog => { questions.push(dialog.message()); void dialog.dismiss(); };
+      page.on('dialog', refuse);
+      await page.click(selector, { count: 2 });
+      assert.deepEqual(questions, [`Play "${alternative.label}" for the followed agent?`]);
       assert.equal(await page.$eval('.followed', el => el.textContent), before);
+      page.off('dialog', refuse);
+      await ownPress();
       page.once('dialog', dialog => dialog.accept());
       await page.click(selector);
       await watch.choose(alternative, watch.analysis);
@@ -232,6 +235,7 @@ try {
       const before = await page.$eval('.followed', el => el.textContent);
       await page.click(ringed);
       assert.equal(await page.$eval('.followed', el => el.textContent), before, 'refused, nothing is played');
+      await ownPress();
       await page.click(ringed);
       await watch.choose(choice, watch.analysis);
       await caughtUp(page, watch);

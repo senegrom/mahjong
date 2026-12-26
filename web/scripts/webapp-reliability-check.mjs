@@ -251,8 +251,10 @@ try {
     // The window behind changes it, and the one in front is looked at.
     const other = await open(context, { mode: 'physical', fixture: emptyPosition() }), mine = await open(context, { mode: 'physical', fixture: emptyPosition() });
     await mine.page.$eval('.physical-seat:first-child .seat-content > .tile-entry details', details => { details.open = true; });
+    await mine.page.focus('.physical-editor input[type=number]');
     await other.page.select('[aria-label="Analyse seat"]', '1');
     await mine.page.waitForSelector('.physical-editor:disabled');
+    await mine.page.waitForFunction(() => document.activeElement?.textContent === 'Reload saved table', { timeout: 5000 });
     // Fields, menus and buttons alike, a palette's own among them; the tick
     // boxes are paled by the browser itself, and once is enough.
     const drawn = await mine.page.evaluate(() => {

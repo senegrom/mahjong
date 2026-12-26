@@ -8,7 +8,7 @@
   import { sameMove } from './action-weights.js';
   import { PhysicalStore } from './physical-store.js';
   import { TILE_TYPES, WINDS, tileWords } from './tiles.js';
-  import { heldPress, land, partedNote, points, pressedByKeyboard, repeatedClick, waitingNote, wheelMovesPage } from './ui.js';
+  import { focusReload, heldPress, land, partedNote, points, pressedByKeyboard, repeatedClick, waitingNote, wheelMovesPage } from './ui.js';
   import TileEntry from './TileEntry.svelte';
   import Tile from './Tile.svelte';
   import AgentWeights from './AgentWeights.svelte';
@@ -61,6 +61,7 @@
     onWarning: message => { if (!closed) { saveWarning = message; onwarning?.(message); } },
     onConflict: message => {
       if (closed) return;
+      void focusReload(tick, () => reloadButton);
       saveConflict = message; adviser.cancel(); busy = false; analysis = null;
     },
   });
@@ -79,7 +80,7 @@
   }
   // Reload saved table goes with the line it stands in: focus goes on to the
   // screen's heading, which the page moves to for a keyboard's press alone.
-  let heading = $state(null);
+  let heading = $state(null), reloadButton = $state(null);
   async function reload(press) {
     await load();
     await tick();
@@ -282,7 +283,7 @@
 <section class="physical-play" use:wheelMovesPage use:pressedOnce use:notePresses aria-label="Physical agent play">
   <div class="physical-heading"><h2 tabindex="-1" bind:this={heading}>Physical agent play</h2><button onclick={undo} disabled={!loaded || Boolean(saveConflict) || unreadable} aria-disabled={!history.length}>Undo edit / move</button><button onclick={clearTable} disabled={!loaded || Boolean(saveConflict)}>Clear table</button></div>
   {#if !loaded}<p role="status">Loading the saved physical table…</p>{/if}
-  {#if saveConflict}<p role="alert">{saveConflict} <button onclick={reload}>Reload saved table</button></p>{/if}
+  {#if saveConflict}<p role="alert">{saveConflict} <button bind:this={reloadButton} onclick={reload}>Reload saved table</button></p>{/if}
   {#if unreadable}<p role="alert">The saved physical table could not be read. It has been preserved. Use Clear table to start a new draft.</p>{/if}
   {#if saveWarning}<p role="status">{saveWarning}</p>{/if}
   <fieldset class="physical-editor" disabled={!loaded || Boolean(saveConflict) || unreadable}>

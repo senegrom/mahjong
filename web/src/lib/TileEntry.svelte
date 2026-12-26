@@ -152,6 +152,9 @@
   }
   .notation { display: flex; gap: 8px; margin-top: 8px; }
   input { min-width: 0; flex: 1; }
+  /* The example is the field's only words, and in the browser's own grey it
+     was 3.1 to 1 on the field. */
+  input::placeholder { color: inherit; opacity: .75; }
   input, button { min-height: 44px; color: inherit; background: #0004; border: 1px solid #ffffff55; border-radius: 8px; padding: 6px 10px; font: inherit; box-sizing: border-box; }
   :is(input, button):disabled { opacity: .5; cursor: default; }
   p { color: var(--warning-text); font-size: .8rem; margin: 0; scroll-margin: 8px 0; }

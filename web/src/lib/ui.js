@@ -331,6 +331,16 @@ export function land(heading, scroll, block = 'nearest') {
   if (scroll) heading?.scrollIntoView({ block });
 }
 
+/** Another window has played on, and what had focus here is disabled with the
+ * rest, or gone: focus fell to the page, and the next Tab went on below the
+ * alert that says so. The alert's Reload, which `button` gives once the page is
+ * `drawn`, takes it and comes into view. */
+export async function focusReload(drawn, button) {
+  const held = document.activeElement;
+  await drawn();
+  if (held && held !== document.body && (!held.isConnected || held.matches(':disabled'))) land(button(), true, 'center');
+}
+
 /** What play says wherever a press can do nothing because another window has
  * saved a newer match (App's saveConflict): in the turn's prompt while a hand
  * is played, and beside the result's and the standings' buttons, which

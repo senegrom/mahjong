@@ -68,6 +68,7 @@
   }
 </script>
 
+<div class="said" class:offering={Boolean(onclub)}>
 <p class="visually-hidden" role="status">{announcement}</p>
 <!-- Only the prompt's words are a live region. How far a download has got is
      shown beside them, outside it (waiting). -->
@@ -81,11 +82,10 @@
      thinks. What it does is in its title, to keep the words on the table
      few. -->
 {#if onclub}
-  <div class="meanwhile">
-    <button class="app-control" data-club-meanwhile onclick={onclub}
-      title="Club plays the Trained opponents' seats for this match. The download goes on; a new game goes back to Trained unless it is still under way.">Play Club meanwhile</button>
-  </div>
+  <button class="app-control" data-club-meanwhile onclick={onclub}
+    title="Club plays the Trained opponents' seats for this match. The download goes on; a new game goes back to Trained unless it is still under way.">Play Club meanwhile</button>
 {/if}
+</div>
 {#if callChoices.length}
   <div class="calls">
     {#if offered}
@@ -114,13 +114,17 @@
 <!-- After the choices, which it would push down: Riichi or Tsumo off the screen, where it takes their place. -->
 {#if chosen}
   <div class="confirm-discard" data-moves>
-    <span>Selected: {tileWords(chosen)}</span>
     <button class="app-control primary" onclick={event => press(event, () => { if (selectedTile) discard(selectedTile); })}>Discard {tileWords(chosen)}</button>
     <button class="app-control" onclick={oncancel}>Cancel</button>
   </div>
 {/if}
 
 <style>
+  /* The offer of Club stands beside the words it answers, or under them where
+     the line has no room: on a row of its own it lay under the edge of a
+     laptop's window. */
+  .said { display: contents; }
+  .said.offering { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
   .prompt { margin: 0; font-size: .9rem; }
   /* What a Trained opponent waits for is written for the middle of a line, as
      the other modes say it. */
@@ -141,7 +145,6 @@
   .call-word { display: none; }
   .call-preview { display: inline-flex; align-items: center; gap: 4px; }
   .confirm-discard { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .confirm-discard > span { font-size: .85rem; }
   @media (max-width: 760.98px) {
     .prompt { font-size: .82rem; }
     .call-options { gap: 6px; }

@@ -305,7 +305,9 @@ is still under way, "Another window is playing this match."). Only the result's
 **View table** can, which on a phone puts the sheet aside from over the alert,
 and goes on to its **Reload latest match**. A button there
 that had focus hands it on to that line, which a screen reader then reads,
-rather than letting it fall to the page as the button is disabled. Nothing is
+rather than letting it fall to the page as the button is disabled. While a hand
+is played, and in the physical table and the guided game, the alert's own
+**Reload** takes it and comes into view (`focusReload`). Nothing is
 saved by `pagehide`; successful commands were already saved in their
 transaction. Returning from the back/forward cache reloads the current match.
 Browsers without usable storage/Web Locks may play without shared persistence

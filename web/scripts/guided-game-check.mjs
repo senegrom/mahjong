@@ -269,6 +269,11 @@ try {
     }), [true, true, 'Choose your first 13 tiles']);
     const field = '[aria-label="Your starting hand in tile notation"]';
     const entered = () => page.$$eval('.guide-prompt .entered .tile', tiles => tiles.length);
+    // Its example is in the field's own colour: the browser's grey was 3.1 to 1 there.
+    assert.deepEqual(await page.$eval(field, el => {
+      const own = getComputedStyle(el), example = getComputedStyle(el, '::placeholder');
+      return [example.color === own.color, Number(example.opacity) >= .7];
+    }), [true, true], 'the example can be read');
     await page.type(field, '11111m'); await page.keyboard.press('Enter');
     // Nothing was entered, so the refusal names no entry to undo.
     await page.waitForFunction(() => document.querySelector('.guide-prompt .failure')?.textContent
@@ -583,11 +588,13 @@ try {
     const b = await open(context); await stage(b, 'turn');
     // Chrome may suspend animation-frame work in the background tab. Clicks
     // and waitForFunction must run in the tab a real user has activated.
+    await b.focus('.guide-prompt button:not(:disabled)');
     await a.bringToFront();
     await tile(a, '9m'); await stage(a, 'responses');
     await b.bringToFront();
     await b.waitForFunction(() => document.querySelector('.guided-play [role="alert"]')?.textContent.includes('Another window'));
     assert.equal(await b.$eval('.guided-controls', el => el.disabled), true);
+    await b.waitForFunction(() => document.activeElement?.textContent === 'Reload saved game', { timeout: 5000 });
     await button(b, 'Reload saved game'); await stage(b, 'responses');
     assert.equal((await saved(b)).state.position.players[0].discards[0].tile, '9m');
     assert.deepEqual(b.problems, []);

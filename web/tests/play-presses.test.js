@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import { parse } from 'svelte/compiler';
-import { followsPress, handKeyActs, heldPress, land, onePress, pressedByKeyboard, repeatedClick, showMarked } from '../src/lib/ui.js';
+import { focusReload, followsPress, handKeyActs, heldPress, land, onePress, pressedByKeyboard, repeatedClick, showMarked } from '../src/lib/ui.js';
 
 test('only the second and later presses of a multiple click are let go, never a single press or a key\'s', () => {
   // A click's detail is its count: one for a single press, two for a double
@@ -55,6 +55,20 @@ test('the second press of a double click on a settings section\'s name is let go
   // The name; the tick box that a second press finds; a double click of its own on that box; by keyboard; and the name twice more.
   assert.deepEqual([goes(name, 1), goes(box, 2), goes(box, 1), goes(box, 2), goes(name, 0), goes(box, 0), goes(name, 1), goes(name, 2), goes(name, 1)],
     [true, false, true, true, true, true, true, false, true]);
+});
+
+test('as another window plays on, the alert\'s Reload takes focus from what is disabled or gone with the rest, and from nothing else', async () => {
+  const before = globalThis.document, body = {}, at = [];
+  const reload = { focus: () => at.push('focus'), scrollIntoView: ({ block }) => at.push(block) };
+  const control = (disabled, isConnected = true) => ({ isConnected, matches: selector => selector === ':disabled' && disabled });
+  try {
+    for (const [name, held, takes] of [['a tile', control(true), true], ['a call that has gone', control(false, false), true], ['a menu that still works', control(false), false], ['nothing', body, false], ['no page', null, false]]) {
+      let drawn = false; at.length = 0;
+      globalThis.document = { activeElement: held, body };
+      await focusReload(async () => { drawn = true; }, () => { assert.ok(drawn, 'asked for once the page is drawn'); return reload; });
+      assert.deepEqual(at, takes ? ['focus', 'center'] : [], name);
+    }
+  } finally { globalThis.document = before; }
 });
 
 test('two quick taps that a phone counts as one each are told by their time and place', async () => {

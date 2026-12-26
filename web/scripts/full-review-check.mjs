@@ -301,6 +301,21 @@ try{
   await p.$$eval('.win .yaku-name',(els,i)=>els[i].dispatchEvent(new MouseEvent('mouseleave')),index);
   await p.waitForFunction(()=>!document.querySelector('.yaku-note'));
   assert.equal(await p.$$eval('.win .tile.in-shape',els=>els.length),0);
+  // The winning tile's own ring stays where the tile was: lifted among a yaku's tiles, it has theirs instead.
+  const rings=lit=>p.waitForFunction(lit=>{
+   const ring=document.querySelector('.win .winning');
+   return Boolean(ring.querySelector('.in-shape'))===lit&&(getComputedStyle(ring).boxShadow==='none')===lit;
+  },{timeout:5000},lit);
+  await rings(false);
+  let lifted=0;
+  for(let at=0;at<names.length;at++){
+   await p.$$eval('.win .yaku-name',(els,i)=>els[i].dispatchEvent(new MouseEvent('mouseenter')),at);await p.waitForSelector('.yaku-note');
+   const own=await p.$eval('.win .winning',el=>Boolean(el.querySelector('.in-shape')));
+   await rings(own).catch(()=>assert.fail(`${names[at]}: the winning tile ${own?'left':'lost'} its ring`));lifted+=own;
+   await p.$$eval('.win .yaku-name',(els,i)=>els[i].dispatchEvent(new MouseEvent('mouseleave')),at);await p.waitForFunction(()=>!document.querySelector('.yaku-note'));
+  }
+  assert.ok(lifted>0,`a yaku of these holds the winning tile: ${names}`);
+  await rings(false);
   noErrors(p);
  });
  await check('final standings retain event history, an open review and export controls',async()=>{

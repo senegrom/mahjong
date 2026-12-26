@@ -157,11 +157,13 @@ test('watch alternative confirmation pauses autoplay, cancels safely, and applie
       setAutoplay(value) { this.autoplay = value; calls.push(value); },
       choose(actual, expected) { assert.equal(actual, choice); assert.equal(expected, analysis); calls.push('choose'); },
     };
-    const press = { detail: 0 }, state = { watch: owner, analysis, busy: false, confirm(message) {
+    const press = { detail: 0 }, state = { watch: owner, analysis, busy: false, repeatedClick: event => event?.detail > 1, confirm(message) {
       assert.equal(owner.autoplay, false, 'pause before opening the dialog');
       assert.match(message, /Play "discards the 1 characters"/); return accepted;
     }, toNextButton(event) { assert.equal(event, press); calls.push('focus goes on'); } };
     const handler = vm.runInContext(`(${watch.source.slice(declaration.start, declaration.end)})`, vm.createContext(state));
+    handler(choice, { detail: 2 });
+    assert.deepEqual(calls, [], 'the second press of a double click, which was meant for Next hand, asks nothing');
     handler(choice, press);
     // Its row or tile is disabled as the agents think, so focus goes on; a
     // refused one keeps it.
@@ -180,7 +182,7 @@ test("in Watch a keyboard's focus stays on the button that plays the next choice
   assert.deepEqual([shown('disabled', { busy: true, standings: null }), shown('aria-disabled', { busy: true, standings: null })], [false, true]);
   assert.deepEqual([shown('disabled', { busy: false, standings: [] }), shown('aria-disabled', { busy: false, standings: [] })], [true, false]);
   const focused = [], shownOnScreen = [], steps = [], { land } = await import('../src/lib/ui.js');
-  const state = { tick: async () => {}, pressedByKeyboard: event => event?.detail === 0, land,
+  const state = { tick: async () => {}, pressedByKeyboard: event => event?.detail === 0, repeatedClick: () => false, land,
     nextButton: { focus: options => focused.push(options), scrollIntoView: ({ block }) => shownOnScreen.push(block) },
     onResult: false, watch: { busy: true, async step() { steps.push(state.onResult); return true; } } };
   const context = vm.createContext(state);
@@ -578,7 +580,7 @@ test('a refused correction is said by the guide, and goes with a step, an Undo o
 test('a review of the game that is open stays when another window takes the match on, and once closed goes, with focus on the line that says so', async () => {
   const written = name => { const node = find(app.ast.instance, node => node.type === 'FunctionDeclaration' && node.id?.name === name); return app.source.slice(node.start, node.end); };
   for (const reviewingGame of [true, false]) {
-    const asked = [], state = { saveConflict: '', session: { dispose() {} }, reviewingGame, standings: [{}], customDialog: null,
+    const asked = [], state = { saveConflict: '', session: { dispose() {} }, reviewingGame, standings: [{}], customDialog: null, view: { phase: 'over' }, focusReload() { asked.push('Reload'); },
       dropGameReview() { asked.push('dropped'); }, leaveReviewEntry() {}, tick: async () => {}, RESULT_SHEET: '', matchMedia: () => ({ matches: false }),
       document: { querySelector: selector => { asked.push(selector); return { focus() {}, scrollIntoView() {} }; } } };
     const context = vm.createContext(state), [stop, close] = ['stopForConflict', 'closeGameReview'].map(name => vm.runInContext(`(${written(name)})`, context));
@@ -595,6 +597,8 @@ test('a review of the game that is open stays when another window takes the matc
     Object.assign(state, { reviewingGame: true, session: {}, saveConflict: '', standings: [{}] }); asked.length = 0;
     await close();
     assert.deepEqual(asked, ['.standings [data-review-game]']);
+    // While a hand is played no such line stands there: the alert's Reload takes a focus that is lost.
+    for (const phase of ['act', 'call']) { Object.assign(state, { session: null, view: { phase } }); asked.length = 0; stop('Another window has saved a newer match.'); assert.deepEqual(asked, ['Reload'], phase); }
   }
 });
 
@@ -724,7 +728,7 @@ test('Reload saved table hands focus on to the heading of the screen, which the 
   await reload({ detail: 0 }); await reload({ detail: 1 });
   assert.deepEqual(done, ['loaded', ['the heading', true], 'loaded', ['the heading', false]]);
   assert.match(physical.source, /<h2 tabindex="-1" bind:this=\{heading\}>/);
-  assert.match(physical.source, /<button onclick=\{reload\}>Reload saved table<\/button>/);
+  assert.match(physical.source, /<button bind:this=\{reloadButton\} onclick=\{reload\}>Reload saved table<\/button>/);
 });
 
 /** The page's own effect that restores the saved match as Play is first
