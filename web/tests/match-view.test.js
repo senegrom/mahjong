@@ -353,11 +353,11 @@ test('a format-6 save taken while the player\'s quad could be robbed still resto
   assert.equal(restores(kept, old).format, 7);
   // Every tile is still compared: a different hand is refused, and so is the
   // old view in a format-7 save, which shows no tile held apart there.
-  assert.throws(() => restores(now, held(now, '1p', ['2m', '3m', '4m', '5m', '6m', '7m', '7s', '8s', '9s', '9p'])), /does not match/);
-  assert.throws(() => restores(now, held(now, '1p'), 7), /does not match/);
+  assert.throws(() => restores(now, held(now, '1p', ['2m', '3m', '4m', '5m', '6m', '7m', '7s', '8s', '9s', '9p'])), /saved by another version of the game/);
+  assert.throws(() => restores(now, held(now, '1p'), 7), /saved by another version of the game/);
   // In the middle of a turn the tile held apart is the drawn tile, as before.
   const acting = declared({ phase: 'act', pending_discard: null, pending_from: null });
-  assert.throws(() => restores(acting, held(acting, '1p')), /does not match/);
+  assert.throws(() => restores(acting, held(acting, '1p')), /saved by another version of the game/);
 });
 
 test('a format-6 save of a robbed quad\'s result still restores, without the numbers or words format 7 added', () => {
@@ -366,8 +366,8 @@ test('a format-6 save of a robbed quad\'s result still restores, without the num
   // The sentence and every other part of the win are still compared.
   const other = held(robbed("South wins on East's discard", false), '1p');
   other.outcome.wins[0].payment = '2000 from the discarder';
-  assert.throws(() => restores(now, other), /does not match/);
-  assert.throws(() => restores(now, held(robbed("West wins on East's discard", false), '1p')), /does not match/);
+  assert.throws(() => restores(now, other), /saved by another version of the game/);
+  assert.throws(() => restores(now, held(robbed("West wins on East's discard", false), '1p')), /saved by another version of the game/);
 });
 
 // Real saves the page wrote in format 6, at 4374bc0: a non-dealer's mangan by
@@ -422,7 +422,7 @@ test('real format-6 saves restore and show what format 7 adds: the value, no fif
     } finally { match.dispose(); }
     // Read as format 7, each result is refused: the rules for older saves are
     // what let it in. The window looks the same in both.
-    if (name !== 'robbing') assert.throws(() => restore({ ...saved, format: 7 }), /does not match/, name);
+    if (name !== 'robbing') assert.throws(() => restore({ ...saved, format: 7 }), /saved by another version of the game/, name);
   }
 });
 

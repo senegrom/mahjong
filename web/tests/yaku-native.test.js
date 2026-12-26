@@ -123,6 +123,6 @@ test('real finished-match replay upgrades pre-attribution saves without changing
     const restored = MatchSession.restore(Game, JSON.stringify(old));
     try { assert.deepEqual(restored.snapshot(), current); } finally { restored.dispose(); }
     state[0].outcome.wins[0].han++;
-    assert.throws(() => MatchSession.restore(Game, JSON.stringify({ ...old, state: JSON.stringify(state) })), /does not match/);
+    assert.throws(() => MatchSession.restore(Game, JSON.stringify({ ...old, state: JSON.stringify(state) })), /saved by another version of the game/);
   } finally { match.dispose(); }
 });

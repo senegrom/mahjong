@@ -278,6 +278,13 @@ try{
   const heights=await p.$$eval('.win .yaku-name',els=>els.map(el=>el.getBoundingClientRect().height));
   assert.ok(heights.length>0&&heights.every(height=>height>=24),`a yaku's name is 24 pixels high or more: ${heights.join(' ')}`);
   assert.equal(await p.$('.yaku-note'),null,'nothing is explained until it is asked about');
+  // Dora's counts stand level with the yaku beside them, which are higher as controls.
+  const uneven=await p.$$eval('.win .yaku li',els=>{
+   const rows=new Map();
+   for(const el of els){const row=Math.round(el.getBoundingClientRect().top);rows.set(row,[...rows.get(row)??[],el.querySelector('span').getBoundingClientRect().top]);}
+   return [...rows.values()].map(tops=>Math.max(...tops)-Math.min(...tops));
+  });
+  assert.ok(uneven.every(off=>off<1),`every row of yaku is level: ${uneven}`);
   // Hovering the name explains it; a yaku with a shape lifts its own tiles.
   const shaped=await p.evaluate(list=>{
    const rows=[...document.querySelectorAll('.win .yaku-name')];

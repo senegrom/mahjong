@@ -278,7 +278,7 @@ export class MatchSession {
         }
         return JSON.stringify(data);
       };
-      require(comparable(state) === comparable(saved.state), 'The saved match does not match this engine version');
+      require(comparable(state) === comparable(saved.state), 'It was saved by another version of the game');
       return session;
     } catch (error) {
       session.dispose();
