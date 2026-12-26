@@ -267,7 +267,7 @@ shows unticked and cannot be ticked, and the engine takes the first turns as
 broken, as does what Trained AI is shown. A discard added as an earlier one
 unticks it too; it can be ticked again.
 
-**Live wall remaining** is counted from the table: its discards, its sets and
+**Tiles left (live wall)** is counted from the table: its discards, its sets and
 kans, and the turn under way, in whatever order they were entered. Type a count
 and it stands, as for a table joined in mid-hand without every discard: only
 the moves recorded after it then change it, an unknown hand's draw with its
