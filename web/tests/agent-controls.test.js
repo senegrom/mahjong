@@ -709,16 +709,19 @@ test('the ways on beside a failure in Watch give a keyboard\'s focus to the next
   assert.match(watch.source, /onclick=\{press => goOn\(press, retry\)\}>Retry agent</);
 });
 
-test('where an opponent fails after a move by keyboard in Play, focus goes to the first way on, and is taken from nobody', async () => {
+test('where an opponent fails after a move by keyboard in Play, or another window has the match, focus goes to the first way on, and is taken from nobody', async () => {
   const node = find(app.ast.instance, node => node.type === 'FunctionDeclaration' && node.id?.name === 'choose'), body = {}, tile = {}, elsewhere = {};
-  // How the move was made, whether the opponent fails, and where focus is as it does: the pressed tile's goes to the page with the tile.
-  for (const [byKeyboard, fails, after, focused] of [[true, true, body, 'the first way on'], [false, true, body, body], [true, true, elsewhere, elsewhere], [true, false, body, 'the hand']]) {
-    const document = { body, activeElement: tile, querySelector: selector => (selector === '.recovery-actions button' ? { focus() { document.activeElement = 'the first way on'; } } : null) };
-    const state = { document, busy: false, view: { phase: 'act' }, $state: { snapshot: view => view }, callElement: null, picked: 0, selected: 0, beaten: '', tick: async () => {}, failure: '', recovery: false, saveConflict: '',
+  // How the move was made, what stops it, and where focus is as it does: the pressed tile's goes to the page with the tile.
+  for (const [byKeyboard, stops, after, focused] of [[true, 'failure', body, 'the first way on'], [false, 'failure', body, body], [true, 'failure', elsewhere, elsewhere], [true, '', body, 'the hand'],
+    [true, 'window', body, 'Reload'], [false, 'window', body, body], [true, 'window', elsewhere, elsewhere]]) {
+    const document = { body, activeElement: tile, querySelector: selector => (stops === 'failure' && selector === '.recovery-actions button' ? { focus() { document.activeElement = 'the first way on'; } } : null) };
+    const state = { document, busy: false, view: { phase: 'act' }, $state: { snapshot: view => view }, callElement: null, picked: 0, selected: 0, beaten: '', tick: async () => {}, failure: '', recovery: false, saveConflict: '', reloadButton: null,
       overtaken: () => '', shortcuts: true, touch: false, handElement: { contains: element => element === tile, focus() { document.activeElement = 'the hand'; } } };
-    state.session = { closed: false, async choose() { document.activeElement = after; if (fails) Object.assign(state, { failure: 'The network could not be read', recovery: true }); } };
+    state.session = { closed: false, async choose() { document.activeElement = after; if (stops === 'failure') Object.assign(state, { failure: 'The network could not be read', recovery: true });
+      // The page lets go of the match as another window has it (stopForConflict).
+      if (stops === 'window') Object.assign(state, { saveConflict: 'Another window is playing', session: null, reloadButton: { focus() { document.activeElement = 'Reload'; } } }); } };
     await vm.runInContext(`(${app.source.slice(node.start, node.end)})`, vm.createContext(state))({ kind: 'discard', tile: '1m' }, byKeyboard);
-    assert.equal(document.activeElement, focused, `${byKeyboard ? 'by keyboard' : 'by finger'}, ${fails ? 'failed' : 'answered'}`);
+    assert.equal(document.activeElement, focused, `${byKeyboard ? 'by keyboard' : 'by finger'}, ${stops || 'answered'}`);
   }
 });
 

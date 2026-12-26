@@ -756,13 +756,15 @@
     beaten = '';
     await owner.choose(choice);
     await tick();
-    if (session !== owner || owner.closed || saveConflict) return;
-    // An opponent has failed: the ways on stand above the hand, and Tab would
-    // go on below it from the tile that is gone.
-    if (failure) {
-      if (held && byKeyboard && recovery && (!document.activeElement || document.activeElement === document.body)) document.querySelector('.recovery-actions button')?.focus();
+    // An opponent has failed, or another window has the match: the ways on
+    // stand above the hand, and Tab would go on below it from the tile that is
+    // gone.
+    if (failure || saveConflict) {
+      const lost = !document.activeElement || document.activeElement === document.body;
+      if (held && byKeyboard && lost) (document.querySelector('.recovery-actions button') ?? reloadButton)?.focus();
       return;
     }
+    if (session !== owner || owner.closed) return;
     if (['chii', 'pon', 'kan'].includes(choice.kind)) beaten = overtaken(before, view);
     if (!held || busy || view.phase === 'over') return;
     if ((!shortcuts || touch) && !byKeyboard) return;
@@ -783,12 +785,17 @@
   // the hand would wait on, so the page moves by as much: the tile stays under
   // the finger, and the choices where they were. As the selection goes, and
   // the row with it, the page moves back: a row further down at every turn, it
-  // took the hand under the bar of a phone held sideways.
-  let lent = 0;
+  // took the hand under the bar of a phone held sideways. A page that ends
+  // on the screen, as on a tall phone, has no room to move: its foot is given
+  // what it lacks, for as long as the tile is selected, by an element of its
+  // own, which is as high at once as it comes: with reduced motion a change of
+  // style eases for a moment (app.css), and there was no room yet.
+  let lent = 0, room = $state(0);
   $effect.pre(() => {
-    if (selected !== null || !lent) return;
+    if (selected !== null || !(lent || room)) return;
     window.scrollBy({ top: -lent, behavior: 'instant' });
     lent = 0;
+    room = 0;
   });
   async function selectTile(tile, index, event) {
     if (!canDiscard(tile) || (!confirmDiscards && repeatedClick(event))) return;
@@ -799,6 +806,13 @@
     await tick();
     const moved = handElement ? handElement.getBoundingClientRect().top - top : 0, from = window.scrollY;
     if (moved) window.scrollBy({ top: moved, behavior: 'instant' });
+    const short = moved - (window.scrollY - from);
+    if (short >= 1) {
+      const foot = handElement.closest('main').getBoundingClientRect().bottom;
+      room = Math.ceil(window.innerHeight - foot + short);
+      await tick();
+      window.scrollBy({ top: short, behavior: 'instant' });
+    }
     lent += window.scrollY - from;
   }
 
@@ -1339,6 +1353,7 @@
 
   {/if}
 </main>
+{#if room}<div style:height={`${room}px`}></div>{/if}
 
 <style>
   .match-view { display: contents; }
