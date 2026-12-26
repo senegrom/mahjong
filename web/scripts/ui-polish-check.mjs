@@ -645,6 +645,8 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
   // Waited for: under reduced motion a change of style is in effect a frame late.
   const marked=on=>p.waitForFunction(on=>(getComputedStyle(document.querySelector('.game-modes [aria-pressed=true]')).outlineOffset==='-3px')===on,{timeout:5000},on).then(()=>true,()=>false);
   assert.ok(await marked(true),'the mode in use is outlined');
+  // The browser's own arrow takes its room itself, or the menu cuts the network's version short.
+  assert.deepEqual(await p.$eval('.opponents select',el=>[getComputedStyle(el).appearance,getComputedStyle(el).paddingRight]),['auto','6px']);
   assert.deepEqual(await p.$$eval('.game-modes button',els=>els.map(el=>`${el.getAttribute('aria-pressed')} ${getComputedStyle(el).outlineStyle}`)),['true solid','false none','false none','false none']);
   // The keyboard's own ring takes the mark's place where focus is.
   await p.keyboard.press('Tab');await p.focus('.game-modes button');
