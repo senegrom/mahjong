@@ -111,11 +111,11 @@
   // A section's name leaves the pointer as the section opens: its neighbour's
   // comes to stand there. The second press of a double click is let go,
   // whatever it lands on.
-  function foldsOnce(node) {
+  function foldsOnce(node: HTMLElement) {
     let folded = false;
-    const pressed = event => {
+    const pressed = (event: MouseEvent) => {
       const again = folded && repeatedClick(event);
-      folded = !again && Boolean(event.target.closest?.('summary'));
+      folded = !again && event.target instanceof Element && Boolean(event.target.closest('summary'));
       if (again) { event.preventDefault(); event.stopPropagation(); }
     };
     node.addEventListener('click', pressed, true);

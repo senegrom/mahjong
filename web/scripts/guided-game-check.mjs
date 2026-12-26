@@ -208,6 +208,7 @@ try {
     const selector = '.weight-row:not(.best) .choice-action';
     page.once('dialog', dialog => dialog.dismiss()); await page.click(selector);
     assert.deepEqual((await saved(page)).state, game.state);
+    await ownPress();
     page.once('dialog', dialog => dialog.accept()); await page.click(selector);
     await stage(page, 'responses');
     await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).game.state.stage === 'responses', {}, GUIDED_KEY);

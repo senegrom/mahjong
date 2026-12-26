@@ -372,7 +372,7 @@ try {
   // tile is left.
   await check('watch says what it waits for, the round, the tile a call answers, furiten and a wait with none left, as Play says them', async () => {
     const watch = new WatchSession(Game, 189, ['club', 'club', 'club', 'club'], { evaluate: builtin });
-    const names = { east: 'East', south: 'South', west: 'West', north: 'North' }, met = { offered: 0, furiten: 0, none: 0, bet: 0 };
+    const names = { east: 'East', south: 'South', west: 'West', north: 'North' }, met = { offered: 0, furiten: 0, none: 0, bet: 0, complete: 0 };
     try {
       await watch.prepare();
       const page = await open(189);
@@ -393,10 +393,11 @@ try {
         assert.equal((await words('.hand-hints')).join().includes('Furiten · no ron'), furiten, where);
         assert.doesNotMatch((await words('.hand-hints')).join(), /self-draw wins only/);
         const advised = view.phase === 'act' ? analyzeDiscards(watch.match.engine, watch.analysis.choices).get(watch.analysis.choice.tile) : null;
-        const left = advised?.waits_left ?? waitsLeft(view, unseenTileCounts(view));
+        // A hand that has won, or can, waits for nothing.
+        const complete = !advised && view.shanten < 0, left = complete ? [] : advised?.waits_left ?? waitsLeft(view, unseenTileCounts(view));
         const shown = await page.$$eval('.hand-hints .wait [role="img"]:last-child', els => els.map(el => [Number(el.textContent), el.classList.contains('none')]));
         assert.deepEqual(shown, left.map(count => [count, count === 0]), where);
-        for (const [kind, seen] of Object.entries({ offered, furiten, none: left.includes(0), bet: bets === 1 })) met[kind] += seen;
+        for (const [kind, seen] of Object.entries({ offered, furiten, none: left.includes(0), bet: bets === 1, complete })) met[kind] += seen;
         if (over) break;
         await page.click(NEXT);
         await watch.step();

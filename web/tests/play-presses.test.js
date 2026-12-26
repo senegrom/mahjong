@@ -43,13 +43,14 @@ test('the modes, the result with its chip, and the standings let go of the secon
 
 test('the second press of a double click on a settings section\'s name is let go, whatever stands there by then, and no other', async () => {
   const source = await readFile(new URL('../src/lib/app/AppSettings.svelte', import.meta.url), 'utf8');
-  const [written] = /function foldsOnce\(node\) \{[^]*?\n  \}/.exec(source);
+  const [written] = /function foldsOnce\([^)]*\) \{[^]*?\n {2}\}/.exec(source);
   assert.match(source, /<div id="game-preferences"[^>]* use:foldsOnce/);
-  const listeners = [], foldsOnce = vm.runInNewContext(`(${written})`, { repeatedClick });
+  class Element { constructor(isName) { this.isName = isName; } closest(selector) { return selector === 'summary' && this.isName ? this : null; } }
+  const listeners = [], foldsOnce = vm.runInNewContext(`(${written.replace(/: (?:HTMLElement|MouseEvent)/g, '')})`, { repeatedClick, Element });
   foldsOnce({ addEventListener: (type, listener, capture) => listeners.push([type, listener, capture]) });
   const [[type, pressed, capture]] = listeners;
   assert.deepEqual([type, capture], ['click', true]);
-  const name = { closest: selector => (selector === 'summary' ? name : null) }, box = { closest: () => null };
+  const name = new Element(true), box = new Element(false);
   const goes = (target, detail) => { let through = true; pressed({ target, detail, preventDefault() { through = false; }, stopPropagation() {} }); return through; };
   // The name; the tick box that a second press finds; a double click of its own on that box; by keyboard; and the name twice more.
   assert.deepEqual([goes(name, 1), goes(box, 2), goes(box, 1), goes(box, 2), goes(name, 0), goes(box, 0), goes(name, 1), goes(name, 2), goes(name, 1)],
