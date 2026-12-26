@@ -787,7 +787,9 @@
   // the row with it, the page moves back: a row further down at every turn, it
   // took the hand under the bar of a phone held sideways. A page that ends
   // on the screen, as on a tall phone, has no room to move: its foot is given
-  // what it lacks, for as long as the tile is selected.
+  // what it lacks, for as long as the tile is selected, by an element of its
+  // own, which is as high at once as it comes: with reduced motion a change of
+  // style eases for a moment (app.css), and there was no room yet.
   let lent = 0, room = $state(0);
   $effect.pre(() => {
     if (selected !== null || !(lent || room)) return;
@@ -1221,7 +1223,7 @@
 <!-- A browser may translate the guide alone (AppSettings): it puts nodes of
      its own in the words' place, which then never change, and a button that
      calls chii went on reading Pass. The page then has the reader's language. -->
-<main translate="no" lang="en" class:chip={resultChip} style:margin-bottom={room ? `${room}px` : null}>
+<main translate="no" lang="en" class:chip={resultChip}>
   <AppSettings bind:mode bind:settingsOpen bind:hints bind:confirmDiscards bind:shortcuts bind:reviewHideMove bind:reviewHideTiles
     {tileFace} {pendingTileFace} {faceWarning} onfacechange={changeTileFace}
     network={network.version} runtime={trainedRuntime} onnetworkchange={changeNetwork}
@@ -1351,6 +1353,7 @@
 
   {/if}
 </main>
+{#if room}<div style:height={`${room}px`}></div>{/if}
 
 <style>
   .match-view { display: contents; }
