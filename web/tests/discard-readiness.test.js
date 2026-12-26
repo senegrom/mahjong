@@ -184,7 +184,7 @@ test('the furiten mark is of the hand on the screen, after a quad that changed i
       assert.deepEqual([m.view.furiten, isFuriten(m.view)], [after, after], 'and is right again once the tile is thrown');
     } finally { m.dispose(); }
   }
-  // Everywhere else the mark is the engine's own: after a claim too, where the view holds no waits.
+  // Everywhere else the mark is the engine's own, but with a tile to throw after a call: the flag is of the hand before it.
   const met = { turns: 0, furiten: 0, claimed: 0 };
   for (let seed = 1; seed <= 12; seed++) {
     const m = make(seed);
@@ -192,8 +192,9 @@ test('the furiten mark is of the hand on the screen, after a quad that changed i
       for (let step = 0; step < 400 && !m.over; step++) {
         const view = m.view, choices = m.choices, me = view.seats[0];
         if (view.phase === 'over') { m.apply({ type: 'next' }); m.advance(false); continue; }
-        assert.equal(isFuriten(view), view.furiten, `seed ${seed}, step ${step}`);
-        met.turns++; met.furiten += Number(view.furiten); met.claimed += Number(view.phase === 'act' && !me.drawn && view.furiten);
+        const claimed = view.phase === 'act' && !me.drawn;
+        assert.equal(isFuriten(view), view.furiten && !claimed, `seed ${seed}, step ${step}`);
+        met.turns++; met.furiten += Number(view.furiten); met.claimed += Number(claimed && view.furiten);
         const choice = choices.find(c => ['pon', 'chii', 'riichi'].includes(c.kind)) ?? choices.find(c => c.kind === 'pass')
           ?? choices.filter(c => c.kind === 'discard').map(c => [m.engine.discard_hint(c.tile).shanten, c]).sort((a, b) => a[0] - b[0])[0][1];
         m.apply({ type: 'choose', kind: choice.kind, tile: choice.tile ?? null }); m.advance(false);
