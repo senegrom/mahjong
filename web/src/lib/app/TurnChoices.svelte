@@ -125,6 +125,7 @@
      laptop's window. */
   .said { display: contents; }
   .said.offering { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+  .said button { scroll-margin-bottom: 10px; }
   .prompt { margin: 0; font-size: .9rem; }
   /* What a Trained opponent waits for is written for the middle of a line, as
      the other modes say it. */
