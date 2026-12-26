@@ -167,14 +167,14 @@ test('what the weights are is said in a player\'s words, and the other hands are
 test('over the moves the panel says only what is needed to read and press them, and where the numbers come from is folded at its foot', async t => {
   t.after(() => playNetwork(undefined));
   const beliefs = readBeliefs(new Float32Array(3 * 34).fill(-5), [13, 13, 10]);
-  const plain = markup => markup.replace(/<!--[^]*?-->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   for (const network of NETWORKS) {
     playNetwork(network.version);
     const body = await html('AgentWeights.svelte', { analysis: analysis({ value: -1.25, beliefs }), onchoose() {}, verb: 'Record' });
-    const [over, rest] = body.split('<div class="weight-list'), [shown, folded] = rest.split('<details class="about');
+    const [moves, fold] = ['<div class="weight-list', '<details class="about'].map(tag => body.indexOf(tag)), over = body.slice(0, moves);
+    assert.ok(moves > 0 && fold > moves);
     assert.deepEqual([...over.matchAll(/<p\b[^>]*>([^<]*)<\/p>/g)].map(([, said]) => said), ['Weights are preferences, not win probabilities. Press a move to record it.']);
-    assert.match(plain(shown), /Reading the other hands How many copies of a tile it expects each to hold\./);
-    assert.match(plain(folded), /^[^>]*> About these numbers Trained .* (?:probability|win probability)\. Trained AI learned to read the other hands from the hands themselves, by the discards and calls it can see\.$/);
+    assert.match(body.slice(moves, fold), /<p\b[^>]*>How many copies of a tile it expects each to hold\.<\/p>/);
+    assert.match(text(body.slice(fold)), /^About these numbers\s+Trained .* win probability\.\s+Trained AI learned to read the other hands from the hands themselves, by the discards and calls it can see\.$/);
   }
   // With neither an estimate nor a reading there is nothing to fold.
   assert.doesNotMatch(await html('AgentWeights.svelte', { analysis: analysis({ value: null }), onchoose() {} }), /<details/);
