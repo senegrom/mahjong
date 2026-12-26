@@ -756,13 +756,15 @@
     beaten = '';
     await owner.choose(choice);
     await tick();
-    if (session !== owner || owner.closed || saveConflict) return;
-    // An opponent has failed: the ways on stand above the hand, and Tab would
-    // go on below it from the tile that is gone.
-    if (failure) {
-      if (held && byKeyboard && recovery && (!document.activeElement || document.activeElement === document.body)) document.querySelector('.recovery-actions button')?.focus();
+    // An opponent has failed, or another window has the match: the ways on
+    // stand above the hand, and Tab would go on below it from the tile that is
+    // gone.
+    if (failure || saveConflict) {
+      const lost = !document.activeElement || document.activeElement === document.body;
+      if (held && byKeyboard && lost) (document.querySelector('.recovery-actions button') ?? reloadButton)?.focus();
       return;
     }
+    if (session !== owner || owner.closed) return;
     if (['chii', 'pon', 'kan'].includes(choice.kind)) beaten = overtaken(before, view);
     if (!held || busy || view.phase === 'over') return;
     if ((!shortcuts || touch) && !byKeyboard) return;

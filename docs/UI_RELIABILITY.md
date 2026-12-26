@@ -307,7 +307,8 @@ and goes on to its **Reload latest match**. A button there
 that had focus hands it on to that line, which a screen reader then reads,
 rather than letting it fall to the page as the button is disabled. While a hand
 is played, and in the physical table and the guided game, the alert's own
-**Reload** takes it and comes into view (`focusReload`). Nothing is
+**Reload** takes it and comes into view (`focusReload`), also where a tile
+pressed by keyboard finds that another window has the match. Nothing is
 saved by `pagehide`; successful commands were already saved in their
 transaction. Returning from the back/forward cache reloads the current match.
 Browsers without usable storage/Web Locks may play without shared persistence
