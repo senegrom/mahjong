@@ -598,7 +598,8 @@ test('a review of the game that is open stays when another window takes the matc
     await close();
     assert.deepEqual(asked, ['.standings [data-review-game]']);
     // While a hand is played no such line stands there: the alert's Reload takes a focus that is lost.
-    for (const phase of ['act', 'call']) { Object.assign(state, { session: null, reviewingGame: true, view: { phase } }); asked.length = 0; stop('Another window has saved a newer match.'); assert.deepEqual(asked, ['Reload'], phase); }
+    // The custom table's dialog is closed before that, as it hands focus back to its menu.
+    for (const phase of ['act', 'call']) { Object.assign(state, { session: null, reviewingGame: true, view: { phase }, customDialog: { close() { asked.push('dialog closed'); } } }); asked.length = 0; stop('Another window has saved a newer match.'); assert.deepEqual(asked, ['dialog closed', 'Reload'], phase); }
   }
 });
 

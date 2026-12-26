@@ -68,7 +68,7 @@
   }
 </script>
 
-<div class="said" class:offering={Boolean(onclub)}>
+<div class="said" class:staged={Boolean(offered)}>
 <p class="visually-hidden" role="status">{announcement}</p>
 <!-- Only the prompt's words are a live region. How far a download has got is
      shown beside them, outside it (waiting). -->
@@ -122,9 +122,10 @@
 <style>
   /* The offer of Club stands beside the words it answers, or under them where
      the line has no room: on a row of its own it lay under the edge of a
-     laptop's window. */
-  .said { display: contents; }
-  .said.offering { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+     laptop's window. The line is laid out alike without it: changed as the
+     offer comes, the live words in it would be built anew, which Safari
+     tells a screen reader as new ones. */
+  .said { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
   .said button { scroll-margin-bottom: 10px; }
   .prompt { margin: 0; font-size: .9rem; }
   /* What a Trained opponent waits for is written for the middle of a line, as
@@ -151,6 +152,8 @@
     .call-options { gap: 6px; }
     .call-options button { font-size: .8rem; padding: 6px 10px; }
   }
+  /* The smallest phones hold Discard and Cancel in one row in a wide font too. */
+  @media (max-width: 359.98px) { .confirm-discard button { font-size: .9rem; padding: 6px 10px; } }
   @media (min-width: 640px) and (max-height: 500.98px) and (orientation: landscape) {
     .prompt { font-size: .8rem; }
   }
@@ -209,6 +212,8 @@
     .call-kicker { grid-area: 1 / 2; margin: 0; }
     .call-stage > :global(.tile) { grid-area: 1 / 1 / 3; }
     .call-message { grid-area: 2 / 2; }
+    /* Its line is empty then, and out of the rows, whose gap it would add. */
+    .said.staged { position: absolute; }
     .prompt.staged, .call-message span { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   }
 </style>

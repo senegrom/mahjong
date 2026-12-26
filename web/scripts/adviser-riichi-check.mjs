@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer, normalizePath } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
-import { browserChecks, launchChrome } from './browser-harness.mjs';
+import { browserChecks, launchChrome, ownPress } from './browser-harness.mjs';
 import init, { Game } from '../src/wasm/riichi.js';
 import { riichiPosition, RIICHI_SEED } from '../tests/fixtures/riichi-position.js';
 import { MANIFEST } from '../src/lib/model-manifest.js';
@@ -83,6 +83,7 @@ try {
       assert.equal(await page.evaluate(() => window.riichiCalls), plan.length, 'cancel does not ask again');
       await page.screenshot({ path: resolve(root, `test-results/adviser-riichi-${width}.png`), fullPage: true });
       match.apply({ type: 'choose', kind: alternative.kind, tile: alternative.tile }); match.advance(false);
+      await ownPress();
       page.once('dialog', dialog => dialog.accept()); await page.click(selector);
       await page.waitForFunction(expected => JSON.stringify([...document.querySelectorAll('.agent-watch .log-line')]
         .map(line => line.textContent)) === JSON.stringify(expected), {}, match.events);

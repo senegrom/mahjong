@@ -400,7 +400,7 @@
      their own it broke in two as Trained AI was saved, and the hand moved down
      44 pixels (OfflineStatus the same). */
   @media (max-width: 799.98px) {
-    .preferences { column-gap: 16px; }
+    .preferences { column-gap: 12px; }
     .options, .network-choice, .guide, .game-export { font-size: .8rem; }
   }
   @media (max-width: 760.98px) {

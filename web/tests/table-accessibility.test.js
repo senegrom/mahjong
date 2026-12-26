@@ -247,8 +247,8 @@ test("the turn's prompt says its sentence alone, in a live region, and the hand'
   const offered = await choices({ ...waiting, loadNote: 'downloading the trained network (59 MB) 37%', onclub() {} });
   assert.match(offered, /<button class="app-control[^"]*" data-club-meanwhile[^>]*title="Club plays the Trained opponents' seats for this match\. [^"]*"[^>]*>Play Club meanwhile<\/button>/);
   assert.ok(offered.indexOf('id="hand-help"') < offered.indexOf('data-club-meanwhile'), 'after the prompt');
-  // In one line with it, where there is room; without the offer the prompt stands as it always did.
-  assert.deepEqual([offered, download].map(markup => /<div class="said[^"]*\boffering\b/.test(markup)), [true, false]);
+  // In one line with it, where there is room, and that line is the same without the offer: its live words are not built anew.
+  assert.deepEqual([...new Set([offered, download].map(markup => /<div class="(said[^"]*)">/.exec(markup)[1]))].length, 1);
 });
 
 test("the custom table says in one line that opponents keep their type, and what each type plays in its option's title", async () => {

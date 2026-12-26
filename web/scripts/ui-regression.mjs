@@ -378,7 +378,7 @@ try {
       const page=await open(saved,{confirm:true}),match=MatchSession.restore(Game,JSON.stringify(saved));
       try {
         // Every text the line gets, as it gets it.
-        await page.evaluate(()=>{const line=document.querySelector('.controls > [role=status]');window.heard=[];
+        await page.evaluate(()=>{const line=document.querySelector('.controls [role=status]');window.heard=[];
           new MutationObserver(()=>{const text=line.textContent.trim();if(text) window.heard.push(text);}).observe(line,{childList:true,characterData:true,subtree:true});});
         const heard=()=>page.evaluate(()=>window.heard.splice(0));
         const {hand:held,drawn}=match.view.seats[0],hand=[...held,drawn],index=call?hand.indexOf('7p'):0,before=match.events.length;

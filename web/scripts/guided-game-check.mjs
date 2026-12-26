@@ -661,8 +661,12 @@ try {
       await name.hover(); await page.waitForSelector('.guided-result .yaku-note');
       assert.equal(await place(), rest, 'Next hand stays where it was');
     }
+    // Under a finger a yaku's name is as high as on Play's result.
+    await page.setViewport({ width: 390, height: 900, deviceScaleFactor: 1, hasTouch: true });
     await page.reload({ waitUntil: 'networkidle0' }); await stage(page, 'over');
     await page.waitForSelector('.guided-controls:not(:disabled)');
+    const names = await page.$$eval('.guided-result .yaku-name', all => all.map(el => el.getBoundingClientRect().height));
+    assert.ok(names.length > 0 && names.every(height => height >= 32), `under a finger ${names}`);
     assert.deepEqual((await saved(page)).state, paid, 'reload verifies without paying twice');
     assert.equal(await page.$$eval('.guided-result button', buttons => buttons.some(b => b.textContent === 'Apply settlement')), false);
     await button(page, 'Undo last step');

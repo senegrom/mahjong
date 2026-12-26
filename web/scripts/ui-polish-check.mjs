@@ -354,6 +354,13 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
   }
   assert.deepEqual(p.errors,[]);
  });
+ await check('an upright tablet has the settings\u2019 names in a phone\u2019s size, so that its row holds them all',async()=>{
+  for(const [width,size] of [[768,'12.8px'],[800,'13.6px']]){
+   const p=await open(undefined,width,1024);
+   assert.deepEqual(await p.$$eval('.preferences > details',all=>[...new Set(all.map(el=>getComputedStyle(el).fontSize))]),[size],`${width} wide`);
+   assert.deepEqual(p.errors,[]);
+  }
+ });
  await check('a phone\u2019s settings keep an opened section where it was pressed, and its play area scrolls with the page',async()=>{
   const p=await open();
   await p.click('.settings-trigger');

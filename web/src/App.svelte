@@ -294,8 +294,9 @@
   // the buttons sit 4 pixels low.
   // The offer of Club, while a first visit downloads the network, is all the
   // player can press then, and lay under the edge of a laptop's low window.
-  // It can wait, as a call cannot: only a player who has the hand on the
-  // screen is brought to it, not one who reads the tile guide.
+  // It can wait, as a call cannot: only a player who has the hand before
+  // them, its upper half at least, is brought to it, not one who reads the
+  // tile guide.
   // A tablet turned meanwhile lays the table out anew, so it is done again as
   // the screen turns, a frame later: Safari moves the page itself as it turns.
   let turns = $state(0);
@@ -315,7 +316,7 @@
       const buttons = [...section.querySelectorAll('.call-options button, [data-club-meanwhile]')];
       if (!buttons.length) return;
       const held = hand?.getBoundingClientRect();
-      if (!asked && !(held && held.top >= 0 && held.bottom <= window.innerHeight)) return;
+      if (!asked && !(held && held.top >= 0 && (held.top + held.bottom) / 2 <= window.innerHeight)) return;
       const boxes = buttons.map(button => button.getBoundingClientRect());
       const room = parseFloat(getComputedStyle(buttons[0]).scrollMarginBottom) || 0;
       const top = Math.min(...boxes.map(box => box.top)), bottom = Math.max(...boxes.map(box => box.bottom));
@@ -390,6 +391,9 @@
   }
 
   function stopForConflict(message) {
+    // Closed first: it hands focus back to the menu that opened it, which is
+    // disabled with the rest.
+    customDialog?.close();
     // A finished hand's or game's button hands focus to the line beside it.
     if (view?.phase !== 'over') void focusReload(tick, () => reloadButton);
     saveConflict = message;
@@ -403,7 +407,6 @@
     // What failed here is the other window's now, and its ways on with it. The
     // finished hands stay finished, though Export game cannot be pressed.
     failure = '';
-    customDialog?.close();
     selected = null;
     picked = null;
     // One that is open stays until the player closes it: it is made from a
