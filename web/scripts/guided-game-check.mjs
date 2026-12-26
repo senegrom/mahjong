@@ -269,6 +269,11 @@ try {
     }), [true, true, 'Choose your first 13 tiles']);
     const field = '[aria-label="Your starting hand in tile notation"]';
     const entered = () => page.$$eval('.guide-prompt .entered .tile', tiles => tiles.length);
+    // Its example is in the field's own colour: the browser's grey was 3.1 to 1 there.
+    assert.deepEqual(await page.$eval(field, el => {
+      const own = getComputedStyle(el), example = getComputedStyle(el, '::placeholder');
+      return [example.color === own.color, Number(example.opacity) >= .7];
+    }), [true, true], 'the example can be read');
     await page.type(field, '11111m'); await page.keyboard.press('Enter');
     // Nothing was entered, so the refusal names no entry to undo.
     await page.waitForFunction(() => document.querySelector('.guide-prompt .failure')?.textContent
@@ -583,11 +588,13 @@ try {
     const b = await open(context); await stage(b, 'turn');
     // Chrome may suspend animation-frame work in the background tab. Clicks
     // and waitForFunction must run in the tab a real user has activated.
+    await b.focus('.guide-prompt button:not(:disabled)');
     await a.bringToFront();
     await tile(a, '9m'); await stage(a, 'responses');
     await b.bringToFront();
     await b.waitForFunction(() => document.querySelector('.guided-play [role="alert"]')?.textContent.includes('Another window'));
     assert.equal(await b.$eval('.guided-controls', el => el.disabled), true);
+    await b.waitForFunction(() => document.activeElement?.textContent === 'Reload saved game', { timeout: 5000 });
     await button(b, 'Reload saved game'); await stage(b, 'responses');
     assert.equal((await saved(b)).state.position.players[0].discards[0].tile, '9m');
     assert.deepEqual(b.problems, []);
@@ -654,8 +661,12 @@ try {
       await name.hover(); await page.waitForSelector('.guided-result .yaku-note');
       assert.equal(await place(), rest, 'Next hand stays where it was');
     }
+    // Under a finger a yaku's name is as high as on Play's result.
+    await page.setViewport({ width: 390, height: 900, deviceScaleFactor: 1, hasTouch: true });
     await page.reload({ waitUntil: 'networkidle0' }); await stage(page, 'over');
     await page.waitForSelector('.guided-controls:not(:disabled)');
+    const names = await page.$$eval('.guided-result .yaku-name', all => all.map(el => el.getBoundingClientRect().height));
+    assert.ok(names.length > 0 && names.every(height => height >= 32), `under a finger ${names}`);
     assert.deepEqual((await saved(page)).state, paid, 'reload verifies without paying twice');
     assert.equal(await page.$$eval('.guided-result button', buttons => buttons.some(b => b.textContent === 'Apply settlement')), false);
     await button(page, 'Undo last step');

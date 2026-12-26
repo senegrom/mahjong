@@ -331,6 +331,8 @@ try {
         assert.ok(Math.abs(now.hand-began.hand)<=1&&(scrolled===null||Math.abs(now.scrolled-scrolled)<=1),`${what} ${where}: ${JSON.stringify(now)}, at first ${JSON.stringify(began)}`);return now;
       };
       await select(page);grew+=Number((await stays('selected')).line>began.line+10);
+      const row=await page.$$eval('.confirm-discard > *',all=>all.map(el=>[el.localName,el.getBoundingClientRect().top]));
+      assert.ok(row.length===2&&row.every(([name,top])=>name==='button'&&top===row[0][1]),`Discard and Cancel alone, in one row ${where}: ${JSON.stringify(row)}`);
       await page.$eval('.confirm-discard button:last-child',button=>button.click());await page.waitForFunction(()=>!document.querySelector('.confirm-discard'));
       await stays('let go of',began.scrolled);
       await select(page);await throwIt(page);await stays('thrown',began.scrolled);noErrors(page);
@@ -376,7 +378,7 @@ try {
       const page=await open(saved,{confirm:true}),match=MatchSession.restore(Game,JSON.stringify(saved));
       try {
         // Every text the line gets, as it gets it.
-        await page.evaluate(()=>{const line=document.querySelector('.controls > [role=status]');window.heard=[];
+        await page.evaluate(()=>{const line=document.querySelector('.controls [role=status]');window.heard=[];
           new MutationObserver(()=>{const text=line.textContent.trim();if(text) window.heard.push(text);}).observe(line,{childList:true,characterData:true,subtree:true});});
         const heard=()=>page.evaluate(()=>window.heard.splice(0));
         const {hand:held,drawn}=match.view.seats[0],hand=[...held,drawn],index=call?hand.indexOf('7p'):0,before=match.events.length;
@@ -894,8 +896,11 @@ try {
   });
   await check('two real tabs cannot roll back progress on pagehide; reload resumes latest',async()=>{
     const a=await open(initial);const b=await open(initial,{sharedContext:a.browserContext()});
+    await b.focus('.hand button:not(:disabled)');
     await a.bringToFront();await a.click('.hand button:not(:disabled)');
     await b.bringToFront();await b.waitForSelector('.save-conflict');
+    // The tile that had focus is disabled with the rest: the way on takes it.
+    await b.waitForFunction(()=>document.activeElement?.matches('.save-conflict button'),{timeout:5000}).catch(async()=>assert.fail(`focus is on ${await focusedAt(b)}`));
     const current=await saved(a);assert.equal(current.commands.length,1);
     assert.equal(await b.$$eval('.hand button:not(:disabled)',n=>n.length),0);
     await b.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide')));

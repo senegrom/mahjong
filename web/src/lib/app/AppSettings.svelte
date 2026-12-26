@@ -396,6 +396,13 @@
   .swatch.striped { border: 3px solid transparent; background: linear-gradient(var(--ivory),var(--ivory)) padding-box, repeating-linear-gradient(45deg,#e2453d 0 4px,var(--gold) 4px 8px,#7fd1a0 8px 12px) border-box; }
   .swatch.from-draw { background-image: linear-gradient(var(--from-draw-shade), var(--from-draw-shade)); }
   .swatch.claimed { border: 2px solid var(--claimed-border); }
+  /* An upright tablet's 768 pixels hold the row's names in a phone's size. In
+     their own it broke in two as Trained AI was saved, and the hand moved down
+     44 pixels (OfflineStatus the same). */
+  @media (max-width: 799.98px) {
+    .preferences { column-gap: 12px; }
+    .options, .network-choice, .guide, .game-export { font-size: .8rem; }
+  }
   @media (max-width: 760.98px) {
     .bar { gap: 8px; flex-wrap: nowrap; }
     h1 { font-size: 1rem; letter-spacing: .1em; }
@@ -403,7 +410,6 @@
     .preferences { gap: 0 16px; }
     .opponents { gap: 5px; }
     .opponents > span { display: none; }
-    .options, .network-choice, .guide, .game-export { font-size: .8rem; }
   }
   @media (max-width: 359px) {
     .preferences { column-gap: 8px; }

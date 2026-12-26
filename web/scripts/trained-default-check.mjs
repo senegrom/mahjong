@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { browserChecks, launchChrome, ownPress } from './browser-harness.mjs';
+import { browserChecks, launchChrome, openPanel, ownPress } from './browser-harness.mjs';
 import { createFixtureHandler } from './static-fixture-server.mjs';
 import init, { Game } from '../src/wasm/riichi.js';
 import { MatchSession, SAVE_KEY, SETTINGS_KEY } from '../src/lib/session.js';
@@ -94,11 +94,11 @@ if(released)answer(d);else{held.push(d);self.postMessage({id:d.id,progress:'down
  * page `standIn` milliseconds after the prompt first names its download.
  * `beside` is a page whose browser this one is another window of, and `link`
  * an address of the site's own, such as '?opponents=beginner'. */
-async function open({ mode = 'play', link = mode === 'play' ? '' : `?mode=${mode}`, reachable = true, saved = {}, hold = false, record = false, standIn = 0, beside = null } = {}) {
+async function open({ mode = 'play', link = mode === 'play' ? '' : `?mode=${mode}`, reachable = true, saved = {}, hold = false, record = false, standIn = 0, beside = null, size = { width: 1100, height: 900 } } = {}) {
   const page = await (beside?.browserContext() ?? await cases.openContext(browser)).newPage();
   page.problems = [];
   page.on('pageerror', error => page.problems.push(error.message));
-  await page.setViewport({ width: 1100, height: 900 });
+  await page.setViewport(size);
   await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
   if (record || standIn) await page.evaluateOnNewDocument(({ prompt, standIn, code }) => {
     const events = window.offerRecord = [];
@@ -363,6 +363,34 @@ try {
   // Lower bounds only: a timer may fire late, never early, but the prompt's
   // change is seen a moment after the timer starts, so a little is allowed.
   const SOONEST_OFFER_MS = MEANWHILE_AFTER_MS - 100;
+
+  await check('in a low window the offer of Club comes into view beside its words, and a player who reads the tile guide is left there', async () => {
+    const size = { width: 1280, height: 600 }, button = '[data-club-meanwhile]', first = '.hand button[data-hand-index="0"]:not(:disabled)';
+    // East throws first, by a press that moves nothing on the page.
+    const offered = async page => {
+      await page.waitForFunction((...any) => any.some(selector => document.querySelector(selector)), { timeout: 60000 }, button, first);
+      await page.evaluate((button, first) => {
+        if (!document.querySelector(button)) document.querySelector(first)?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      }, button, first);
+      await page.waitForSelector(button, { timeout: 60000 });
+      return page.evaluate(async (button, prompt) => {
+        for (let frame = 0; frame < 30; frame++) await new Promise(requestAnimationFrame);
+        const [offer, words] = [button, prompt].map(selector => document.querySelector(selector).getBoundingClientRect());
+        return { bottom: offer.bottom, beside: offer.top < words.bottom && offer.bottom > words.top, high: innerHeight, scrolled: scrollY };
+      }, button, PROMPT);
+    };
+    const page = await open({ hold: true, size });
+    await page.waitForSelector('.board');
+    const seen = await offered(page);
+    assert.ok(seen.beside && seen.scrolled > 0 && seen.bottom <= seen.high, JSON.stringify(seen));
+    assert.deepEqual(page.problems, []);
+    const reader = await open({ hold: true, size });
+    await reader.waitForSelector('.board');
+    await openPanel(reader, '.guide > summary');
+    const left = await offered(reader);
+    assert.ok(left.scrolled === 0 && left.bottom > left.high, JSON.stringify(left));
+    assert.deepEqual(reader.problems, []);
+  });
 
   await check('Play Club meanwhile is offered once the wait for the download has lasted two seconds, goes with the wait, and a new wait counts them anew', async () => {
     const page = await open({ hold: true, record: true });

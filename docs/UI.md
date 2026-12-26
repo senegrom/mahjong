@@ -402,7 +402,10 @@ percentage.
 Once that wait has been the download for two seconds without a break, the
 page's or the worker's, or a turn behind another window's, and never while
 the network only starts or thinks, the turn's controls offer **Play Club
-meanwhile** under the prompt, what it does in its title. A download over
+meanwhile** beside the prompt, or under it where the line has no room, what it
+does in its title. Under the edge of a low window it is brought into view as a
+call's buttons are, where at least the hand's upper half is on the screen: a
+player who reads the tile guide is left there. A download over
 within two seconds never shows the button, which on a fast line it often is;
 the note is said at once all the same, and each new wait counts its two
 seconds anew (`MEANWHILE_AFTER_MS`, ui.js). Pressed, this match's Trained opponents are Club's

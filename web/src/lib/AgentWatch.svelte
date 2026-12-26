@@ -10,7 +10,7 @@
   import AgentSelect from './AgentSelect.svelte';
   import Tile from './Tile.svelte';
   import HandTile from './HandTile.svelte';
-  import { RESULT_SHEET, analyzeDiscards, endsGame, handDistance, heldSafeCount, isFuriten, land, partedNote, points, pressedByKeyboard, quadOnOffer, shapeWords, unseenTileCounts, waitingNote, waitsLeft } from './ui.js';
+  import { RESULT_SHEET, analyzeDiscards, endsGame, handDistance, heldSafeCount, isFuriten, land, partedNote, points, pressedByKeyboard, quadOnOffer, repeatedClick, shapeWords, unseenTileCounts, waitingNote, waitsLeft } from './ui.js';
   import Discards from './Discards.svelte';
   import Melds from './Melds.svelte';
   import ScoreScreen from './ScoreScreen.svelte';
@@ -207,7 +207,9 @@
   }
   function chooseAlternative(choice, event) {
     const owner = watch, expected = analysis;
-    if (!choice || !owner || busy || !expected || owner.analysis !== expected) return;
+    // The second press of a double click on the result's Next hand lands on the
+    // next hand's choices, which come where that button was.
+    if (!choice || !owner || busy || !expected || owner.analysis !== expected || repeatedClick(event)) return;
     const resume = owner.autoplay;
     owner.setAutoplay(false);
     const accepted = confirm(`Play "${choice.label}" for the followed agent?`);

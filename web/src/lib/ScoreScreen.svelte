@@ -429,6 +429,9 @@
   .win-heading .waits { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: .8rem; opacity: 1; }
   .gap { width: 12px; }
   .winning { display: inline-flex; border-radius: 6px; box-shadow: 0 0 0 2px var(--gold), 0 0 14px rgba(216,161,42,.18); }
+  /* Lifted among a yaku's tiles, which have a ring each, it left this one
+     behind as an empty frame. */
+  .winning:has(:global(.in-shape)) { box-shadow: none; }
   .bonus-indicators { display: flex; flex-wrap: wrap; gap: 10px 22px; min-width: 0; }
   .indicator-row { display: grid; gap: 6px; min-width: 0; font-size: .78rem; }
   .indicator-tiles { display: flex; flex-wrap: wrap; gap: 5px; }

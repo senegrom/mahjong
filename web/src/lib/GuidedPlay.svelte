@@ -9,7 +9,7 @@
   import { PhysicalStore } from './physical-store.js';
   import { borrowedRiichi, emptyGuided, endsGame, guidedEvent, editGuided, ownFuriten, undoGuided, GUIDED_FORMAT, parseGuided, visibleCounts, doraTiles, viewMelds } from './guided-game.js';
   import { TILE_TYPES, WINDS, sequenceWords, tileWords } from './tiles.js';
-  import { heldPress, land, partedNote, points, repeatedClick, waitingNote, wheelMovesPage } from './ui.js';
+  import { focusReload, heldPress, land, partedNote, points, repeatedClick, waitingNote, wheelMovesPage } from './ui.js';
   import TileEntry from './TileEntry.svelte';
   import Tile from './Tile.svelte';
   import HandTile from './HandTile.svelte';
@@ -40,7 +40,7 @@
     const row = [...mine.hand].sort((a, b) => TILE_TYPES.indexOf(a) - TILE_TYPES.indexOf(b)), at = row.lastIndexOf(position.drawn);
     return at < 0 ? row : [...row.slice(0, at), ...row.slice(at + 1), position.drawn];
   });
-  let loaded = $state(false), unreadable = $state(false), conflict = $state(''), warning = $state('');
+  let loaded = $state(false), unreadable = $state(false), conflict = $state(''), warning = $state(''), reloadButton = $state(null);
   // Counts the loads and undos: each draws a result's form anew, from its draft.
   let loads = $state(0);
   let failure = $state(''), busy = $state(false), analysis = $state(null);
@@ -112,7 +112,11 @@
     loadedStore = new PhysicalStore(storage, navigator.locks, {
       format: { ...GUIDED_FORMAT, parse: text => parseGuided(text, settle_physical) },
       onWarning: message => { if (!closed) { warning = message; onwarning?.(message); } },
-      onConflict: message => { if (!closed) { conflict = message; adviser.cancel(); analysis = null; busy = false; } },
+      onConflict: message => {
+        if (closed) return;
+        void focusReload(tick, () => reloadButton);
+        conflict = message; adviser.cancel(); analysis = null; busy = false;
+      },
     });
     void load();
     const changed = event => loadedStore.changed(event);
@@ -303,7 +307,7 @@
 <section class="guided-play" use:wheelMovesPage aria-label="Guided physical game">
   <header class="guided-heading"><h2>Guided physical game</h2><div class="buttons"><button onclick={undo} disabled={blocked} aria-disabled={!game.past.length}>Undo last step</button><button onclick={restart} disabled={!loaded || Boolean(conflict)}>New guided game</button></div></header>
   {#if !loaded}<p role="status">Loading your guided game…</p>{/if}
-  {#if conflict}<p role="alert">{conflict} <button onclick={press => { void load().then(() => arrive(press)); }}>Reload saved game</button></p>{/if}
+  {#if conflict}<p role="alert">{conflict} <button bind:this={reloadButton} onclick={press => { void load().then(() => arrive(press)); }}>Reload saved game</button></p>{/if}
   {#if unreadable}<p role="alert">The saved guided game could not be read: it is damaged, or was saved by an earlier version of this site. It has been preserved. Choose New guided game to replace it.</p>{/if}
   {#if warning}<p role="status">{warning}</p>{/if}
   <p class="visually-hidden" role="status">{said}</p>
