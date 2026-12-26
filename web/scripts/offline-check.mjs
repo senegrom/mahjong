@@ -200,8 +200,8 @@ try {
     const before = await saved(p), previous = new Map(count);
     assert.equal(count.get(modelPath) ?? 0, 0);
     await p.click('.settings-trigger'); await p.click('.offline-settings summary');
-    assert.match(await p.$eval('[data-core-status]', el => el.textContent), /automatic/);
-    assert.match(await p.$eval('[data-ai-status]', el => el.textContent), /optional/);
+    assert.match(await p.$eval('[data-core-status]', el => el.textContent), /Saved on this device\. Beginner and Club work offline\./);
+    assert.match(await p.$eval('[data-ai-status]', el => el.textContent), /Not saved yet\./);
     assert.match(await p.$eval('[data-download-ai]', el => el.textContent), /Download trained AI/);
     await p.click('[data-download-ai]'); await ready(p);
     assert.deepEqual(await saved(p), before);
