@@ -1,5 +1,7 @@
 # Van Gogh
 
+The pictures were made for this project with ChatGPT and come under its licence, the GNU AGPL ([LICENSE.md](../LICENSE.md)).
+
 **Current Red dragon:** **The Painter’s Vermilion Dragon** (`7z` / `Chun`) replaces Vermilion E, following Carl’s request to deploy the painting with the paintbrush and palette. The complete 1086 × 1448 painting is proportionally downsampled to a 300 × 400 quality-70 AVIF with zero stretch and zero extra bleed, using the shared 26-unit rounded corners. The previous E PNG and SVG are preserved in the design archive.
 
 **Current White dragon:** **C — The Almond-Blossom Dragon** (`5z` / `Haku`) replaces Quiet Dragon L, following Carl's selection and request to deploy C. White almond blossoms and gnarled branches form the dragon against turquoise sky. The full 1086 × 1448 painting is proportionally downsampled to 300 × 400 with zero stretch and zero extra bleed, using the shared 26-unit rounded corners. The previous L PNG and SVG are preserved in the design archive.
