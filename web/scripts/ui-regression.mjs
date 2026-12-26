@@ -405,8 +405,8 @@ try {
       noErrors(page);
     } finally { ended.dispose(); }
   });
-  await check('the first call of a new hand is shown and said, by a seat that ended the last one with the same set',async()=>{
-    const page=await open(freshCallSave),next=MatchSession.restore(Game,JSON.stringify(freshCallSave));
+  for(const size of [{},{width:390,height:664}]) await check(`the first call of a new hand is shown and said, by a seat that ended the last one with the same set, and its word moves nothing${size.width?', on a phone':''}`,async()=>{
+    const page=await open(freshCallSave,size),next=MatchSession.restore(Game,JSON.stringify(freshCallSave));
     try {
       const sets=()=>next.view.seats.map(seat=>seat.melds.map(set=>set.kind).join()),before=sets(),players=next.view.seats.map(seat=>seat.player);
       next.apply({type:'next'});next.advance(false);
@@ -417,7 +417,10 @@ try {
           .observe(document.querySelector('.board'),{childList:true,characterData:true,subtree:true});});
       await page.click('.screen .buttons .primary');
       await page.waitForFunction(()=>document.querySelector('.board .seat .called')?.textContent==='Pon',{timeout:2000}).catch(()=>assert.fail('no seat shows the call'));
-      assert.deepEqual(await page.evaluate(()=>window.said),[`${SEAT_NAMES[next.view.seats[at].seat]} called pon`]);noErrors(page);
+      assert.deepEqual(await page.evaluate(()=>window.said),[`${SEAT_NAMES[next.view.seats[at].seat]} called pon`]);
+      const seats=()=>page.$$eval('.board .seat',seats=>seats.map(seat=>seat.offsetHeight)),said=await seats();
+      await page.waitForFunction(()=>!document.querySelector('.board .seat .called'),{timeout:8000});
+      assert.deepEqual(await seats(),said,'as the word goes');noErrors(page);
     } finally { next.dispose(); }
   });
   await check('the second press of a double click answers no call, and a press of its own does',async()=>{

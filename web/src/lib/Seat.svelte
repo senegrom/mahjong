@@ -72,8 +72,6 @@
 
   onDestroy(() => clearTimeout(timer));
 
-  // The badge has room for one word, the last.
-  let announcement = $derived(seat.riichi ? 'Riichi' : called.at(-1));
   const shortScore = score => `${score < 0 ? '−' : ''}${(Math.abs(score) / 1000).toFixed(1)}k`;
   // Face-up tiles are a list named for the seat and the player in it, as a
   // screen reader moves from hand to hand: "South's tiles, Right (Club)", and
@@ -97,12 +95,12 @@
         aria-label={`${opponentName(seat.controller)} opponent`}>{OPPONENT_LABELS[seat.controller]}{#if seat.controller === 'neural'}<span
           class="opponent-version">{` ${playedNetwork().version}`}</span>{/if}</span>
     {/if}
-    {#if seat.riichi}<span class="stick" title="declared riichi"></span>{/if}
-    {#if announcement}
-      <span class="called" aria-hidden="true">{announcement}</span>
+    {#if seat.riichi}
+      <span class="stick" title="declared riichi"></span>
+      <span class="called" aria-hidden="true">Riichi</span>
     {/if}
     {#if note}<span class="note">{note}</span>{/if}
-    <!-- The badge comes and goes with its word, which is for the eye. A screen
+    <!-- The badges come and go with their words, which are for the eye. A screen
          reader listens to a live region only once it exists, and JAWS and NVDA
          often miss one inserted along with its words, so these are always
          here: one for riichi and one for calls, so that a quad after riichi is
@@ -131,6 +129,10 @@
       {#each Array(Math.min(seat.hand_size, 14)) as _, index (index)}
         <span class="back"></span>
       {/each}
+      <!-- A call's word comes for a moment and goes, over the tiles: in the
+           header it took a phone's seat a line of its own, and the player's
+           hand moved down and up again under the finger. The last of several. -->
+      {#if called.length}<span class="called said" aria-hidden="true">{called.at(-1)}</span>{/if}
     </div>
   {/if}
 
@@ -219,7 +221,7 @@
     border-radius: 50%;
   }
 
-  /* Riichi while it lasts, and a call as it is made, said where it happened. */
+  /* Riichi while it lasts, and a call as it is made (.said), where it happened. */
   .called {
     margin-left: auto;
     font-size: 0.75rem;
@@ -249,6 +251,19 @@
     display: flex;
     gap: 1px;
     min-width: 0;
+    position: relative;
+  }
+  /* On a backing of its own, as a review's note has (below). Larger text
+     grows upwards, over the header. */
+  .said {
+    position: absolute;
+    inset-inline-end: 0;
+    bottom: -3px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: #3d532f;
+    background: color-mix(in srgb, var(--felt-deep) 82%, var(--gold) 18%);
+    box-shadow: 0 0 0 1px rgba(216,161,42,.48);
   }
 
   .back {

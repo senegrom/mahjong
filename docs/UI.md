@@ -301,6 +301,8 @@ before discarding** on, and otherwise by the arrow keys, where the hand's keys
 are on. While the hand is furiten it is marked **Furiten · no ron** beside the
 player's name, for as long as it lasts, and a screen reader is told once as it
 begins; that a discard or a riichi would make it so is not said beforehand.
+A tile drawn or called ends a win let pass, so with a tile to throw after a call
+the mark is gone (`isFuriten`, ui.js).
 
 A call the player makes and another player's beats, a chii to a pon, say, is
 said at the head of the turn's prompt until they next choose ("West's pon took
@@ -375,7 +377,9 @@ is said once, in one piece, with the choice, however fast the others play, and
 not again after a tile is selected and let go. The player's own throws are left
 out, and so are a riichi and a call: the seat says each as it happens, a quad
 after riichi too, in two lines of its own (`Seat.svelte`), and two calls that
-come at once together ("West called chii and pon"). A hand's result is named by
+come at once together ("West called chii and pon"). For the eye a call's word
+stands over the seat's face-down tiles for 2.5 seconds, where it moves nothing;
+**Riichi** stays in the seat's header. A hand's result is named by
 its headline ("West wins on South's discard"), which is heard as focus comes to
 it.
 
