@@ -309,8 +309,11 @@
   /* What a finger presses is 44 px tall: a summary, its words in the middle,
      and a tick box's label. */
   summary { cursor: pointer; min-height: 44px; padding-block: 11px; }
-  .agent-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(145px,1fr)); gap: 12px; margin: 8px 0 16px; }
-  .agent-fields label { display: grid; gap: 6px; font-size: .8rem; }
+  /* Four in a row, two on a phone, and one where a wide font or larger text
+     leaves a menu no room for its words. */
+  .agent-fields { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0 16px; }
+  .agent-fields label { display: grid; flex: 1 1 calc(50% - 6px); gap: 6px; font-size: .8rem; }
+  @media (min-width: 680px) { .agent-fields label { flex-basis: 145px; } }
   .watch-controls label { display: flex; align-items: center; gap: 6px; font-size: .82rem; min-height: 44px; }
   input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--gold); }
   /* The seats' selects are AgentSelect's, which these reach by their place. */
