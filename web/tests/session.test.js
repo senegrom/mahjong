@@ -1013,8 +1013,8 @@ test('saved completed matches migrate old attribution only and keep strict new-f
     for (const change of [w => { w.hand[0] = '2z'; }, w => { w.payment = '2000'; },
       w => { w.yaku[0].han = 2; }]) {
       const bad = JSON.parse(old.state); change(bad[0].outcome.wins[0]);
-      assert.throws(() => MatchSession.restore(ScoredGame, JSON.stringify({ ...old, state: JSON.stringify(bad) })), /does not match/);
+      assert.throws(() => MatchSession.restore(ScoredGame, JSON.stringify({ ...old, state: JSON.stringify(bad) })), /saved by another version of the game/);
     }
-    assert.throws(() => MatchSession.restore(ScoredGame, JSON.stringify({ ...old, format: 6 })), /does not match/);
+    assert.throws(() => MatchSession.restore(ScoredGame, JSON.stringify({ ...old, format: 6 })), /saved by another version of the game/);
   } finally { match.dispose(); }
 });
