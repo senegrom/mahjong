@@ -336,6 +336,8 @@ try {
       await select(page);grew+=Number((await stays('selected')).line>began.line+10);
       const row=await page.$$eval('.confirm-discard > *',all=>all.map(el=>[el.localName,el.getBoundingClientRect().top]));
       assert.ok(row.length===2&&row.every(([name,top])=>name==='button'&&top===row[0][1]),`Discard and Cancel alone, in one row ${where}: ${JSON.stringify(row)}`);
+      // Held sideways they take the prompt's line, which has said to select a tile.
+      assert.equal(await page.$eval('.controls .prompt',el=>el.getBoundingClientRect().height>1),width<600,`the prompt is drawn ${where}`);
       await page.$eval('.confirm-discard button:last-child',button=>button.click());await page.waitForFunction(()=>!document.querySelector('.confirm-discard'));
       await stays('let go of',began.scrolled);
       await select(page);await throwIt(page);await stays('thrown',began.scrolled);noErrors(page);

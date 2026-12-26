@@ -16,6 +16,9 @@
   // waits to be confirmed. Each has a panel that comes and goes with it.
   let offered = $derived(view.phase === 'call' && callChoices.length ? view.pending_discard : null);
   let chosen = $derived(myTurn && !busy ? selectedTile : null);
+  // Held sideways a phone has no room for the prompt beside either panel, and
+  // the panel says what comes next: the words are read out, not drawn (below).
+  let staged = $derived(Boolean(offered || chosen));
   let discarder = $derived((view.pending_from ? NAMES[view.pending_from] : undefined) ?? 'An opponent');
   // A quad that may be robbed is offered as its tile, the way a discard is,
   // but nobody discarded it: the win takes the tile added to the quad.
@@ -68,11 +71,11 @@
   }
 </script>
 
-<div class="said" class:staged={Boolean(offered)}>
+<div class="said" class:staged>
 <p class="visually-hidden" role="status">{announcement}</p>
 <!-- Only the prompt's words are a live region. How far a download has got is
      shown beside them, outside it (waiting). -->
-<p class="prompt" class:staged={Boolean(offered)}><span role="status">{said}</span>{#if waiting.figure}{' '}<span data-figure>{waiting.figure}</span>{/if}</p>
+<p class="prompt" class:staged><span role="status">{said}</span>{#if waiting.figure}{' '}<span data-figure>{waiting.figure}</span>{/if}</p>
 <!-- What the hand names as its description, which a screen reader reads as
      the hand takes focus: the keys, and nothing the prompt has just said. It
      is no live region, so a turn is not heard twice. -->
@@ -200,7 +203,8 @@
      to a row as fit: the tile, small, with the kicker over who let it go.
      Each button shows its call's word beside the call's tiles. The rest of
      the buttons' names and of the card's words, which the tiles say again,
-     are still read out, as is the prompt, whose line the call takes. */
+     are still read out, as is the prompt, whose line the call takes, or
+     Discard and Cancel for a tile selected: they ended below the screen. */
   @media (max-height: 500.98px) and (orientation: landscape) {
     .calls { display: flex; flex-wrap: wrap; gap: 6px; }
     .call-options { display: contents; }
