@@ -3,6 +3,7 @@ import { sameMove } from './action-weights.js';
 import { AGENT_IDS, TRAINED_AGENT } from './agent-ids.js';
 import { TILE_TYPES, WINDS, runTiles, sequenceWords, tileWords } from './tiles.js';
 import { meldWords, points } from './ui.js';
+import { RUNS_TRAINED } from './trained-support.js';
 import { rememberEnding, applySettlement, draftBelongs, dropStrayDraft, validEndingState, verifySettlement } from './guided-settlement.js';
 
 export { setTiles };
@@ -18,9 +19,11 @@ function newHand() {
 
 /** A new guided game. Its adviser is the trained network unless one is
  * named: a game started from another keeps the adviser that one had. */
-export function emptyGuided(agent = TRAINED_AGENT) {
+/** Who advises until another is picked: Club where the browser cannot run Trained AI. */
+const ADVISER = RUNS_TRAINED ? TRAINED_AGENT : 'club';
+export function emptyGuided(agent = ADVISER) {
   const position = newHand();
-  if (!AGENT_IDS.includes(agent)) agent = TRAINED_AGENT;
+  if (!AGENT_IDS.includes(agent)) agent = ADVISER;
   return { state: { position, stage: 'setup', nextSeat: 0, needsDraw: true, agent, result: '' }, past: [], log: [] };
 }
 
