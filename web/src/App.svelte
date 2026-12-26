@@ -783,12 +783,15 @@
   // the hand would wait on, so the page moves by as much: the tile stays under
   // the finger, and the choices where they were. As the selection goes, and
   // the row with it, the page moves back: a row further down at every turn, it
-  // took the hand under the bar of a phone held sideways.
-  let lent = 0;
+  // took the hand under the bar of a phone held sideways. A page no higher
+  // than the screen, as on a tall phone's home screen, has no room to move:
+  // its foot gives it, for as long as the tile is selected.
+  let lent = 0, room = $state(0);
   $effect.pre(() => {
-    if (selected !== null || !lent) return;
+    if (selected !== null || !(lent || room)) return;
     window.scrollBy({ top: -lent, behavior: 'instant' });
     lent = 0;
+    room = 0;
   });
   async function selectTile(tile, index, event) {
     if (!canDiscard(tile) || (!confirmDiscards && repeatedClick(event))) return;
@@ -799,6 +802,12 @@
     await tick();
     const moved = handElement ? handElement.getBoundingClientRect().top - top : 0, from = window.scrollY;
     if (moved) window.scrollBy({ top: moved, behavior: 'instant' });
+    const short = moved - (window.scrollY - from);
+    if (short >= 1) {
+      room += Math.ceil(short);
+      await tick();
+      window.scrollBy({ top: short, behavior: 'instant' });
+    }
     lent += window.scrollY - from;
   }
 
@@ -1209,7 +1218,7 @@
 <!-- A browser may translate the guide alone (AppSettings): it puts nodes of
      its own in the words' place, which then never change, and a button that
      calls chii went on reading Pass. The page then has the reader's language. -->
-<main translate="no" lang="en" class:chip={resultChip}>
+<main translate="no" lang="en" class:chip={resultChip} style:margin-bottom={room ? `${room}px` : null}>
   <AppSettings bind:mode bind:settingsOpen bind:hints bind:confirmDiscards bind:shortcuts bind:reviewHideMove bind:reviewHideTiles
     {tileFace} {pendingTileFace} {faceWarning} onfacechange={changeTileFace}
     network={network.version} runtime={trainedRuntime} onnetworkchange={changeNetwork}
