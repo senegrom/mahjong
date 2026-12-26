@@ -263,7 +263,7 @@ try {
     const quiet = () => page.waitForFunction(() => document.querySelectorAll('[data-fixture-seat="play"] [role="status"]')[1].textContent === '', { timeout: 8000 });
     await press('riichi');
     await press('quad');
-    assert.equal(await page.$eval('[data-fixture-seat="play"] .called', el => el.textContent), 'Riichi', 'the badge has room for one word');
+    assert.deepEqual(await page.$$eval('[data-fixture-seat="play"] .called', els => els.map(el => el.textContent)), ['Riichi', 'Kan'], 'riichi in the header, the call over the tiles');
     await quiet();
     assert.deepEqual(await page.evaluate(() => window.said.splice(0)), ['South declared riichi', 'South called kan']);
     await press('deal');

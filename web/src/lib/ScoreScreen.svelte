@@ -541,7 +541,8 @@
       max-width: none;
       margin: 2px -18px calc(-1 * max(14px, env(safe-area-inset-bottom)));
       padding: 10px 18px max(14px, env(safe-area-inset-bottom));
-      background: linear-gradient(180deg, transparent, color-mix(in srgb,var(--felt-deep) 97%,black 3%) 20%);
+      /* Clear above the buttons alone: beside them a line beneath would be read through them. */
+      background: linear-gradient(180deg, transparent, color-mix(in srgb,var(--felt-deep) 97%,black 3%) 10px);
     }
     .buttons .primary { flex: 1 1 145px; }
     .yaku-name, .indicator-help summary { scroll-margin-bottom: calc(var(--buttons-high) + 4px); }

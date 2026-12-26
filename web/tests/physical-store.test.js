@@ -375,9 +375,9 @@ test('what is typed in on top of another window\'s save, and cannot be saved, co
   assert.equal(await visit(28), 29);
 });
 
-test('the newest draft comes back while others of this window still wait for the lock, whichever of them are saved', async () => {
+test('the newest draft comes back while others of this window still wait for the lock, and is saved after them without a word of another window', async () => {
   // A module of its own, as each page has: its saves wait in one queue.
-  const { PhysicalStore } = await import('../src/lib/physical-store.js?queue');
+  const { PhysicalStore, leftUnsaved } = await import('../src/lib/physical-store.js?queue');
   const table = wall => ({ ...emptyPosition(), wall }), env = environment(encoded(table(69))), waiting = [], { request } = env.locks;
   // Other windows hold the lock: each request waits until it runs out of time, or its turn comes.
   let held = true;
@@ -385,32 +385,55 @@ test('the newest draft comes back while others of this window still wait for the
     waiting.push({ expire: () => reject(new DOMException('Timed out', 'TimeoutError')), pass: () => resolve(request(...args)) });
   }) : request(...args));
   const next = async how => { await until(() => waiting.length); waiting.shift()[how](); };
-  const open = () => new PhysicalStore(env.storage, env.locks, { patience: 30 });
-  const edit = (store, ...walls) => { for (const wall of walls) void store.save(table(wall)); store.close(); };
+  const said = [], open = () => new PhysicalStore(env.storage, env.locks, { patience: 30, onConflict: message => said.push(message) });
+  const edit = (store, ...walls) => { for (const wall of walls) void store.save(table(wall)); };
   const first = open();
   await first.read();
-  edit(first, 68, 67, 66);
+  edit(first, 68, 67, 66); first.close();
   const second = open(), back = second.read();
   await next('expire');
   assert.equal((await back).wall, 66, 'not the one whose save has failed');
   // Typed on, away again and back, and an older one is saved after all.
-  edit(second, 66, 65);
+  edit(second, 66, 65); second.close();
   const third = open(), again = third.read();
   await next('pass');
   assert.equal((await again).wall, 65);
   assert.equal(stored(env).wall, 67);
-  third.close();
-  // The second editor started from the record before that one: its own saves come to nothing, in time or not.
-  await next('expire'); await next('expire');
+  edit(third, 65);
+  // One more is saved under the open editor and one more runs out of time before the lock comes free. The rest is saved in its order, and the editor goes on.
+  await next('pass'); await next('expire');
   await until(() => waiting.length);
+  assert.equal(stored(env).wall, 66);
   held = false;
   waiting.shift().pass();
-  const last = open();
-  assert.equal((await last.read()).wall, 65);
-  assert.equal(stored(env).wall, 67);
-  assert.equal(await last.save(table(65)), true);
-  assert.equal(stored(env).wall, 65);
-  last.close();
+  assert.equal(await third.save(table(64)), true);
+  assert.equal(stored(env).wall, 64);
+  assert.deepEqual([said, leftUnsaved()], [[], []]);
+  // A save of another window's is said all the same.
+  env.values.set(PHYSICAL_KEY, encoded(table(30)));
+  assert.equal(await third.save(table(63)), false);
+  assert.deepEqual([said.length, stored(env).wall], [1, 30]);
+  third.close();
+});
+
+test('an editor that opened on the record saves nothing over what this window saves late', async () => {
+  const { PhysicalStore } = await import('../src/lib/physical-store.js?late');
+  const table = wall => ({ ...emptyPosition(), wall }), env = environment(encoded(table(69))), waiting = [], { request } = env.locks, said = [];
+  env.locks.request = (...args) => new Promise((resolve, reject) => {
+    waiting.push({ expire: () => reject(new DOMException('Timed out', 'TimeoutError')), pass: () => resolve(request(...args)) });
+  });
+  const next = async how => { await until(() => waiting.length); waiting.shift()[how](); };
+  const first = new PhysicalStore(env.storage, env.locks, { patience: 30 });
+  await first.read();
+  void first.save(table(68)); void first.save(table(67)); first.close();
+  // Nothing has failed yet: it opens on the record, and what is typed in there is not made on top of 67.
+  const second = new PhysicalStore(env.storage, env.locks, { patience: 30, onConflict: message => said.push(message) });
+  assert.equal((await second.read()).wall, 69);
+  const saved = second.save(table(50));
+  await next('expire'); await next('pass'); await next('pass');
+  assert.equal(await saved, false);
+  assert.deepEqual([said.length, stored(env).wall], [1, 67]);
+  second.close();
 });
 
 test('the store knows of a draft that goes with the page, for as long as only this window has it', async () => {
@@ -429,9 +452,12 @@ test('the store knows of a draft that goes with the page, for as long as only th
   assert.deepEqual(leftUnsaved(), [], 'nothing was typed in');
   await visit(env, 59);
   assert.deepEqual(leftUnsaved(), ['physical table']);
-  // An edit undone again leaves what the record holds.
+  // An edit undone again leaves what the record holds, and nothing to save as the table is opened again.
   await visit(env, 58, 60);
   assert.deepEqual(leftUnsaved(), []);
+  const undone = new PhysicalStore(env.storage, env.locks), found = await undone.read();
+  assert.deepEqual([found.wall, await undone.save(found)], [60, true]);
+  undone.close();
   await visit(env, 59);
   assert.deepEqual(leftUnsaved(), ['physical table']);
   // What another window has saved since is what comes back here, so nothing of this one's is left to lose.
@@ -452,6 +478,34 @@ test('the store knows of a draft that goes with the page, for as long as only th
   assert.deepEqual(leftUnsaved(), ['physical table', 'guided game']);
   for (const [mode, other] of [['physical', 'guided game'], ['guided', 'physical table']]) {
     assert.equal(updateQuestion(mode, { unsaved: true, left: leftUnsaved() }), `Load the new version now? This browser cannot save your game: it ends. Your ${other} could not be saved: it ends.`);
+  }
+});
+
+test('a table this window could not save is still its own once another window has picked an agent beside it', async () => {
+  // Saved before or never: the pick writes a record of the very table this window's draft follows.
+  for (const saved of [null, { ...emptyPosition(), wall: 60 }]) {
+    const { PhysicalStore, leftUnsaved } = await import(`../src/lib/physical-store.js?picked-${Boolean(saved)}`);
+    const env = environment(saved && encoded(saved)), refuse = env.storage.setItem; let room = false;
+    env.storage.setItem = (key, value) => { if (!room) throw new DOMException('full', 'QuotaExceededError'); refuse(key, value); };
+    const conflicts = [], first = new PhysicalStore(env.storage, env.locks, { onConflict: words => conflicts.push(words) });
+    const typed = { ...await first.read(), wall: 44 };
+    assert.equal(await first.save(typed), false);
+    assert.deepEqual(leftUnsaved(), ['physical table']);
+    env.values.set(PHYSICAL_KEY, JSON.stringify({ version: 1, position: saved ?? emptyPosition(), agent: 'club' }));
+    first.changed({ key: PHYSICAL_KEY, storageArea: env.storage });
+    assert.deepEqual([conflicts, leftUnsaved()], [[], ['physical table']], 'a page that loads again would lose it');
+    first.close();
+    const again = new PhysicalStore(env.storage, env.locks, {});
+    assert.equal((await again.read()).wall, 44, 'it comes back after a look at another mode');
+    room = true;
+    assert.equal(await again.save(typed), true);
+    assert.deepEqual([parsePhysical(env.storage.getItem(PHYSICAL_KEY)).wall, leftUnsaved()], [44, []]);
+    // A table that was changed there is that window's, and not taken back.
+    room = false; assert.equal(await again.save({ ...typed, wall: 43 }), false);
+    env.values.set(PHYSICAL_KEY, encoded({ ...typed, wall: 50 }));
+    assert.deepEqual(leftUnsaved(), []);
+    again.close();
+    assert.equal((await new PhysicalStore(env.storage, env.locks, {}).read()).wall, 50);
   }
 });
 

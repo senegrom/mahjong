@@ -42,8 +42,14 @@ test('a screen reader is told which seat called or declared riichi', () => {
 test('the opponent seat keeps riichi and lets a call fade on its own', async () => {
   const source = await readFile(new URL('../src/lib/Seat.svelte', import.meta.url), 'utf8');
   // Riichi is a state and stays; a call is an event and is cleared again.
-  // Each is said by a line of its own (component-check.mjs has them said).
-  assert.match(source, /seat\.riichi \? 'Riichi' : called/);
+  // Each is said by a line of its own (component-check.mjs has them said), and
+  // shown in a place of its own: a word that comes and goes in the header took
+  // a line there, and moved the player's hand down and up again.
+  const [, header, below] = /<header>([^]*?)<\/header>([^]*?)<style>/.exec(source);
+  assert.match(header, /\{#if seat\.riichi\}[^]*?>Riichi<\/span>\s*\{\/if\}/);
+  assert.doesNotMatch(header, /class="[^"]*\bsaid\b/);
+  assert.match(below, /\{#if called\.length\}<span class="called said" aria-hidden="true">\{called\.at\(-1\)\}<\/span>\{\/if\}/);
+  assert.match(source, /\.said \{\s*position: absolute;/);
   assert.match(source, /setTimeout\(\(\) => \{ called = \[\]; \}/);
   // The badge must never be read straight off the melds, which would leave
   // a call from ten turns ago still announced.

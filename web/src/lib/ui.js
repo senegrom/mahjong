@@ -624,12 +624,13 @@ export function waitsLeft(view, counts) {
 }
 
 /** Whether the player's hand is furiten, as the page marks it. The engine
- * works its flag out at a throw, so after a quad of the player's own it is
- * still of the hand before it: with a tile drawn the waits say it (EMA 3.3.9).
- * In riichi it lasts, and after a claim the view holds no waits. */
+ * works its flag out at a throw, so in the player's own turn it is still of
+ * the hand before the tile drawn or called, and either ends a win let pass
+ * (EMA 3.3.9). There the waits say it, and with a tile to throw after a call
+ * there are none. In riichi it lasts. */
 export function isFuriten(view) {
   const me = view.seats[0];
-  if (!me.drawn || me.riichi) return view.furiten;
+  if (me.riichi || !(me.drawn || (view.phase === 'act' && me.turn))) return view.furiten;
   return view.waits.some(wait => me.discards.some(({ tile }) => tile === wait));
 }
 

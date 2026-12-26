@@ -115,7 +115,7 @@
   /* The entry measures itself, since how wide it is follows from the panel it
      is in, not from the screen: a seat's panel beside another on a tablet is
      as narrow as a phone. */
-  .tile-entry { display: grid; gap: 8px; min-width: 0; container-type: inline-size; }
+  .tile-entry { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; container-type: inline-size; }
   .entry-label { font-size: .8rem; font-weight: 600; }
   /* The first tile's row has its room from the start while the palette is
      open: where the page is too short to scroll, nothing else could keep the
