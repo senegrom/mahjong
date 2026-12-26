@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import init, { PhysicalAnalysis, settle_physical } from '../src/wasm/riichi.js';
-import { parseTiles, PHYSICAL_KEY } from '../src/lib/physical-position.js';
+import { parsePhysical, parseTiles, PHYSICAL_KEY } from '../src/lib/physical-position.js';
 import { borrowedRiichi, emptyGuided, editGuided, guidedEvent, ownFuriten, undoGuided, parseGuided, GUIDED_FORMAT, GUIDED_KEY, doraTiles } from '../src/lib/guided-game.js';
 import { PhysicalStore } from '../src/lib/physical-store.js';
 
@@ -836,4 +837,24 @@ test('unreadable guides are rejected and dora cycles use winds and dragons separ
   for (const text of ['{broken', '{}', JSON.stringify({ version: 9, game: emptyGuided() }),
     GUIDED_FORMAT.encode({ ...emptyGuided(), state: { ...emptyGuided().state, stage: 'unknown' } })]) assert.equal(parseGuided(text), null);
   assert.deepEqual(doraTiles({ indicators: ['9m', '4z', '7z', '5z'] }), ['1m', '1z', '5z', '6z']);
+});
+
+// Whole real games told to the guided game's own modules of three published
+// releases, 23 to 25 December 2026, and saved as the page saves them: from
+// each one at a choice, one at a call, one at a quad, one settled and one
+// finished.
+test('a guided game the published site saved still opens, with every step to undo, and its table opens at the physical table', () => {
+  const told = Object.entries(JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/published-guided.json.gz', import.meta.url)))));
+  const stages = new Set();
+  assert.equal(told.length, 15);
+  for (const [name, text] of told) {
+    const was = JSON.parse(text).game, game = parseGuided(text, settle_physical);
+    assert.ok(game, `${name}: a player would lose the game they are in`);
+    assert.deepEqual([game.state.stage, game.state.position, game.log, game.past.length], [was.state.stage, was.state.position, was.log, was.past.length], name);
+    assert.equal(undoGuided(game).past.length, was.past.length - 1, name);
+    assert.ok(parseGuided(GUIDED_FORMAT.encode(game), settle_physical), `${name}: saved again, it opens again`);
+    assert.ok(parsePhysical(JSON.stringify({ version: 1, position: was.state.position })), `${name}: its table`);
+    stages.add(was.state.stage);
+  }
+  assert.deepEqual([...stages].sort(), ['claim-response', 'decision', 'finished', 'kan-response', 'over']);
 });
