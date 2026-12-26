@@ -56,7 +56,8 @@
   // without the tile it won on, which the scorer's own count takes in.
   const standing = player => 13 - 3 * player.melds.length;
   const wanted = player => `${standing(player)} tile${standing(player) === 1 ? '' : 's'}`;
-  let unfinished = $derived(p.players.findIndex((player, i) => !player.hand.length && (draw ? tenpai[i] : selected[i]) && hands[i].length !== standing(player)));
+  const asked = (player, i) => !player.hand.length && (draw ? tenpai[i] : selected[i]);
+  let unfinished = $derived(p.players.findIndex((player, i) => asked(player, i) && hands[i].length !== standing(player)));
   /** @type {PhysicalSettlementInput} */
   let input = $derived({
     confirmed_no_furiten: confirmedNoFuriten,
@@ -69,6 +70,10 @@
   let inputKey = $derived(JSON.stringify(input));
   let result = $derived(gameState.settlement ?? preview);
   let last = $derived(Boolean(result) && endsGame(p, result.repeat));
+  // What each has won or lost over the whole hand is a figure of its own only
+  // where a riichi was declared in it, whose bet was paid at once.
+  let whole = $derived(!result || !gameState.opening ? null : result.after.map((score, i) => score - gameState.opening[i]));
+  let betsPaid = $derived(Boolean(whole) && whole.some((change, i) => change !== result.deltas[i]));
   // The scorer names a set by its tile's code, "Set of 5z". It is put into
   // words here: a settled hand is saved with the scorer's own, and is compared
   // with them as it is read back.
@@ -105,17 +110,16 @@
   <p class="visually-hidden" role="status">{said}</p>
   {#if !gameState.settlement}
     <h4>{draw ? 'Confirm revealed tenpai hands' : 'Confirm the winning hand'} </h4>
-    <p>Enter only tiles revealed at the table; called sets are already recorded.</p>
+    {#if p.players.some(asked)}<p>Enter only tiles revealed at the table; called sets are already recorded.</p>{/if}
     {#if ending.kind === 'ron'}
       <p>Winning tile <Tile tile={p.pending} size="tiny" /> · from {WINDS[p.turn]}. Select all simultaneous ron winners.</p>
       <div class="flags">{#each WINDS as wind, i (wind)}{#if i !== p.turn}
         <label><input type="checkbox" bind:checked={selected[i]} disabled={ending.winners.includes(i)} /> {wind} wins</label>
       {/if}{/each}</div>
     {:else if ending.kind === 'tsumo'}
-      <p>{WINDS[ending.winners[0]]} won by tsumo.</p>
       {#if p.phase === 'draw'}
         <TileEntry label="Winning drawn tile" tiles={winning} limit={1} expanded onchange={tiles => { winning = tiles; }} />
-      {:else}<p>Recorded winning tile <Tile tile={p.drawn} size="tiny" /></p>{/if}
+      {:else}<p>Winning tile <Tile tile={p.drawn} size="tiny" /></p>{/if}
     {:else}
       <p>Riichi players must reveal tenpai. A player without riichi may declare noten. The engine checks every declared tenpai hand.</p>
       <div class="flags">{#each WINDS as wind, i (wind)}
@@ -123,12 +127,10 @@
       {/each}</div>
     {/if}
     {#each p.players as player, i (i)}
-      {#if draw ? tenpai[i] : selected[i]}
-        {#if player.hand.length}<p>{WINDS[i]}: using the recorded concealed hand.</p>
-        {:else}<TileEntry label={`${WINDS[i]} revealed concealed hand`} tiles={hands[i]} limit={standing(player)}
+      {#if asked(player, i)}
+        <TileEntry label={`${WINDS[i]} revealed concealed hand`} tiles={hands[i]} limit={standing(player)}
           expanded onchange={tiles => { hands[i] = tiles; }} />
-          <p>Enter {wanted(player)}, excluding {draw ? '' : 'the winning tile and '}all called sets.</p>
-        {/if}
+        <p>Enter {wanted(player)}, excluding {draw ? '' : 'the winning tile and '}all called sets.</p>
       {/if}
     {/each}
     {#if unknownRon}<label class="furiten-confirm"><input type="checkbox" bind:checked={confirmedNoFuriten} /> All selected ron winners confirm no temporary or riichi furiten from passing a win.</label>{/if}
@@ -176,11 +178,12 @@
       </article>
     {/each}
     {#if draw}<p>Tenpai: {result.tenpai.length ? result.tenpai.map(i => WINDS[i]).join(', ') : 'none'}.</p>{/if}
-    <div class="ledger"><table aria-label="Guided score changes"><thead><tr><th>Seat</th><th>Settlement</th>{#if gameState.opening}<th>Whole hand</th>{/if}<th>New score</th></tr></thead><tbody>
-      {#each WINDS as wind, i (wind)}<tr><th>{wind}</th><td>{signed(result.deltas[i])}</td>{#if gameState.opening}<td>{signed(result.after[i] - gameState.opening[i])}</td>{/if}<td>{points(result.after[i])}</td></tr>{/each}
+    <div class="ledger"><table aria-label="Guided score changes"><thead><tr><th>Seat</th><th>Change</th>{#if betsPaid}<th>Whole hand</th>{/if}<th>Points</th></tr></thead><tbody>
+      {#each WINDS as wind, i (wind)}<tr><th>{wind}</th><td>{signed(result.deltas[i])}</td>{#if betsPaid}<td>{signed(whole[i])}</td>{/if}<td>{points(result.after[i])}</td></tr>{/each}
     </tbody></table></div>
-    <p>{draw ? 'Riichi bets' : 'Settlement includes honba and the riichi bets. The bets'} were deducted when declared; whole-hand changes include those earlier deductions.</p>
-    <p>Riichi bets: {result.sticks_before} → {result.sticks_after}. {#if last}The game ends.{:else}Dealer {result.repeat ? 'repeats' : 'moves'}; next hand has {result.next_counters} honba.{/if}</p>
+    {#if !draw && (p.counters || result.sticks_before)}<p>The change includes honba and riichi bets.</p>{/if}
+    {#if betsPaid}<p>Riichi bets were paid as they were declared; the whole hand counts them.</p>{/if}
+    <p>{#if result.sticks_before || result.sticks_after}Riichi bets: {result.sticks_before} → {result.sticks_after}.{' '}{/if}{#if last}The game ends.{:else}Dealer {result.repeat ? 'repeats' : 'moves'}; next hand has {result.next_counters} honba.{/if}</p>
     {#if result.refunded_riichi != null}<p>{WINDS[result.refunded_riichi]}’s 1,000-point declaration bet is refunded because the declaration discard was won on.</p>{/if}
     <!-- Each takes its button from the page, so the click goes with it for
          focus to be handed on (GuidedPlay). -->
@@ -218,14 +221,20 @@
   article { padding: 12px; border: 1px solid #ffffff33; border-radius: 10px; }
   .flags, .tiles { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
   .furiten-confirm, .flags label { display: flex; gap: 8px; align-items: center; min-height: 44px; }
-  input { width: 20px; height: 20px; }
+  input { flex: none; width: 20px; height: 20px; accent-color: var(--gold); }
   .ledger { overflow-x: auto; } table { width: 100%; border-collapse: collapse; }
   th, td { padding: 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid #ffffff33; }
+  /* The points, last in their row, are what a table with sticks needs, and
+     were cut off on a small phone. "Whole hand" takes two lines there. */
+  thead th { white-space: normal; vertical-align: bottom; }
+  @media (max-width: 359.98px) { th, td { padding-inline: 5px; } }
   th:first-child { text-align: left; }
   /* What is not the main step is the guide's own plain button: without a
      ground of its own it was the browser's, pale words on white. */
   button { min-height: 48px; color: inherit; background: #0004; border: 1px solid #ffffff55; border-radius: 8px; padding: 10px 16px; font: inherit; cursor: pointer; justify-self: start; }
-  .primary { background: var(--button-accent); color: var(--button-text); border: 0; font-weight: 600; }
+  /* Its edge is not seen but in Windows' high contrast, where it is all that
+     makes a button of the words. */
+  .primary { background: var(--button-accent); color: var(--button-text); border-color: transparent; font-weight: 600; }
   [role=alert] { color: var(--warning-text); }
   /* Brought into view as it answers, the preview's heading with the first line under it. */
   .answer { scroll-margin: 8px 0; } h4.answer { scroll-margin-bottom: 72px; }

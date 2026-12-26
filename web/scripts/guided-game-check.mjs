@@ -634,6 +634,21 @@ try {
     assert.equal((await saved(page)).state.draft.ura.join(), '6z');
     assert.deepEqual(page.problems, []);
   });
+  await check('on a small phone the settled points are whole, with the bets of a riichi in a column of their own, and the form\u2019s tick boxes keep their size', async context => {
+    for (const riichi of [false, true]) {
+      const page = await open(context, 320);
+      await loadScoringFixture(page, riichi);
+      assert.deepEqual([...new Set(await page.$$eval('.guided-result input[type=checkbox]', all => all.map(el => el.getBoundingClientRect().width)))], [20]);
+      if (riichi) await page.click('[aria-label="Revealed ura-dora indicators"] button[data-tile="6z"]');
+      await button(page, 'Calculate hand settlement');
+      await page.waitForSelector('.ledger table');
+      assert.deepEqual(await page.$$eval('.ledger thead th', all => all.map(el => el.textContent)), ['Seat', 'Change', ...(riichi ? ['Whole hand'] : []), 'Points']);
+      const [held, wide] = await page.$eval('.ledger', el => [el.clientWidth, el.scrollWidth]);
+      assert.ok(wide <= held, `${riichi ? 'with' : 'without'} a riichi the table is ${wide} wide in ${held}`);
+      assert.deepEqual(page.problems, []);
+      await page.close();
+    }
+  });
   await check('scored ron preview, apply, reload, undo and next hand preserve exact balances', async context => {
     const page = await open(context);
     await loadScoringFixture(page);
