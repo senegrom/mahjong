@@ -108,7 +108,7 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
  });
  await check('desktop table uses the expanded table surface and larger opponent zones',async()=>{const p=await open(start.snapshot,1440,1000);const box=await p.$eval('.board',el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);return{w:r.width,h:r.height,bg:s.backgroundImage,radius:s.borderRadius};});assert.ok(box.w>1000);assert.ok(box.h>=380);assert.notEqual(box.bg,'none');assert.ok(parseFloat(box.radius)>=20);await shot(p,'polish-desktop-table');assert.deepEqual(p.errors,[]);});
  await check('call window presents the discard as a staged event before choices',async()=>{const p=await open(call);await p.waitForSelector('.call-stage');assert.match(await p.$eval('.call-stage',el=>el.textContent),/discarded/i);const tile=await p.$eval('.call-stage .tile',el=>el.getBoundingClientRect().width);assert.ok(tile>=40);assert.ok(await p.$('.call-options'));await shot(p,'polish-phone-call');assert.deepEqual(p.errors,[]);});
- await check('phone result is a fixed bottom sheet with hero value and can reveal the table',async()=>{const p=await open(result);await p.waitForSelector('.screen');const state=await p.$eval('.screen',el=>({position:getComputedStyle(el).position,maxHeight:getComputedStyle(el).maxHeight,bottom:el.getBoundingClientRect().bottom,hero:el.querySelector('.hero-score')?.textContent,buttons:getComputedStyle(el.querySelector('.buttons')).position}));assert.equal(state.position,'fixed');assert.ok(state.bottom<=845&&state.bottom>=842);assert.match(state.hero,/Ron|Tsumo/);assert.equal(state.buttons,'sticky');const review=await p.$('.screen .quiet');if(review){await review.click();await p.waitForSelector('.result-chip');assert.equal(await p.$eval('.screen',el=>getComputedStyle(el).display),'none');await p.click('.result-chip');assert.notEqual(await p.$eval('.screen',el=>getComputedStyle(el).display),'none');}await shot(p,'polish-phone-result');assert.deepEqual(p.errors,[]);});
+ await check('phone result is a fixed bottom sheet with hero value and can reveal the table',async()=>{const p=await open(result);await p.waitForSelector('.screen');const state=await p.$eval('.screen',el=>({position:getComputedStyle(el).position,maxHeight:getComputedStyle(el).maxHeight,bottom:el.getBoundingClientRect().bottom,hero:el.querySelector('.hero-score')?.textContent,buttons:getComputedStyle(el.querySelector('.buttons')).position}));assert.equal(state.position,'fixed');assert.ok(state.bottom<=845&&state.bottom>=842);assert.match(state.hero,/Ron|Tsumo/);assert.equal(state.buttons,'sticky');assert.deepEqual(await p.$eval('.screen .buttons',el=>{const style=getComputedStyle(el);return[style.paddingTop,/ 10px\)$/.test(style.backgroundImage)];}),['10px',true],'the row is solid from the buttons down');const review=await p.$('.screen .quiet');if(review){await review.click();await p.waitForSelector('.result-chip');assert.equal(await p.$eval('.screen',el=>getComputedStyle(el).display),'none');await p.click('.result-chip');assert.notEqual(await p.$eval('.screen',el=>getComputedStyle(el).display),'none');}await shot(p,'polish-phone-result');assert.deepEqual(p.errors,[]);});
  await check('a self-drawn win is headlined by what the hand is worth, not by its first payment',async()=>{
   const p=await open(selfDraw);await p.waitForSelector('.screen .hero-score');
   const hero=await p.$eval('.screen .hero-score',el=>({value:el.querySelector('b').textContent.trim(),label:el.getAttribute('aria-label')}));
@@ -208,6 +208,19 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
       over:hand.lastElementChild.getBoundingClientRect().right-hand.closest('.seat').getBoundingClientRect().right})));
     assert.equal(backs.length,3);for(const hand of backs)assert.ok(hand.rows===1&&hand.over<0,`at ${width}: ${JSON.stringify(hand)}`);
   }
+  assert.deepEqual(p.errors,[]);
+ });
+ await check('with the text at 200 per cent a phone\'s modes keep their words apart, and a guided game\'s starting hand stays on the screen',async()=>{
+  const p=await open(start.snapshot,390,664);
+  await p.evaluate(()=>{document.documentElement.style.fontSize='200%';});
+  await p.waitForFunction(()=>!document.getAnimations().some(motion=>motion instanceof CSSTransition&&motion.playState!=='finished'));
+  assert.deepEqual(await p.$$eval('.game-modes button',buttons=>buttons.filter(button=>button.scrollWidth>button.clientWidth).map(button=>button.textContent.trim())),[],'a word wider than its button');
+  await p.$eval('.game-modes button:nth-child(4)',el=>el.click());await p.waitForSelector('.guide-prompt > .primary');
+  await p.$eval('.guide-prompt > .primary',el=>el.click());await p.waitForSelector('.guide-prompt .notation input');
+  await p.type('.guide-prompt .notation input','123m456p789s1123z');await p.keyboard.press('Enter');
+  await p.waitForFunction(()=>document.querySelectorAll('.guide-prompt .entered .tile').length===13);
+  assert.deepEqual(await p.evaluate(()=>[[...document.querySelectorAll('.guide-prompt .tile-entry :is(button,input)')].filter(el=>el.getBoundingClientRect().right>innerWidth).length,
+   document.documentElement.scrollWidth-innerWidth]),[0,0],'controls off the screen, and how far the page scrolls sideways');
   assert.deepEqual(p.errors,[]);
  });
  await check('a phone draws the opponents\u2019 discards as large as six to a row fit, and the modes in one row',async()=>{

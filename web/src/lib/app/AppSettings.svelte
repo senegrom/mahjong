@@ -269,9 +269,6 @@
       <dt><span class="swatch claimed"></span> a dark green border, in a discard row</dt>
       <dd>Another player claimed the tile for a call, so it now sits in their set. A thin ivory line inside the border keeps it apart from a painting as green as itself. If it was thrown from the draw, its face is darker as well.</dd>
 
-      <dt>A name in place of a picture</dt>
-      <dd>The tile face you chose has no picture for this tile yet, so the tile shows its name. On smaller tiles, as in a discard row, a number stands over its suit's letter, as tile notation writes it: m for characters, p for circles and s for bamboo. An honour too small for its word is given in letters: E, S, W and N for the winds, Wh, G and R for the dragons.</dd>
-
     </dl>
 
     <dl>
@@ -328,8 +325,9 @@
 {#if !compact}{@render preferences()}{/if}
 
 <style>
-  .game-modes { display: flex; gap: 4px; grid-column: 1 / -1; padding: 3px; border-radius: 12px; background: #0002; }
-  .game-modes button { flex: 1; min-width: 0; padding: 8px 6px; border-color: transparent; border-radius: 9px; background: transparent; color: color-mix(in srgb, var(--ivory) 88%, transparent); font-size: .8rem; }
+  /* A second row only where the words themselves have no room, as with larger text. */
+  .game-modes { display: flex; flex-wrap: wrap; gap: 4px; grid-column: 1 / -1; padding: 3px; border-radius: 12px; background: #0002; }
+  .game-modes button { flex: 1; min-width: min-content; padding: 8px 6px; border-color: transparent; border-radius: 9px; background: transparent; color: color-mix(in srgb, var(--ivory) 88%, transparent); font-size: .8rem; }
   .game-modes button[aria-pressed=true] { color: var(--ivory); background: #ffffff16; box-shadow: 0 1px 3px #0002; }
   .compact-mode-selector { display: none; }
   /* Under 620 pixels wide the four names took two and three lines each, 82
