@@ -324,10 +324,11 @@ try {
       const before=(await saved(page)).commands.length;
       await pause(400);await page.touchscreen.tap(...await middle(page,first));await more(page,before);await page.waitForSelector(`${first}:not(:disabled)`);
     };
-    // The last is a tall phone's home screen: the page is no higher than the screen, and has no room of its own to move.
+    // The last is a tall phone, on whose screen the page ends: it has no room of its own to move.
     for(const [width,height] of [[667,375],[740,360],[390,664],[320,568],[430,1100]]) {
       const page=await open(turnAgainSave,{width,height,confirm:true}),began=await look(page),where=`at ${width}x${height}`;
-      if(height===1100)assert.equal(await page.evaluate(()=>document.documentElement.scrollHeight),height,`the page is as high as the screen ${where}`);
+      const foot=()=>page.evaluate(()=>[document.querySelector('main').getBoundingClientRect().bottom<innerHeight,document.documentElement.scrollHeight-innerHeight]);
+      if(height===1100)assert.deepEqual(await foot(),[true,0],`the page ends on the screen ${where}`);
       const stays=async(what,scrolled=null)=>{
         const now=await look(page);
         assert.ok(Math.abs(now.hand-began.hand)<=1&&(scrolled===null||Math.abs(now.scrolled-scrolled)<=1),`${what} ${where}: ${JSON.stringify(now)}, at first ${JSON.stringify(began)}`);return now;
@@ -338,6 +339,7 @@ try {
       await page.$eval('.confirm-discard button:last-child',button=>button.click());await page.waitForFunction(()=>!document.querySelector('.confirm-discard'));
       await stays('let go of',began.scrolled);
       await select(page);await throwIt(page);await stays('thrown',began.scrolled);noErrors(page);
+      if(height===1100)assert.deepEqual(await foot(),[true,0],`and does again ${where}`);
       if(width<640) continue;
       // However the page got there, as by a call's buttons or by a finger. This early in a hand it is too short for that.
       const under=await open(turnAgainSave,{width,height,confirm:true});await under.addStyleTag({content:'main{padding-bottom:400px!important}'});

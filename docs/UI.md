@@ -314,8 +314,8 @@ the tile."), and the hand's history lists only the call that was made.
 
 While a tile is selected, the line over the hand takes a second row on a narrow
 screen, and the page moves by as much, so that the tile stays under the finger;
-as it is thrown or let go of, the page moves back. A page no higher than the
-screen is given that much room at its foot meanwhile.
+as it is thrown or let go of, the page moves back. A page that ends on the
+screen is given the room to move at its foot meanwhile.
 
 Arrow keys skip disabled hand tiles, and the marker follows successful focus.
 The marked tile is brought into view by as little as will: on a page zoomed to

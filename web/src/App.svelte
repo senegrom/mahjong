@@ -783,9 +783,9 @@
   // the hand would wait on, so the page moves by as much: the tile stays under
   // the finger, and the choices where they were. As the selection goes, and
   // the row with it, the page moves back: a row further down at every turn, it
-  // took the hand under the bar of a phone held sideways. A page no higher
-  // than the screen, as on a tall phone's home screen, has no room to move:
-  // its foot gives it, for as long as the tile is selected.
+  // took the hand under the bar of a phone held sideways. A page that ends
+  // on the screen, as on a tall phone, has no room to move: its foot is given
+  // what it lacks, for as long as the tile is selected.
   let lent = 0, room = $state(0);
   $effect.pre(() => {
     if (selected !== null || !(lent || room)) return;
@@ -804,7 +804,8 @@
     if (moved) window.scrollBy({ top: moved, behavior: 'instant' });
     const short = moved - (window.scrollY - from);
     if (short >= 1) {
-      room += Math.ceil(short);
+      const foot = handElement.closest('main').getBoundingClientRect().bottom;
+      room = Math.ceil(window.innerHeight - foot + short);
       await tick();
       window.scrollBy({ top: short, behavior: 'instant' });
     }
