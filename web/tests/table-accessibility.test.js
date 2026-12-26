@@ -611,6 +611,9 @@ test('a yakuman is called one, and no number of han, and a limit stands a space 
   assert.equal(total(yakuman), 'yakuman');
   assert.deepEqual([...yakuman.matchAll(/<button[^>]*class="yaku-name[^"]*"[^>]*>([^]*?)<\/button>/g)].map(([, inner]) => text(inner)), ['Big Three Dragons yakuman', 'All Honours yakuman']);
   assert.doesNotMatch(text(yakuman), /\b13\b/);
+  // Won in riichi it lays its ura indicators open, and still has no row for dora, which would read 0.
+  const inRiichi = await sheet(ended([won('south', 'discard', { total: 32000 }, { han: 13, fu: 0, limit: 'yakuman', yaku, ura_indicators: ['3p'], dora: 0, ura_dora: 0 })], 'South wins'));
+  assert.doesNotMatch(inRiichi, /class="(?:dora|ura)-count/);
   // Thirteen han that are no yakuman are a sanbaiman, and counted.
   const counted = { han: 13, fu: 30, limit: 'sanbaiman', yaku: [{ name: 'Full Flush', han: 6 }] };
   const flush = await sheet(ended([won('south', 'discard', { total: 24000 }, counted)], 'South wins'));
