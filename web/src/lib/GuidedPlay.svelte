@@ -66,6 +66,10 @@
   // the adviser's reading of their hands is named by, as the rest of the
   // guide names seats.
   let others = $derived([1, 2, 3].map(step => WINDS[(position.seat + step) % 4]));
+  // A step's own palette is drawn anew with the next step, open again. A
+  // correction asks nothing new: drawn anew for it, half a screen above the
+  // finger, the palette made Safari's engine lose its place on the page.
+  let steps = $derived(game.log.filter(line => !line.startsWith('Corrected ')).length);
   // The one tile Correct a tile puts right (guided-game.js, `correct`): where
   // it is, your hand, the dora indicators, a seat's discards or its chii
   // ('chii-1', South's), and which, a tile of the hand by its name or another
@@ -358,7 +362,7 @@
         {:else}<p>{state.needsDraw ? 'Enter the discarded tile; the hidden draw is counted automatically.' : 'Enter the caller’s discard. No draw is counted.'}</p>
           <div class="flags"><label><input type="checkbox" bind:checked={discardRiichi} disabled={position.players[state.nextSeat].riichi !== 'none' || !state.needsDraw} /> Declares riichi</label><label><input type="checkbox" bind:checked={discardDrawn} disabled={!state.needsDraw} /> Discarded from the draw</label></div>
         {/if}
-        {#key `${state.stage}-${state.nextSeat}-${game.log.length}`}<TileEntry label={inputPrompt} expanded onadd={(tile, press) => step(ownTurn ? { type: 'draw', tile } : { type: 'discard', tile, riichi: discardRiichi, drawn: discardDrawn }, press)} />{/key}
+        {#key `${state.stage}-${state.nextSeat}-${steps}`}<TileEntry label={inputPrompt} expanded onadd={(tile, press) => step(ownTurn ? { type: 'draw', tile } : { type: 'discard', tile, riichi: discardRiichi, drawn: discardDrawn }, press)} />{/key}
         {#if !ownTurn && state.needsDraw}<details><summary>{WINDS[state.nextSeat]} declared a kan instead</summary>
           <label>Kan type<select bind:value={kanKind}><option value="concealed-kan">Concealed kan</option><option value="extended-kan">Added kan · extend a pon</option></select></label>
           <TileEntry label={`${WINDS[state.nextSeat]} kan tile`} onadd={(tile, press) => step({ type: 'kan', kind: kanKind, tile }, press)} />
