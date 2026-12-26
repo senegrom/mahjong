@@ -227,7 +227,7 @@
   <summary>Tile markings, rules and licence</summary>
   <div class="guide-body">
     <dl>
-      <dt>3 tiles away from a wait</dt>
+      <dt>3 tiles from a wait</dt>
       <dd>
         How many tiles you must still exchange before one more tile would
         win. At a wait you are one tile from a complete hand; players call
@@ -368,6 +368,14 @@
   @media (pointer: coarse) { .update { min-height: 44px; margin-block: -9px; } }
   .preferences { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; min-width: 0; }
   .preferences :global(details[open]) { flex-basis: 100%; order: 1; }
+  /* An opened section's name keeps its place in the row, where the next press
+     folds it again, and what it holds comes under the row. A browser that
+     cannot part the two moves the whole section there (above): the next
+     section's name came under the pointer, and a second press opened that. */
+  @supports selector(::details-content) {
+    .preferences:not(.mobile-open) :global(details[open]) { display: contents; }
+    .preferences:not(.mobile-open) :global(details[open]::details-content) { order: 1; flex-basis: 100%; min-width: 0; }
+  }
   .options, .network-choice, .guide, .game-export { font-size: .85rem; min-width: 0; }
   summary { cursor: pointer; min-height: 36px; padding: 6px 0; }
   /* A finger needs more of a line to press than a pointer. */

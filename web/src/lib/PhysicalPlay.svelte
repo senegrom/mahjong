@@ -311,7 +311,7 @@
       <label>Hand<input type="number" min="1" max="4" bind:value={() => position.kyoku, value => editNumber(value, 'kyoku', (p, n) => { p.kyoku = n; })} onblur={endNumberEdit} /></label>
       <label>Honba<input type="number" min="0" max="100" bind:value={() => position.counters, value => editNumber(value, 'counters', (p, n) => { p.counters = n; })} onblur={endNumberEdit} /></label>
       <label>Riichi bets<input type="number" min="0" max="100" bind:value={() => position.riichi_sticks, value => editNumber(value, 'riichi_sticks', (p, n) => { p.riichi_sticks = n; })} onblur={endNumberEdit} /></label>
-      <label>Live wall remaining<input type="number" min="0" max="69" bind:value={() => position.wall, value => editNumber(value, 'wall', (p, n) => { p.wall = n; p.wall_counted = false; })} onblur={endNumberEdit} /></label>
+      <label>Tiles left (live wall)<input type="number" min="0" max="69" bind:value={() => position.wall, value => editNumber(value, 'wall', (p, n) => { p.wall = n; p.wall_counted = false; })} onblur={endNumberEdit} /></label>
       <label class="wide">Decision<select value={position.phase === 'call' ? position.pending_kind : position.phase} onchange={setDecision}>
         <option value="act">After a draw / set call</option><option value="discard">Respond to discard</option><option value="extended-kan">Rob added kan</option><option value="concealed-kan">Rob concealed kan</option>
         {#if position.phase === 'draw'}<option value="draw">Waiting for a real draw</option>{/if}{#if position.phase === 'over'}<option value="over">Hand finished</option>{/if}

@@ -88,13 +88,13 @@ test('a furiten hand is marked for either reason, and only while the hand is pla
   const caption = game => text(piece(drawn(game), '<div class="hand-caption', '</div>'));
   // South waits on the east and south winds, and has thrown an east wind.
   const ownWait = act(choose(act(thrown(start(1, '123m456p789s1123z'), ['9p', '1z', '9p', '9p', '9p']), { type: 'draw', tile: '2z' }), 'discard', '3z'), { type: 'continue' });
-  assert.equal(caption(ownWait), 'Your hand Furiten · no ron · 64 live tiles left');
+  assert.equal(caption(ownWait), 'Your hand Furiten · no ron · 64 tiles left');
   // North lets East's south wind pass, and is free again once it has drawn.
   const passed = thrown(start(3, '123m456p789s1112z'), ['2z']);
-  assert.equal(caption(passed), 'Your hand Furiten · no ron · 69 live tiles left');
-  assert.equal(caption(thrown(passed, ['9m', '8m', '5z'])), 'Your hand 66 live tiles left');
-  assert.equal(caption(start(3, '123m456p789s1112z')), 'Your hand 70 live tiles left');
-  assert.equal(caption(act(passed, { type: 'finish', kind: 'manual', result: 'Other hand end' })), 'Your hand 69 live tiles left');
+  assert.equal(caption(passed), 'Your hand Furiten · no ron · 69 tiles left');
+  assert.equal(caption(thrown(passed, ['9m', '8m', '5z'])), 'Your hand 66 tiles left');
+  assert.equal(caption(start(3, '123m456p789s1112z')), 'Your hand 70 tiles left');
+  assert.equal(caption(act(passed, { type: 'finish', kind: 'manual', result: 'Other hand end' })), 'Your hand 69 tiles left');
 });
 
 test('a hand ended by hand can end the game too, but for South 4, whose own button does', () => {
@@ -110,8 +110,8 @@ test('a hand ended by hand can end the game too, but for South 4, whose own butt
 
 test('one tile, one bet and one step are counted as one', () => {
   const table = (wall, riichi_sticks) => { const game = structuredClone(start(3, '123m456p789s1123z')); Object.assign(game.state.position, { wall, riichi_sticks }); return text(drawn(game)); };
-  assert.match(table(1, 1), /Your hand 1 live tile left .*Remembered table · 0 honba · 1 riichi bet Dora indicators/);
-  assert.match(table(2, 0), /Your hand 2 live tiles left .*Remembered table · 0 honba · 0 riichi bets Dora indicators/);
+  assert.match(table(1, 1), /Your hand 1 tile left .*Remembered table · 0 honba · 1 riichi bet Dora indicators/);
+  assert.match(table(2, 0), /Your hand 2 tiles left .*Remembered table · 0 honba · 0 riichi bets Dora indicators/);
   const setup = act(emptyGuided('club'), { type: 'setup' });
   assert.match(text(drawn(setup)), /Game history · 1 step East 1/);
   assert.match(text(drawn(start(3, '123m456p789s1123z'))), /Game history · 3 steps East 1/);

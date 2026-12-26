@@ -1243,7 +1243,7 @@
     <section class="failure" aria-label="game recovery">
       <p role="alert">{failure}</p>
       {#if !ready}<button class="app-control" onclick={() => location.reload()}>Reload to retry</button>{/if}
-      {#if recovery && pendingOpponent}<p class="recovery-note">Waiting for the {pendingOpponent.position.toLowerCase()} opponent. {offline.runsTrained === false ? 'Switch' : 'Retry the network or explicitly switch'} that player to Club.</p>{/if}
+      {#if recovery && pendingOpponent}<p class="recovery-note">Waiting for the {pendingOpponent.position.toLowerCase()} opponent.</p>{/if}
       {#if recovery}
         <div class="recovery-actions">
           {#if offline.runsTrained !== false}<button class="app-control" onclick={retryAi} disabled={busy}>Retry trained opponent</button>{/if}

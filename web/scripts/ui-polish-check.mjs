@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { browserChecks, launchChrome, openPanel, wordsContrast } from './browser-harness.mjs';
+import { browserChecks, launchChrome, openPanel, ownPress, wordsContrast } from './browser-harness.mjs';
 import { createFixtureHandler } from './static-fixture-server.mjs';
 import init, { Game } from '../src/wasm/riichi.js';
 import { MatchSession, SAVE_KEY, SETTINGS_KEY } from '../src/lib/session.js';
@@ -360,6 +360,27 @@ try{await mkdir(output,{recursive:true});await new Promise(done=>server.listen(0
    assert.deepEqual(await p.$$eval('.preferences > details',all=>[...new Set(all.map(el=>getComputedStyle(el).fontSize))]),[size],`${width} wide`);
    assert.deepEqual(p.errors,[]);
   }
+ });
+ await check('on a wide screen an opened settings section keeps its name in the row, where the next press folds it, and what it holds stands under the row',async()=>{
+  const p=await open(undefined,1366,650);
+  const look=()=>p.$$eval('.preferences > details',all=>all.map(el=>{
+   const name=el.querySelector('summary').getBoundingClientRect(),held=el.querySelector('summary + *').getBoundingClientRect();
+   return {at:[Math.round(name.left),Math.round(name.top)],open:el.open,foot:name.bottom,top:held.top};
+  }));
+  // Chrome parts a section's name from what it holds; a browser that cannot moves the whole section.
+  assert.equal(await p.evaluate(()=>CSS.supports('selector(::details-content)')),true);
+  const folded=await look(),names=await p.$$('.preferences > details > summary');
+  assert.ok(names.length>=4);
+  for(const [index,name] of names.entries()){
+   await openPanel(p,`.preferences > details:nth-of-type(${index+1}) > summary`);
+   const opened=await look();
+   assert.deepEqual(opened.map(({at})=>at),folded.map(({at})=>at),`every name in its place with section ${index+1} open`);
+   assert.ok(opened[index].open&&opened[index].top>=opened[index].foot-1,`what section ${index+1} holds is under the row: ${JSON.stringify(opened[index])}`);
+   await ownPress();await name.click();
+   await p.waitForFunction(index=>!document.querySelectorAll('.preferences > details')[index].open,{timeout:5000},index);
+   await ownPress();
+  }
+  assert.deepEqual(p.errors,[]);
  });
  await check('a phone\u2019s settings keep an opened section where it was pressed, and its play area scrolls with the page',async()=>{
   const p=await open();

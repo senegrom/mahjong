@@ -1032,7 +1032,7 @@ const favouring = (diffs, family = null) => diffs.filter(d => d.favours === 'you
 function factSaid({ fact, mass, diffs, P }) {
   if (fact) return `${sentence(fact.text)}.${mass ? ` Trained AI puts ${percent(mass.mass)} on ${mass.what}.` : ''}`;
   const yours = favouring(diffs), neutral = diffs.find(d => d.favours === 'neither');
-  return yours.length ? `The counts favour ${your(P)}.` : neutral ? `${sentence(neutral.text)}.` : 'The counts do not separate the two tiles.';
+  return yours.length ? `The counts favour ${your(P)}.` : neutral ? `${sentence(neutral.text)}.` : 'The counts are too close to explain it.';
 }
 
 /** The Why line in version 1's words, which leave out what the table above it

@@ -72,9 +72,9 @@ test('a table that waits for Trained AI offers Retry only where the browser can 
     const [note, buttons] = unmarked(body).split('<p class="recovery-note">')[1].split('</p>');
     return { note, buttons: buttons.split('</button>').slice(0, -1).map(button => text(button)) };
   };
-  assert.deepEqual(shown(CANNOT_RUN, { runsTrained: false }), { note: 'Waiting for the right opponent. Switch that player to Club.',
+  assert.deepEqual(shown(CANNOT_RUN, { runsTrained: false }), { note: 'Waiting for the right opponent.',
     buttons: ['Use Club for right opponent only', 'Continue with Club opponents', 'New game'] });
   // Another failure of a browser that can, as before.
-  assert.deepEqual(shown('No connection.', {}), { note: 'Waiting for the right opponent. Retry the network or explicitly switch that player to Club.',
+  assert.deepEqual(shown('No connection.', {}), { note: 'Waiting for the right opponent.',
     buttons: ['Retry trained opponent', 'Use Club for right opponent only', 'Continue with Club opponents', 'New game'] });
 });

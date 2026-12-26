@@ -31,7 +31,7 @@ test('the offline panel shows how far a save has got beside the words a screen r
     return { said: text(markup.slice(live, markup.indexOf('</span>', live))), shown: text(markup.slice(live, markup.indexOf('</p>', live))) };
   };
   const { said, shown } = panel({ progress: 1 });
-  assert.match(said, /Saving the trained network and runtime…$/);
+  assert.match(said, /Downloading…$/);
   assert.equal(shown, `${said} 1%`);
   for (const progress of [37, 99]) assert.deepEqual(panel({ progress }), { said, shown: `${said} ${progress}%` });
   // No figure where the save waits its turn, has failed or is over.
@@ -39,8 +39,8 @@ test('the offline panel shows how far a save has got beside the words a screen r
 });
 
 test('the offline panel says of no button that it is not needed, over the button it offers', () => {
-  const panel = words('Game and all tile graphics', 'Your browser can remove', { offline: { ...saved, aiReady: false } });
-  assert.match(panel, /Beginner and Club already work offline\. Trained AI/);
+  const panel = words('Game and tile graphics', 'Your browser can remove', { offline: { ...saved, aiReady: false } });
+  assert.match(panel, /Beginner and Club work offline\. Trained AI/);
   assert.match(panel, /Download trained AI for offline play$/);
 });
 

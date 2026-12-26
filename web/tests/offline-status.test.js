@@ -33,7 +33,7 @@ test('a network that failed during a first install can be retried before the gam
 });
 
 test('trained readiness updates during the download and after it completes', () => {
-  assert.match(show({ aiReady: false, phase: 'ai', progress: 40 }), /Saving AI… 40%/);
+  assert.match(show({ aiReady: false, phase: 'ai', progress: 40 }), /Downloading AI… 40%/);
   assert.match(show({ aiReady: false }), /Download trained AI for offline play/);
   const html = show();
   assert.match(html, /Offline: game \+ AI ready/);

@@ -266,7 +266,7 @@ test('data deleted while the page is open is noticed as the player comes back: n
   assert.match(panel(said[0]), /Offline: not ready/, 'at once');
   assert.equal(c.registrations(), 1);
   assert.deepEqual(c.calls.filter(call => call.startsWith('again:') && call !== 'again:MAHJONG_STATUS'), ['again:MAHJONG_PREPARE_CORE']);
-  assert.match(panel(c.state()), /Offline: game ready.*Fully saved on this device/s);
+  assert.match(panel(c.state()), /Offline: game ready.*Saved on this device/s);
   await settle();
   assert.equal(c.state().network, 'none');
   assert.equal(c.saves.length, 1, 'the network waits until Trained is asked for again: its 59 MB may be what was to go');
@@ -290,7 +290,7 @@ test('a first visit whose connection fails is not told that storage is unavailab
   c.faults.registration = null;
   c.retries.shift().fn();
   await until(() => c.state().coreReady, 'saved');
-  assert.match(panel(c.state()), /Offline: game ready.*Fully saved on this device/s);
+  assert.match(panel(c.state()), /Offline: game ready.*Saved on this device/s);
   // A browser told to keep nothing for the site is another matter.
   const refused = coordinator({ registered: false });
   refused.faults.registration = REFUSED;
@@ -814,7 +814,7 @@ test('a first visit saves its network at once, beside the install, and the runti
   const { phase, progress, installing, aiReady } = c.state();
   assert.deepEqual({ phase, progress, installing, aiReady }, { phase: 'ai', progress: 99, installing: true, aiReady: false },
     'the save is not whole: its runtime waits for the worker');
-  assert.match(panel(c.state()), /Saving AI… 99%/);
+  assert.match(panel(c.state()), /Downloading AI… 99%/);
   c.finishInstall('activated');
   assert.equal((await job).aiReady, true);
   assert.deepEqual(c.calls, ['MAHJONG_STATUS', 'MAHJONG_STATUS', 'MAHJONG_PREPARE_AI', 'MAHJONG_NETWORK_SAVED']);
@@ -950,7 +950,7 @@ test('a trained save that failed says no more once the network and its runtime a
   // worker saved what it served.
   c.info.runtime = true;
   await c.api.refreshOffline();
-  assert.match(panel(c.state()), /Offline: game \+ AI ready.*The network and its runtime are saved too/s);
+  assert.match(panel(c.state()), /Offline: game \+ AI ready.*Trained AI\.<\/strong>\s+Saved on this device\./s);
   assert.doesNotMatch(panel(c.state()), /incomplete|interrupted/i);
 });
 
@@ -984,10 +984,10 @@ test('a browser that cannot run Trained AI says so and fetches nothing of it, wh
     c.reconnect(); await settle();
     assert.deepEqual([c.saves, c.calls.filter(call => call.endsWith('MAHJONG_PREPARE_AI'))], [[], []]);
     for (const state of seen) {
-      assert.match(text(panel(state)), /Trained AI — optional\. This browser cannot run Trained AI\./);
+      assert.match(text(panel(state)), /Trained AI\. This browser cannot run Trained AI\./);
       assert.doesNotMatch(panel(state), /AI ready|data-download-ai/, 'nothing to press that cannot help');
     }
-    assert.match(panel(c.state()), /Offline: game ready.*Fully saved on this device/s);
+    assert.match(panel(c.state()), /Offline: game ready.*Saved on this device/s);
   }
 });
 
@@ -1217,7 +1217,7 @@ test('persistent storage is asked for once a trained AI has been saved, and only
   await c.api.prepareOfflineAi();
   await until(() => c.state().persistent, 'asked once the download is saved');
   assert.equal(asked, 1);
-  assert.match(panel(c.state()), /Persistent storage granted/);
+  assert.match(panel(c.state()), /Your browser keeps these downloads when storage is low/);
   // Granted on an earlier visit, it is read at the start and never asked again.
   const later = coordinator({ coreReady: true, aiReady: true });
   later.navigator.storage.persisted = async () => true;
@@ -1269,7 +1269,7 @@ test('a save behind another window\'s download says it waits, then downloads onc
   assert.deepEqual([c.state().phase, c.state().network], ['ai', 'waiting']);
   assert.equal(waitingNote('', c.state()), 'waiting for another window to download the trained network');
   assert.match(panel(c.state()), /Waiting for another window to download the trained network/);
-  assert.match(panel(c.state()), /Saving AI… waiting/);
+  assert.match(panel(c.state()), /Downloading AI… waiting/);
   assert.doesNotMatch(panel(c.state()), /0%/);
   turn();
   await job;
