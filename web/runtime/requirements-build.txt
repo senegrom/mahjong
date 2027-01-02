@@ -4,7 +4,7 @@
 # Install with Python 3.12. These tools do not run model inference.
 onnx==1.24.0
 ninja==1.13.2
-flatbuffers==25.12.19
+flatbuffers==26.12.11
 ml_dtypes==0.7.0
 numpy==2.6.0
 protobuf==7.37.1
